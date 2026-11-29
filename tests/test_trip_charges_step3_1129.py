@@ -264,3 +264,13 @@ class TestTollClaims:
         from finance_world import client_for
 
         return client_for(trip.driver_id.user_id).get('/api/v1/driver/toll-claims/').json()['data']['results']
+
+
+def test_the_checker_reads_what_they_approve():
+    from servers.approvals.describe import describe
+
+    class Row:
+        payload = {'kind': 'toll_claim', 'amount_minor': 6500, 'currency': 'INR', 'driver_name': 'Ravi Kumar',
+                   'plaza': 'Shamshabad plaza (NH 44)', 'trip_id': 1388}
+    assert describe(Row(), 'x') == ("Pay back Ravi Kumar's toll: INR 65.00 at Shamshabad plaza (NH 44) "
+                                    '(trip 1388), receipt attached')

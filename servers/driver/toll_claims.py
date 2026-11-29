@@ -206,7 +206,8 @@ def ops_toll_claim_send(request, claim_id):
         outcome = approvals.require_approval_or_execute(
             FINANCE_TOLL_CLAIM, actor=request.user, country=country, amount=c.amount_minor,
             currency=c.currency, scope_node=c.driver.home_city, target_type=TARGET_TYPE, target_id=c.id,
-            payload={'claim_id': c.id, 'driver_id': c.driver_id, 'trip_id': c.trip_id,
+            payload={'kind': 'toll_claim', 'claim_id': c.id, 'driver_id': c.driver_id,
+                     'driver_name': getattr(c.driver.user_id, 'full_name', '') or '', 'trip_id': c.trip_id,
                      'amount_minor': c.amount_minor, 'currency': c.currency, 'plaza': c.plaza},
             idempotency_key=f'toll_claim:{c.id}', reason=f'Toll claim {c.plaza}: {reason}'[:2000],
             http_request=request)

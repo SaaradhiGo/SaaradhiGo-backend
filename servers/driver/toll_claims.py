@@ -53,7 +53,8 @@ def _shown_status(c):
 
 def claim_dict(c, *, ops=False):
     shown, why = _shown_status(c)
-    out = {'id': c.id, 'trip_id': c.trip_id, 'plaza': c.plaza, 'note': c.note,
+    out = {'id': c.id, 'trip_id': c.trip_id, 'trip_ref': getattr(c.trip, 'public_ref', None),
+           'plaza': c.plaza, 'note': c.note,
            'amount': str(from_minor(c.amount_minor, c.currency)), 'currency': c.currency,
            'status': shown, 'status_words': STATUS_WORDS.get(shown, shown),
            'decision_reason': why,

@@ -356,6 +356,11 @@ class TripSettlement(CurrencyStampedModel, models.Model):
     regulatory_fee_collected_minor = models.BigIntegerField(null=True, blank=True)
     tax_collected = MinorUnitsAmount('tax_collected_minor')
     regulatory_fee_collected = MinorUnitsAmount('regulatory_fee_collected_minor')
+    # Step 3 (29 Nov): trip extras. `extras_paid_back_minor`: tolls and gate fees the driver paid at
+    # the plaza or gate, paid back in full (credited on an online trip; kept from the cash on a cash
+    # trip). `extras_remit_minor`: fees SaaradhiGo pays the authority (a permit). Never commissioned.
+    extras_paid_back_minor = models.BigIntegerField(null=True, blank=True)
+    extras_remit_minor = models.BigIntegerField(null=True, blank=True)
     # Stamped at write time from the trip's zone. Denormalised on purpose: the
     # currency a row was written in is a fact about that row, not a lookup
     # against today's zone configuration.

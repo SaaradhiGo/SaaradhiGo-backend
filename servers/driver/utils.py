@@ -229,6 +229,42 @@ def trip_extras_minor(trip):
     return int(getattr(trip, 'trip_extras_minor', None) or 0)
 
 
+PURPOSE_EXTRAS_PAID_BACK = 'trip_extras_paid_back'
+PURPOSE_EXTRAS_REMIT = 'trip_extras_remit'
+
+
+def trip_extras_split(trip):
+    """`(paid_back_minor, remit_minor)` of the rider-paid extras in this fare (step 3, 29 Nov).
+
+    paid back: tolls and gate fees the driver pays at the plaza or gate ("Driver pays at the gate
+    (reimbursed)"); SaaradhiGo pays them back in full. remit: fees SaaradhiGo pays the authority
+    itself (a permit: Boise Airport); never the driver's. Neither is ever commissioned. Lines kept
+    before the `collection` field read by kind: a permit is remitted, everything else at the gate.
+    """
+    total = trip_extras_minor(trip)
+    if not total:
+        return 0, 0
+    lines = None
+    try:
+        from servers.ride.models import FarePricing
+
+        fp = FarePricing.objects.filter(trip_id=trip).only('trip_extras').first()
+        lines = fp.trip_extras if fp else None
+    except Exception:  # noqa: BLE001
+        lines = None
+    from servers.pricing.trip_charge_models import PERMIT, PLATFORM_REMITS
+
+    remit = 0
+    for line in lines or []:
+        if (line.get('who_pays') or 'rider') != 'rider':
+            continue
+        collection = line.get('collection') or (PLATFORM_REMITS if line.get('kind') == PERMIT else '')
+        if collection == PLATFORM_REMITS:
+            remit += int(line.get('amount_minor') or 0)
+    remit = min(remit, total)
+    return total - remit, remit
+
+
 def settlement_amounts(trip):
     """The settlement's arithmetic for a trip, with no side effects.
 
@@ -285,9 +321,10 @@ def settlement_amounts(trip):
     commission_minor = to_minor(round_money(
         from_minor(gross_minor, currency) * commission_rate / Decimal('100'), currency), currency)
     net_minor = gross_minor - commission_minor
+    paid_back_minor, remit_minor = trip_extras_split(trip)
     return {'gross_minor': gross_minor, 'tax_minor': tax_minor, 'fee_minor': fee_minor,
             'commission_rate': commission_rate, 'commission_minor': commission_minor,
-            'net_minor': net_minor}
+            'net_minor': net_minor, 'paid_back_minor': paid_back_minor, 'remit_minor': remit_minor}
 
 
 def credit_driver_wallet(trip):
@@ -317,6 +354,7 @@ def credit_driver_wallet(trip):
     tax_minor, fee_minor = amounts['tax_minor'], amounts['fee_minor']
     commission_rate = amounts['commission_rate']
     commission_minor, net_minor = amounts['commission_minor'], amounts['net_minor']
+    paid_back_minor, remit_minor = amounts.get('paid_back_minor', 0), amounts.get('remit_minor', 0)
 
     with transaction.atomic():
         # Driver settlement balance — a DIFFERENT row from the rider credit
@@ -372,8 +410,26 @@ def credit_driver_wallet(trip):
             })
             return
 
+        # Step 3 (29 Nov): tolls and gate fees. Online, the platform holds the rider's money, so it
+        # pays the driver back what they paid at the plaza or gate. Cash, the driver already holds
+        # it; a fee SaaradhiGo pays the authority itself (a permit) is owed back by the driver.
+        extra_lines = []
+        if trip.payment_method == 'cash':
+            if remit_minor:
+                new_balance_minor -= remit_minor
+                extra_lines.append((remit_minor, 'debit', PURPOSE_EXTRAS_REMIT, 'EXTRAS_REMIT'))
+        elif paid_back_minor:
+            new_balance_minor += paid_back_minor
+            extra_lines.append((paid_back_minor, 'credit', PURPOSE_EXTRAS_PAID_BACK, 'EXTRAS'))
+
         wallet.balance_minor = new_balance_minor
         wallet.save(update_fields=['balance_minor'])
+
+        for amount, kind, purpose_, key in extra_lines:
+            WalletTransaction.objects.create(
+                user_id=trip.driver_id.user_id, currency=currency, amount_minor=amount,
+                txn_type=kind, status='completed', purpose=purpose_,
+                reference_id=f'TRIP_{trip.id}', idempotency_key=f'TRIP_{trip.id}_{key}')
 
         if trip.payment_method == 'cash':
             for amount, purpose_, key in ((tax_minor, PURPOSE_TAX_COLLECTED, 'TAX'),
@@ -424,6 +480,10 @@ def credit_driver_wallet(trip):
             # every settlement written before this existed, which read exactly as they always did).
             tax_collected_minor=tax_minor,
             regulatory_fee_collected_minor=fee_minor,
+            # Step 3: tolls and gate fees paid back to the driver (in cash on a cash trip, by the
+            # platform otherwise) and fees the platform remits. None when the trip had none.
+            extras_paid_back_minor=paid_back_minor or None,
+            extras_remit_minor=remit_minor or None,
             payment_method=trip.payment_method or 'online',
             settled_at=timezone.now(),
             source=TripSettlement.SOURCE_NATIVE,

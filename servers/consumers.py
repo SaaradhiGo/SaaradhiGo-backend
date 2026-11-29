@@ -470,6 +470,9 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             'commission_rate': event.get('commission_rate'),
             'commission_amount': event.get('commission_amount'),
             'rider_rating': event.get('rider_rating'),
+            # Step 3 (29 Nov): the tolls and fees on this trip, who pays each, and what is paid back.
+            'trip_extras': event.get('trip_extras') or [],
+            'paid_back': event.get('paid_back'),
             # Driver fee plans (9 Nov): "You earn {full fare}" and "Platform fee today so far: X of cap".
             'fee_plan_type': event.get('fee_plan_type', ''),
             'platform_fee_today': event.get('platform_fee_today', ''),

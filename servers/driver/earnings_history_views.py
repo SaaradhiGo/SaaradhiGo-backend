@@ -130,7 +130,10 @@ def driver_trip_detail(request, trip_id):
         'platform_fee': s(row.commission - refund) if row and row.commission is not None else None,
         'platform_fee_refunded': s(refund) if refund else None, 'tips': s(_trip_tip(trip)),
         'earned': s(earned + _trip_tip(trip)) if earned is not None else None,
-        'cash_in_hand': s(row.gross) if row is not None and row.driver_holds_cash else None,
+        'cash_in_hand': s(row.cash_in_hand()) if row is not None and row.driver_holds_cash else None,
+        # Step 3 (29 Nov): tolls and gate fees paid back in full, and fees SaaradhiGo pays; not earnings.
+        'tolls_fees_paid_back': s(row.extras_paid_back) if row is not None else None,
+        'tolls_fees_remitted': s(row.extras_remitted) if row is not None else None,
         'rider': {'first_name': first, 'rating': s(rating)},
         # 15 Nov (trip 219): the rider's card payment failed, so nothing is settled for it yet.
         'payment': 'not_collected' if row is None and trip.payment_status == 'failed' else 'settled',

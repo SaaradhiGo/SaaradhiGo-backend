@@ -74,6 +74,8 @@ PLATFORM_SETTING_CHANGE = 'platform.setting_change'
 PRIVACY_ERASURE = 'privacy.erasure'
 #: 25 Nov (owner): staff change a driver's bank or UPI payout details; always a second person.
 DRIVER_PAYOUT_DETAILS = 'driver.payout_details'
+# Step 3 (29 Nov): a toll the driver paid that was not in the fare, paid back on approval.
+FINANCE_TOLL_CLAIM = 'finance.toll_claim'
 
 ACTIONS = {
     action.key: action for action in (
@@ -101,6 +103,9 @@ ACTIONS = {
         Action(FINANCE_PAYOUT_CONFIG, 'Change to a country payout setting', 'finance.config'),
         # A closed-loop credit added to a rider wallet by an operator.
         Action(FINANCE_WALLET_CREDIT, 'Credit added to a rider wallet', 'finance.adjust'),
+        # A driver's toll claim (step 3, 29 Nov): always a second person, whatever the amount.
+        Action(FINANCE_TOLL_CLAIM, "A driver's toll claim paid back", 'finance.adjust',
+               always_checker=True),
         # A service zone or geofence: create, change polygon or settings, deactivate,
         # reactivate or restore a revision. Always a checker (module 9).
         Action(ZONE_CHANGE, 'Change to a service zone or geofence', 'zone.write'),

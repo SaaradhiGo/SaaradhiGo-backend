@@ -71,6 +71,11 @@ TAX_COLLECTED_LABEL = 'Sales tax collected (remitted by SaaradhiGo)'
 FEE_COLLECTED_LABEL = 'Regulatory fee collected (remitted by SaaradhiGo)'
 
 
+# Step 3 (29 Nov): the earnings line for tolls and gate fees the driver paid.
+EXTRAS_PAID_BACK_LABEL = 'Tolls and fees paid back'
+EXTRAS_REMIT_LABEL = 'Airport and permit fees collected (paid by SaaradhiGo)'
+
+
 @dataclass
 class EarningRow:
     """One trip's settlement, as the driver should see it."""
@@ -105,6 +110,11 @@ class EarningRow:
     # shows and buckets by); this is when its money was settled, which is later for a trip whose
     # card payment failed first (trip 219 ended on the 14th and settled on the 15th).
     settled_at: Optional[datetime] = None
+    # Step 3 (29 Nov): tolls and gate fees the driver paid, paid back in full (credited online, kept
+    # from the cash on a cash trip), and fees SaaradhiGo remits. Never earnings, never commissioned;
+    # NOT part of `gross`, `commission` or `net`.
+    extras_paid_back: Optional[Decimal] = None
+    extras_remitted: Optional[Decimal] = None
 
     def _fee_label(self):
         return (f'{self.fee_name} collected (remitted by SaaradhiGo)' if self.fee_name
@@ -116,9 +126,15 @@ class EarningRow:
     def deductions(self):
         """A cash trip's collected-and-owed lines (the driver holds the rider's tax and fee and owes
         both to SaaradhiGo). Empty for an online trip, where neither touches the driver at all."""
-        if not (self.driver_holds_cash and self.pass_through()):
+        if not self.driver_holds_cash:
             return []
         out = []
+        if self.extras_remitted:
+            # Step 3: a fee SaaradhiGo pays the authority (a permit), collected in the cash fare.
+            out.append({'kind': 'trip_extras_remit', 'label': EXTRAS_REMIT_LABEL,
+                        'amount': _s(self.extras_remitted)})
+        if not self.pass_through():
+            return out
         if self.tax_collected:
             out.append({'kind': 'tax_collected', 'label': TAX_COLLECTED_LABEL,
                         'amount': _s(self.tax_collected)})
@@ -133,7 +149,8 @@ class EarningRow:
         if self.gross is None:
             return None
         return (self.gross + (self.tax_collected or Decimal('0.00'))
-                + (self.fee_collected or Decimal('0.00')) - (self.promo_discount or Decimal('0.00')))
+                + (self.fee_collected or Decimal('0.00')) - (self.promo_discount or Decimal('0.00'))
+                + (self.extras_paid_back or Decimal('0.00')) + (self.extras_remitted or Decimal('0.00')))
 
     def to_api(self):
         """The shape the driver app already parses, with nothing removed."""
@@ -171,6 +188,10 @@ class EarningRow:
             'promo_credited_to_wallet': bool(self.promo_discount) and self.driver_holds_cash,
             # Additive (11 Nov): the fee returned for this trip, already in `commission` and `net_amount`.
             'platform_fee_refunded': _s(self.refunded) if self.refunded else None,
+            # Step 3 (29 Nov): "Tolls and fees paid back" and "Fees SaaradhiGo pays", outside earnings.
+            'tolls_fees_paid_back': _s(self.extras_paid_back),
+            'tolls_fees_paid_back_label': (EXTRAS_PAID_BACK_LABEL if self.extras_paid_back else None),
+            'tolls_fees_remitted': _s(self.extras_remitted),
         }
 
 
@@ -360,6 +381,19 @@ def _row_for(entry, trip, trip_id, settlement=None):
 
     tax = fee = None
     fee_name = ''
+    paid_back = remitted = None
+    if settlement is not None and (settlement.extras_paid_back_minor or settlement.extras_remit_minor):
+        # Step 3 (29 Nov): the trip's fare includes tolls and fees that are not earnings, so the
+        # settlement's own gross, commission and net are the truth (fare minus net would show the
+        # toll as platform fee).
+        from base.money import from_minor
+
+        cur = settlement.currency
+        gross = from_minor(settlement.gross_fare_minor, cur)
+        commission = from_minor(settlement.commission_amount_minor, cur)
+        net = from_minor(settlement.driver_net_minor, cur)
+        paid_back = from_minor(settlement.extras_paid_back_minor, cur) if settlement.extras_paid_back_minor else None
+        remitted = from_minor(settlement.extras_remit_minor, cur) if settlement.extras_remit_minor else None
     if settlement is not None and settlement.tax_collected_minor is not None:
         # A US settlement under the pass-through rule: the settlement's own gross (the fare before
         # tax and fees), commission and net are the truth; the trip's full charge includes the
@@ -390,6 +424,8 @@ def _row_for(entry, trip, trip_id, settlement=None):
         tax_collected=tax,
         fee_collected=fee,
         fee_name=fee_name,
+        extras_paid_back=paid_back,
+        extras_remitted=remitted,
     )
 
 

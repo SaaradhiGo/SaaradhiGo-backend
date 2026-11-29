@@ -856,3 +856,40 @@ class DocumentVerification(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['driver', 'kind', '-checked_at'], name='docverif_latest_idx')]
+
+
+class TollClaim(CurrencyStampedModel, models.Model):
+    """A toll the driver paid that was not in the trip's locked fare (step 3, 29 Nov).
+
+    Filed by the driver within 48 hours of the trip ending, with the receipt. An operator with
+    `finance.adjust` sends it for approval and a second person approves it (`finance.toll_claim`,
+    always a checker); the executor pays it back into the driver's balance. Tolls that were in the
+    fare are already paid back at settlement and are never claimed.
+    """
+    SUBMITTED, SENT, PAID, REJECTED = 'submitted', 'sent_for_approval', 'paid', 'rejected'
+    STATUSES = [(SUBMITTED, 'Submitted'), (SENT, 'Sent for approval'), (PAID, 'Paid back'),
+                (REJECTED, 'Not paid')]
+
+    driver = models.ForeignKey(Driver, on_delete=models.PROTECT, related_name='toll_claims')
+    trip = models.ForeignKey('ride.Trip', on_delete=models.PROTECT, related_name='toll_claims')
+    amount_minor = models.BigIntegerField()
+    amount = MinorUnitsAmount('amount_minor')
+    currency = models.CharField(max_length=3)
+    plaza = models.CharField(max_length=120)
+    note = models.CharField(max_length=500, blank=True, default='')
+    receipt = models.FileField(
+        max_length=512, storage=private_document_storage, upload_to=PrefixedUUIDPath('toll_receipts'),
+        validators=[validate_document_file, validate_file_size])
+    status = models.CharField(max_length=20, choices=STATUSES, default=SUBMITTED, db_index=True)
+    approval_request = models.ForeignKey('approvals.ApprovalRequest', null=True, blank=True,
+                                         on_delete=models.SET_NULL, related_name='+')
+    wallet_transaction = models.ForeignKey('rider.WalletTransaction', null=True, blank=True,
+                                           on_delete=models.SET_NULL, related_name='+')
+    decision_reason = models.CharField(max_length=500, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    currency_source_fields = ('trip',)
+
+    class Meta:
+        indexes = [models.Index(fields=['status', '-created_at'], name='tollclaim_queue_idx')]

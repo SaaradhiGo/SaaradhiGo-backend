@@ -197,9 +197,11 @@ def _amount_for(item, vehicle_type):
     return None
 
 
-def rider_label(item):
+def rider_label(item, estimated=False):
+    """29 Nov (review): a catalogue toll reads "Toll: Outer Ring Road". "(estimated)" is only for a toll
+    Google found that is not in the catalogue."""
     if item.kind in TOLL_KINDS:
-        return f'Toll (estimated): {item.name}'
+        return f'Toll (estimated): {item.name}' if estimated else f'Toll: {item.name}'
     return item.name
 
 
@@ -238,7 +240,7 @@ def match(items, points, pickup, drop, vehicle_type, currency):
         lines.append({'code': LINE_CODE, 'item_code': item.code, 'item_version': item.version,
                       'kind': item.kind, 'label': rider_label(item), 'amount_minor': int(minor),
                       'amount': from_minor(int(minor), currency), 'who_pays': item.who_pays,
-                      'estimated': item.kind in TOLL_KINDS, 'sample': item.sample,
+                      'estimated': False, 'sample': item.sample,
                       'km': str(km) if km is not None else None, 'remit_to': item.remit_to or '',
                       'collection': collection_of(item)})
     return lines

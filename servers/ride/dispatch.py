@@ -353,7 +353,11 @@ def _offer_money(trip):
     from servers.pricing.commission import CommissionNotConfigured
 
     out = {'earning': None, 'commission_rate': None, 'commission_amount': None,
-           'rider_rating': None}
+           'rider_rating': None, 'trip_extras': [], 'paid_back': None}
+    try:
+        out['trip_extras'], out['paid_back'] = offer_extras(trip)
+    except Exception:  # noqa: BLE001 - never stop an offer
+        logger.exception('offer_extras_failed trip=%s', trip.id)
     try:
         amounts = settlement_amounts(trip)
         currency = currency_for_trip(trip)
@@ -374,6 +378,40 @@ def _offer_money(trip):
     except Exception:  # noqa: BLE001
         logger.exception('offer_rider_rating_failed trip=%s', trip.id)
     return out
+
+
+def offer_extras(trip):
+    """The tolls and fees on the offer (step 3, 29 Nov): what the driver pays at a plaza or gate and
+    that it is paid back in full, or that SaaradhiGo pays it. `(lines, paid_back)`; paid_back is the
+    amount the driver gets back, or None when there is nothing to pay back."""
+    from base.money import currency_for_trip, from_minor
+    from servers.driver.utils import trip_extras_minor
+    from servers.pricing.trip_charge_models import PERMIT, PLATFORM_REMITS
+    from servers.ride.models import FarePricing
+
+    if not trip_extras_minor(trip):
+        return [], None
+    fp = FarePricing.objects.filter(trip_id=trip).only('trip_extras').first()
+    currency = currency_for_trip(trip)
+    cash = (trip.payment_method or '') == 'cash'
+    lines, back = [], 0
+    for x in (fp.trip_extras if fp else None) or []:
+        if (x.get('who_pays') or 'rider') != 'rider':
+            continue
+        minor = int(x.get('amount_minor') or 0)
+        remit = (x.get('collection') or (PLATFORM_REMITS if x.get('kind') == PERMIT else '')) == PLATFORM_REMITS
+        toll = x.get('kind') in ('toll_plaza', 'tolled_road')
+        where = 'plaza' if toll else 'gate'
+        if remit:
+            words = ('In the cash fare. SaaradhiGo pays it and takes it from your balance.' if cash
+                     else 'SaaradhiGo pays it. Not yours to pay.')
+        else:
+            back += minor
+            words = (f'You pay it at the {where}. It is in the cash fare you collect.' if cash
+                     else f'You pay it at the {where}. Paid back to you in full with this trip.')
+        lines.append({'label': x.get('label') or '', 'amount': str(from_minor(minor, currency)),
+                      'you_pay': not remit, 'words': words})
+    return lines, (str(from_minor(back, currency)) if back else None)
 
 
 def _fee_fields(trip, driver_id):

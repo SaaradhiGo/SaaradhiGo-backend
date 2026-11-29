@@ -60,11 +60,11 @@ class TestMatching:
     def test_a_tolled_road_is_priced_per_km_inside_its_corridor(self, world):
         road()
         (line,) = lines()
-        assert line['kind'] == 'tolled_road' and line['label'] == 'Toll (estimated): Outer Ring Road'
+        assert line['kind'] == 'tolled_road' and line['label'] == 'Toll: Outer Ring Road'
         km = Decimal(line['km'])
         assert Decimal('9') < km < Decimal('12')                     # about 10.9 km of the line is on it
         assert line['amount_minor'] == int((Decimal('2.50') * km).quantize(Decimal('1'))) * 100
-        assert line['estimated'] is True
+        assert line['estimated'] is False                    # a catalogue toll (review 29 Nov)
 
     def test_a_toll_plaza_counts_once_when_the_route_passes_it(self, world):
         item('plaza', 'toll_plaza', {'sedan': 4500}, geometry={'type': 'Point', 'coordinates': [78.415, 17.335]},
@@ -121,7 +121,7 @@ class TestTheQuote:
         with mock.patch.object(toll_check, 'schedule') as queued:
             q = self.quote(world)
         rider = [a for a in q['fare_adjustments'] if a['code'] == 'trip_extra']
-        assert {a['label'] for a in rider} == {'Toll (estimated): Outer Ring Road', 'Airport pickup fee'}
+        assert {a['label'] for a in rider} == {'Toll: Outer Ring Road', 'Airport pickup fee'}
         assert q['total_fare'] == plain['total_fare'] + sum(a['amount'] for a in rider)
         assert q['trip_extras_minor'] == sum(int(a['amount'] * 100) for a in rider)
         assert q['tax_amount'] == plain['tax_amount']                 # GST is never on a pass-through

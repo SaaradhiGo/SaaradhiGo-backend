@@ -9,7 +9,7 @@ rows are in (`payments.scope.paths_for`, the same narrowing every Finance surfac
   operational    `report.read` alone: trips, supply, riders, retention, support, safety history,
                  fraud counts. Aggregates only, no person, no trip id, no coordinate.
   money          `finance.read` OR `finance.aggregate` (Finance, City Ops, Analyst, Super Admin):
-                 revenue, payouts. Exactly the rule `payments.aggregates` states for the Command
+                 revenue, payouts, tolls, fees and permits. Exactly the rule `payments.aggregates` states for the Command
                  Centre finance tiles: city totals, never one person's earnings.
   promotion cost `promo.read` OR a money capability: the promo / incentive / referral cost
                  report, which is what a campaign budget already shows. This is what Marketing
@@ -146,6 +146,33 @@ PAYOUTS = Report(
     ),
 )
 
+TRIP_EXTRAS = Report(
+    key='trip_extras', area='Revenue', title='Tolls, fees and permits',
+    description='What riders paid for tolls, airport and venue fees and permits, what was paid back or remitted, and whether the wallet ledger agrees.',
+    gate=MONEY_GATE, money=True, groups=('none', 'city'), default_group='none',
+    columns=(
+        col('trips_with_extras', 'Trips with extras'), col('tolls_minor', 'Tolls', MONEY),
+        col('fees_minor', 'Airport and venue fees', MONEY), col('permits_minor', 'Permits', MONEY),
+        col('paid_back_with_trip_minor', 'Paid back with the trip', MONEY),
+        col('claims_paid_minor', 'Paid back by claims', MONEY),
+        col('remitted_minor', 'Permits remitted', MONEY),
+        col('ledger_paid_back_minor', 'Ledger paid back', MONEY),
+        col('ledger_remit_minor', 'Ledger remitted', MONEY),
+        col('ledger_difference_minor', 'Ledger difference', MONEY),
+        col('claims_waiting', 'Claims waiting'),
+    ),
+    definitions=(
+        'This money is the rider\'s, passed through: none of it is SaaradhiGo\'s revenue and no driver fee is taken on it.',
+        'Trips with extras, tolls, airport and venue fees and permits: what riders were charged, on trips completed that day.',
+        'Paid back with the trip: tolls and gate fees the driver paid, paid back at settlement. On a cash trip the driver keeps them from the cash fare, so there is no ledger line.',
+        'Permits remitted: fees SaaradhiGo pays the authority itself. On a cash trip the driver owes them back, so the ledger takes them from the driver\'s balance.',
+        'Paid back by claims: tolls not in the fare that drivers claimed with a receipt, approved and paid that day. Claims waiting: claims filed and not decided at the end of the day.',
+        'Ledger paid back and ledger remitted: the wallet ledger lines written that day.',
+        'Ledger difference = ledger paid back - paid back on trips not paid in cash + ledger remitted - remitted on cash trips. 0 means the ledger agrees. Anything else means a ledger line is missing or extra: Finance should check the trip settlements for that day.',
+        'Placed by the trip\'s pickup city. Money is never added across currencies.',
+    ),
+)
+
 SUPPLY = Report(
     key='supply', area='Supply', title='Supply and trips funnel',
     description='Active and online drivers, online hours, new approvals and the request-to-completion funnel.',
@@ -239,4 +266,4 @@ FRAUD = Report(
 )
 
 REPORTS = {r.key: r for r in (
-    TRIPS, REVENUE, PROMOTIONS, PAYOUTS, SUPPLY, RIDERS, RETENTION, SUPPORT, SAFETY, FRAUD)}
+    TRIPS, REVENUE, PROMOTIONS, PAYOUTS, TRIP_EXTRAS, SUPPLY, RIDERS, RETENTION, SUPPORT, SAFETY, FRAUD)}

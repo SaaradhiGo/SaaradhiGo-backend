@@ -22,6 +22,9 @@ flags. Its only writes are to the derived tables in `models.py`. It never re-der
   reward recovery               a debit of kind `reward_recovery`.
   regulatory fee expense        `PlatformExpense` kind `platform_regulatory_fee_expense`.
   refunds                       `TripMoneyAction` kind `refund`.
+  tolls, fees, permits          (30 Nov, `DailyTripExtras`) the fare lines kept on `FarePricing.trip_extras`,
+                                the settlement's `extras_paid_back_minor` / `extras_remit_minor`, the
+                                wallet lines `trip_extras_paid_back` / `trip_extras_remit` and `TollClaim`.
 
 WHERE A ROW LANDS
 -----------------
@@ -57,7 +60,7 @@ from base.money import charged_fare, normalize_currency
 
 from .models import (
     DailyCityMetrics, DailyDriverSupply, DailyFraud, DailyPayouts, DailyRiderMetrics, DailySafety,
-    DailySupport, RebuildLog, WeeklyRiderCohort,
+    DailySupport, DailyTripExtras, RebuildLog, WeeklyRiderCohort,
 )
 
 logger = logging.getLogger(__name__)
@@ -529,6 +532,155 @@ def _fraud(city, start, end):
 
 
 # ---------------------------------------------------------------------------
+# Tolls, fees and permits (trip charges step 4, 30 Nov)
+# ---------------------------------------------------------------------------
+
+EXTRAS_COLUMNS = (
+    'trips_with_extras', 'tolls_minor', 'fees_minor', 'permits_minor', 'paid_back_with_trip_minor',
+    'remitted_minor', 'paid_back_online_expected_minor', 'remitted_cash_expected_minor',
+    'ledger_paid_back_minor', 'ledger_remit_minor', 'claims_paid', 'claims_paid_minor', 'claims_waiting',
+)
+EXTRAS_PAID_BACK_PURPOSE = 'trip_extras_paid_back'
+EXTRAS_REMIT_PURPOSE = 'trip_extras_remit'
+
+
+def extras_bucket(kind):
+    """The report column a fare line of `kind` belongs to, or None (waiting is the driver's, not
+    pass-through). A kind this code does not know is a fee: it is still the rider's money."""
+    from servers.pricing.trip_charge_models import PERMIT, TOLL_KINDS, WAITING
+
+    if kind == WAITING:
+        return None
+    if kind in TOLL_KINDS:
+        return 'tolls_minor'
+    if kind == PERMIT:
+        return 'permits_minor'
+    return 'fees_minor'
+
+
+def _extras_settlements(city, start, end):
+    """The settlements that carry a trip's extras, settled in the window.
+
+    Not `_current_settlements` (30 Nov): a later version written when a cash trip is then paid online
+    does not copy the extras columns, while the ledger lines were written with the first one. Only
+    `credit_driver_wallet` writes those columns, once per trip, so this is one row per trip.
+    """
+    from servers.payments.models import TripSettlement
+
+    return (TripSettlement.objects
+            .filter(_real('trip__'), trip__zone__geo_node__path__startswith=city.path,
+                    settled_at__gte=start, settled_at__lt=end)
+            .filter(Q(extras_paid_back_minor__gt=0) | Q(extras_remit_minor__gt=0))
+            .values_list('trip_id', 'currency', 'payment_method', 'extras_paid_back_minor',
+                         'extras_remit_minor'))
+
+
+def _extras_ledger(city, start, end):
+    """`[(trip_id, currency, purpose, amount)]`: the extras wallet lines written in the window for
+    trips in the city."""
+    from servers.rider.models import WalletTransaction
+
+    lines = []
+    for ref, cur, purpose, amount in (WalletTransaction.objects.filter(
+            created_at__gte=start, created_at__lt=end, status='completed',
+            purpose__in=(EXTRAS_PAID_BACK_PURPOSE, EXTRAS_REMIT_PURPOSE))
+            .values_list('reference_id', 'currency', 'purpose', 'amount_minor')):
+        m = _TRIP_REF.match(ref or '')
+        if m:
+            lines.append((int(m.group(1)), cur, purpose, int(amount or 0)))
+    in_city = _trip_ids_in_city(city, list({t for t, _c, _p, _a in lines}))
+    return [line for line in lines if line[0] in in_city]
+
+
+def _extras_per_trip(city, start, end, default_currency):
+    """`{currency: {trip_id: [expected, ledger]}}` for the day's settlements and ledger lines.
+
+    Expected is what the ledger should hold for the trip: the paid-back amount on a trip not paid in
+    cash (the platform holds the rider's money and pays the driver back) and the remitted amount on a
+    cash trip (the driver holds it and owes it back). A cash toll has no ledger line: the driver
+    already has the cash.
+    """
+    out = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    for trip_id, cur, method, paid_back, remit in _extras_settlements(city, start, end):
+        expected = int(remit or 0) if method == 'cash' else int(paid_back or 0)
+        out[_cur(cur, default_currency)][trip_id][0] += expected
+    for trip_id, cur, _purpose, amount in _extras_ledger(city, start, end):
+        out[_cur(cur, default_currency)][trip_id][1] += amount
+    return out
+
+
+def _trip_extras(city, start, end, default_currency):
+    """`{currency: {column: value}}` for `DailyTripExtras`. Money never adds across currencies."""
+    from servers.driver.models import TollClaim
+    from servers.ride.models import FarePricing, Trip
+
+    acc = defaultdict(lambda: {c: 0 for c in EXTRAS_COLUMNS})
+
+    # What riders were charged: the fare lines of the trips completed that day.
+    trips = {tid: (cur, total) for tid, cur, total in Trip.objects.filter(
+        _trip_anchor(city), status_id__status_code='completed', completed_at__gte=start,
+        completed_at__lt=end, trip_extras_minor__gt=0).values_list('id', 'currency', 'trip_extras_minor')}
+    lines = dict(FarePricing.objects.filter(trip_id__in=list(trips)).values_list('trip_id', 'trip_extras'))
+    for trip_id, (cur, total) in trips.items():
+        row = acc[_cur(cur, default_currency)]
+        row['trips_with_extras'] += 1
+        kept = [x for x in (lines.get(trip_id) or []) if (x.get('who_pays') or 'rider') == 'rider']
+        if not kept:   # no lines kept: the total is still the rider's pass-through money
+            row['fees_minor'] += int(total or 0)
+        for x in kept:
+            bucket = extras_bucket(x.get('kind'))
+            if bucket:
+                row[bucket] += int(x.get('amount_minor') or 0)
+
+    # What the settlements said.
+    for _trip_id, cur, method, paid_back, remit in _extras_settlements(city, start, end):
+        row = acc[_cur(cur, default_currency)]
+        row['paid_back_with_trip_minor'] += int(paid_back or 0)
+        row['remitted_minor'] += int(remit or 0)
+        if method == 'cash':
+            row['remitted_cash_expected_minor'] += int(remit or 0)
+        else:
+            row['paid_back_online_expected_minor'] += int(paid_back or 0)
+
+    # What the ledger wrote.
+    for _trip_id, cur, purpose, amount in _extras_ledger(city, start, end):
+        column = 'ledger_paid_back_minor' if purpose == EXTRAS_PAID_BACK_PURPOSE else 'ledger_remit_minor'
+        acc[_cur(cur, default_currency)][column] += amount
+
+    # Toll claims, by the trip's city.
+    claims = TollClaim.objects.filter(_real('trip__'), trip__zone__geo_node__path__startswith=city.path)
+    for r in (claims.filter(status=TollClaim.PAID, decided_at__gte=start, decided_at__lt=end)
+              .values('currency').order_by().annotate(n=Count('id'), total=Sum('amount_minor'))):
+        row = acc[_cur(r['currency'], default_currency)]
+        row['claims_paid'] += r['n']
+        row['claims_paid_minor'] += int(r['total'] or 0)
+    # Waiting at the end of the day: filed by then and not decided by then.
+    waiting = Q(status__in=(TollClaim.SUBMITTED, TollClaim.SENT)) | Q(decided_at__gte=end)
+    for r in (claims.filter(waiting, created_at__lt=end).values('currency').order_by()
+              .annotate(n=Count('id'))):
+        acc[_cur(r['currency'], default_currency)]['claims_waiting'] += r['n']
+    return acc
+
+
+def trip_extras_reconciliation(city, day):
+    """`{currency: {expected, ledger, difference, trips}}` for one city-local day (30 Nov).
+
+    Expected: what the day's settlements say the wallet ledger should hold for tolls, fees and permits
+    (paid back on trips not paid in cash, remitted on cash trips). Ledger: the extras lines written that
+    day. `trips` lists the trips where the two differ, so Finance can open those settlements. Reads only.
+    """
+    ctx = city_context(city)
+    start, end = day_bounds(day, ctx.tz)
+    out = {}
+    for cur, per_trip in sorted(_extras_per_trip(city, start, end, normalize_currency(ctx.currency)).items()):
+        expected = sum(e for e, _l in per_trip.values())
+        ledger = sum(v for _e, v in per_trip.values())
+        out[cur] = {'expected': expected, 'ledger': ledger, 'difference': ledger - expected,
+                    'trips': sorted(t for t, (e, v) in per_trip.items() if e != v)}
+    return out
+
+
+# ---------------------------------------------------------------------------
 # rebuild_day
 # ---------------------------------------------------------------------------
 
@@ -555,10 +707,11 @@ def rebuild_day(city, day, *, trigger='', now=None):
     safety = _safety(city, start, end)
     support = _support(city, start, end, now)
     fraud = _fraud(city, start, end)
+    extras = _trip_extras(city, start, end, currency)
 
     with transaction.atomic():
         for model in (DailyCityMetrics, DailyPayouts, DailyDriverSupply, DailyRiderMetrics,
-                      DailySafety, DailySupport, DailyFraud):
+                      DailySafety, DailySupport, DailyFraud, DailyTripExtras):
             model.objects.filter(city=city, date=day).delete()
         DailyCityMetrics.objects.bulk_create([
             DailyCityMetrics(city=city, date=day, vehicle_type=vt, currency=cur, built_at=now, **values)
@@ -578,6 +731,9 @@ def rebuild_day(city, day, *, trigger='', now=None):
             DailySupport.objects.create(city=city, date=day, built_at=now, **support)
         DailyFraud.objects.bulk_create([DailyFraud(city=city, date=day, kind=k, built_at=now, **v)
                                         for k, v in sorted(fraud.items())])
+        DailyTripExtras.objects.bulk_create([
+            DailyTripExtras(city=city, date=day, currency=cur, built_at=now, **values)
+            for cur, values in sorted(extras.items()) if any(values.values())])
         RebuildLog.objects.update_or_create(
             city=city, date=day, defaults={'built_at': now, 'trigger': trigger[:24]})
     return {'city': city.code, 'date': day.isoformat(), 'metric_rows': len(rows),

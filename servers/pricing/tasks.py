@@ -56,6 +56,14 @@ def check_route_tolls(zone_id, pickup, drop):
     return check_route(zone, tuple(pickup), tuple(drop)) if zone is not None else None
 
 
+@shared_task(name='pricing.trip_extras_alerts', max_retries=0)
+def trip_extras_alerts():
+    """Hourly (30 Nov): toll claims waiting over 24 h, and tolls drivers claim that the fares miss."""
+    from servers.pricing.trip_extras_alerts import evaluate_trip_extras_alerts
+
+    return evaluate_trip_extras_alerts()
+
+
 @shared_task(name='pricing.toll_sample_nightly', max_retries=0)
 def toll_sample_nightly():
     """The most common routes checked against Google: finds tolls missing from the catalogue."""

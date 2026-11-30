@@ -216,6 +216,48 @@ class DailyFraud(models.Model):
         constraints = [models.UniqueConstraint(fields=['city', 'date', 'kind'], name='dailyfraud_key')]
 
 
+class DailyTripExtras(models.Model):
+    """Pass-through money (tolls, airport and venue fees, permits) by city, local day and currency
+    (trip charges step 4, 30 Nov).
+
+    Riders pay these inside the fare and none of it is SaaradhiGo's: the driver is paid back what they
+    paid at the plaza or gate, and SaaradhiGo pays a permit to the authority. This row puts what riders
+    were charged beside what the settlements said and what the wallet ledger actually wrote, so Finance
+    can see a missing or extra ledger line on the day it happened. See `compute._trip_extras`.
+    """
+
+    city = models.ForeignKey('admin_access.GeoNode', on_delete=models.CASCADE, related_name='+')
+    date = models.DateField(db_index=True)
+    currency = models.CharField(max_length=3)
+
+    # What riders were charged, on the trips COMPLETED that day (fare lines, by kind).
+    trips_with_extras = models.PositiveIntegerField(default=0)
+    tolls_minor = models.BigIntegerField(default=0)        # toll plazas and tolled roads
+    fees_minor = models.BigIntegerField(default=0)         # airport and venue fees
+    permits_minor = models.BigIntegerField(default=0)      # permits
+
+    # What the settlements of the trips SETTLED that day said.
+    paid_back_with_trip_minor = models.BigIntegerField(default=0)        # extras_paid_back_minor, every method
+    remitted_minor = models.BigIntegerField(default=0)                   # extras_remit_minor, every method
+    paid_back_online_expected_minor = models.BigIntegerField(default=0)  # paid back, non-cash trips only
+    remitted_cash_expected_minor = models.BigIntegerField(default=0)     # remitted, cash trips only
+
+    # What the wallet ledger wrote that day (lines keyed TRIP_<id> for trips in the city).
+    ledger_paid_back_minor = models.BigIntegerField(default=0)   # trip_extras_paid_back credits
+    ledger_remit_minor = models.BigIntegerField(default=0)       # trip_extras_remit debits
+
+    # Toll claims (tolls the driver paid that were not in the fare), by the trip's city.
+    claims_paid = models.PositiveIntegerField(default=0)         # decided paid that day
+    claims_paid_minor = models.BigIntegerField(default=0)
+    claims_waiting = models.PositiveIntegerField(default=0)      # still waiting at the end of the day
+
+    built_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=['city', 'date', 'currency'], name='dailytripextras_key')]
+
+
 class DailyReportSubscription(models.Model):
     """A staff member who gets the daily report email (25 Nov; daily_email.py)."""
 

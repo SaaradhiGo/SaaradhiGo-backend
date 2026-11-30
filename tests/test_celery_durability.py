@@ -360,6 +360,10 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # the most common routes. A lost run means one check fewer; nothing is charged or settled.
         'pricing.check_route_tolls',
         'pricing.toll_sample_nightly',
+        # 30 Nov (trip charges step 4). Beat, hourly. No retry: it reads claims and fares and raises or
+        # clears at most two alerts per city (raise_alert keeps one open per source), so a doubled run
+        # converges and a lost run is repaired by the next hour.
+        'pricing.trip_extras_alerts',
     }
     actual = set(tasks)
     added = actual - expected

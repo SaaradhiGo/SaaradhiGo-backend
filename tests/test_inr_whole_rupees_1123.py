@@ -232,6 +232,11 @@ def test_the_fix_rounds_the_trip_and_its_settlement_so_they_add_up(india, actor)
 
     (row,) = [r for r in settlement_rows(india.driver) if r.trip_id == trip.id]
     assert (row.gross, row.commission, row.net) == (Decimal('137.00'), Decimal('21.00'), Decimal('116.00'))
+    # The day's ledger lines belong to 20 Nov, not to whenever the suite runs (failed from 1 Dec IST).
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    WalletTransaction.objects.filter(reference_id='DAY_20261120').update(
+        created_at=datetime(2026, 11, 20, 23, 0, tzinfo=ZoneInfo('Asia/Kolkata')))
     month = eh.statement(india.driver, 2026, 11)['summary']
     assert Decimal(month['daily_fee']) == Decimal('149.00')
     # USD is never touched.

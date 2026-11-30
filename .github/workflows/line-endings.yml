@@ -19,8 +19,16 @@ jobs:
       - name: No line-ending-only changes
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE: ${{ github.event.before }}
         run: |
           git config core.autocrlf false
-          base="${PR_BASE:-origin/$DEFAULT_BRANCH}"
+          # A PR: everything it adds. A push: only the commits pushed (a new branch: its last commit).
+          base="$PR_BASE"
+          if [ -z "$base" ]; then
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+              base="$BEFORE"
+            else
+              base="HEAD~1"
+            fi
+          fi
           python3 scripts/check_line_endings.py "$base" HEAD

@@ -12,7 +12,7 @@ degrade steps switched on in `MapsBudget` apply, in order:
 Never block booking or SOS: every step only spends fewer calls on the same screens.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from django.core.cache import cache
@@ -63,7 +63,7 @@ def counts(start, end=None, country=None, trip_id=None):
 
 
 def month_summary(country=None, today=None):
-    today = today or date.today()
+    today = today or datetime.now(timezone.utc).date()   # the meter writes UTC days
     start = today.replace(day=1)
     month = counts(start, country=country)
     day = counts(today, today, country=country)
@@ -85,7 +85,7 @@ def cost_per_completed_trip(country=None, today=None):
     """The month's metered Maps cost at list price / the month's completed trips."""
     from servers.ride.models import Trip
 
-    today = today or date.today()
+    today = today or datetime.now(timezone.utc).date()   # the meter writes UTC days
     start = today.replace(day=1)
     qs = Trip.objects.filter(status_id__status_code='completed', completed_at__date__gte=start)
     if country:

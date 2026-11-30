@@ -467,6 +467,10 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+      - name: release backup (7 daily + 2 weekly kept), then runtime settings
+        env:
+          RAILWAY_PROD_TOKEN: ${{ secrets.RAILWAY_PROD_TOKEN }}
+        run: python .github/scripts/railway_runtime.py .github/railway/prod-runtime.json "$GITHUB_SHA"
       - name: backend (runs migrations first), then worker and beat
         env:
           RAILWAY_PROD_TOKEN: ${{ secrets.RAILWAY_PROD_TOKEN }}

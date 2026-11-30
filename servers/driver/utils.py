@@ -85,6 +85,19 @@ def credit_fare_collected_by_platform(trip, amount_minor, currency):
     return txn
 
 
+def _credit_extras_paid_back(trip, amount_minor, currency):
+    """Pay the driver back the gate tolls of a cash trip later paid through the platform. Keyed per trip."""
+    from servers.rider.models import Wallet, WalletTransaction, get_wallet
+
+    wallet = get_wallet(trip.driver_id.user_id, Wallet.SCOPE_DRIVER, lock=True)
+    WalletTransaction.objects.create(
+        user_id=trip.driver_id.user_id, currency=currency, amount_minor=amount_minor, txn_type='credit',
+        status='completed', purpose=PURPOSE_EXTRAS_PAID_BACK, reference_id=f'TRIP_{trip.id}',
+        idempotency_key=f'TRIP_{trip.id}_EXTRAS')
+    wallet.balance_minor = wallet.balance_minor + amount_minor
+    wallet.save(update_fields=['balance_minor'])
+
+
 def settle_paid_by_platform(trip, amount_minor, currency=None):
     """Settle a completed trip the platform has just been PAID for (online, or from the wallet).
 
@@ -117,10 +130,16 @@ def settle_paid_by_platform(trip, amount_minor, currency=None):
         return None
     if current.payment_method != 'cash':
         return None
+    cur = currency or current.currency
+    # The tolls the driver paid at the gate come back as their own line, as on an online trip (1 Dec);
+    # the credit and this line together are still exactly what the platform collected.
+    paid_back = min(int(current.extras_paid_back_minor or 0), max(amount_minor, 0))
     with transaction.atomic():
-        txn = credit_fare_collected_by_platform(trip, amount_minor, currency or current.currency)
+        txn = credit_fare_collected_by_platform(trip, amount_minor - paid_back, cur)
         if txn is None:
             return None
+        if paid_back:
+            _credit_extras_paid_back(trip, paid_back, cur)
         TripSettlement.objects.create(
             trip=trip, driver=current.driver, wallet_transaction=txn, currency=current.currency,
             gross_fare_minor=current.gross_fare_minor,
@@ -129,6 +148,8 @@ def settle_paid_by_platform(trip, amount_minor, currency=None):
             driver_net_minor=current.driver_net_minor,
             tax_collected_minor=current.tax_collected_minor,
             regulatory_fee_collected_minor=current.regulatory_fee_collected_minor,
+            extras_paid_back_minor=current.extras_paid_back_minor,
+            extras_remit_minor=current.extras_remit_minor,
             payment_method=trip.payment_method or 'online', settled_at=current.settled_at,
             version=current.version + 1, source=current.source,
             provenance_note='Paid through SaaradhiGo after a cash settlement (AUDIT 27.72)')

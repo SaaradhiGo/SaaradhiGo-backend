@@ -365,10 +365,51 @@ def _trip_extras(node):
                       'it blocks production.'}
 
 
+def _second_super_admin(node):
+    """30 Nov (Srini): two named Super Admins before a city goes live, so a maker-checker change
+    (the trip_extras flag among them) always has a second person to approve it."""
+    try:
+        from .services import active_super_admin_ids
+
+        n = len(set(active_super_admin_ids()))
+    except Exception:  # noqa: BLE001 - a readiness check never raises
+        n = 0
+    if n < 2:
+        return {'key': 'second_super_admin', 'ok': False,
+                'detail': f'{n} named Super Admin{"" if n == 1 else "s"}. A second one is needed to approve '
+                          f'maker-checker changes, such as turning trip extras on.'}
+    return {'key': 'second_super_admin', 'ok': True, 'detail': f'{n} named Super Admins.'}
+
+
+def _trip_extras_amounts(node):
+    """30 Nov (Srini): the real tolls, airport fees and permits for this city's market are entered and
+    approved before launch. A QA sample value never counts, and waiting is not a toll or fee."""
+    from servers.pricing import fee_plans
+    from servers.pricing.trip_charge_models import WAITING
+    from servers.pricing.trip_charges import items_in_force
+
+    code = _country_code(node)
+    if code is None:
+        return {'key': 'trip_extras_amounts', 'ok': False,
+                'detail': 'This city is not under a country, so no toll or fee amounts can apply.'}
+    try:
+        rows = [r for r in items_in_force(code, fee_plans.local_day(code)).values()
+                if r.kind != WAITING and not r.sample]
+    except Exception:  # noqa: BLE001 - a readiness check never raises
+        rows = []
+    if not rows:
+        return {'key': 'trip_extras_amounts', 'ok': False,
+                'detail': f'No real toll, airport fee or permit amounts are approved for {code}. Enter them '
+                          f'under Pricing › Trip charges (a second person approves). Never copy QA sample values.'}
+    return {'key': 'trip_extras_amounts', 'ok': True,
+            'detail': f'{len(rows)} approved toll, fee or permit amount{"" if len(rows) == 1 else "s"} for {code}.'}
+
+
 #: Append here. Each is `callable(node) -> {key, ok, detail[, status]}`.
 # 24 Nov (owner): no commission item. Commission is only a fee-plan type; the fee plan is the gate.
 ITEMS = [_safety_coverage, _fare_card, _zone, _payout_config, _approval_policies,
-         _payment_gateway, _sms_provider, _tax, _fee_plan, _platform_insurance, _trip_extras]
+         _payment_gateway, _sms_provider, _tax, _fee_plan, _platform_insurance, _trip_extras,
+         _second_super_admin, _trip_extras_amounts]
 
 #: What the console shows for each item, and the page that fixes it.
 ITEM_META = {
@@ -384,6 +425,8 @@ ITEM_META = {
     'fee_plan': ('Driver fee plan', '/pricing/fee-plans'),
     'platform_insurance': ('Platform insurance', '/settings'),
     'trip_extras': ('Trip extras (driver reimbursement)', '/settings/flags'),
+    'second_super_admin': ('A second Super Admin', '/settings/staff'),
+    'trip_extras_amounts': ('Real toll and fee amounts', '/pricing/trip-charges'),
 }
 
 
@@ -393,6 +436,7 @@ ITEM_OWNER = {
     'payout_config': 'Finance', 'approval_policies': 'Super Admin', 'payment_gateway': 'Engineering',
     'sms_provider': 'Engineering', 'tax': 'Finance', 'fee_plan': 'Finance',
     'platform_insurance': 'Super Admin', 'trip_extras': 'Engineering',
+    'second_super_admin': 'Super Admin', 'trip_extras_amounts': 'Finance',
 }
 
 

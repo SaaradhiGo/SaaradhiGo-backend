@@ -25,7 +25,7 @@ from . import catalog
 from .catalog import GRANULARITIES, MAX_RANGE_DAYS, REPORT_DOOR
 from .models import (
     DailyCityMetrics, DailyDriverSupply, DailyFraud, DailyPayouts, DailyRiderMetrics, DailySafety,
-    DailySupport, RebuildLog, WeeklyRiderCohort,
+    DailySupport, DailyTripExtras, RebuildLog, WeeklyRiderCohort,
 )
 
 UNATTRIBUTED = 'unattributed'
@@ -336,6 +336,13 @@ def _derive_fraud(row, n, series):
     row['confirm_rate'] = _pct(row['confirmed'], decided)
 
 
+def _derive_trip_extras(row, n, series):
+    """0 when the ledger agrees with the settlements (30 Nov). A cash toll has no ledger line."""
+    row['ledger_difference_minor'] = (
+        row['ledger_paid_back_minor'] - row['paid_back_online_expected_minor']
+        + row['ledger_remit_minor'] - row['remitted_cash_expected_minor'])
+
+
 def _noop(row, n, series):
     return None
 
@@ -374,6 +381,10 @@ SUPPORT_SUMS = ('opened', 'resolved', 'first_response_breached', 'resolution_bre
 SAFETY_SUMS = ('incidents', 'incidents_critical', 'incidents_high', 'incidents_medium',
                'incidents_low', 'sos_events', 'sos_responded', 'sos_response_seconds_sum')
 FRAUD_SUMS = ('raised', 'confirmed', 'dismissed')
+EXTRAS_SUMS = ('trips_with_extras', 'tolls_minor', 'fees_minor', 'permits_minor',
+               'paid_back_with_trip_minor', 'remitted_minor', 'paid_back_online_expected_minor',
+               'remitted_cash_expected_minor', 'ledger_paid_back_minor', 'ledger_remit_minor',
+               'claims_paid', 'claims_paid_minor', 'claims_waiting')
 
 
 def _vehicle_filter(params):
@@ -446,6 +457,10 @@ def _safety_records(cities, params):
         yield {'date': day, 'city_code': city_code, **slot}
 
 
+def _trip_extras_records(cities, params):
+    yield from _recs(_base(DailyTripExtras, cities, params), ['currency', *EXTRAS_SUMS])
+
+
 def _fraud_records(cities, params):
     yield from _recs(_base(DailyFraud, cities, params), ['kind', *FRAUD_SUMS])
 
@@ -457,6 +472,8 @@ SPECS = {
     'promotions_cost': {'sums': PROMO_SUMS, 'records': _money_records(PROMO_SUMS),
                         'derive': _derive_promotions, 'currency': True},
     'payouts': {'sums': PAYOUT_SUMS, 'records': _payout_records, 'derive': _noop, 'currency': True},
+    'trip_extras': {'sums': EXTRAS_SUMS, 'records': _trip_extras_records,
+                    'derive': _derive_trip_extras, 'currency': True},
     'supply': {'sums': SUPPLY_SUMS, 'records': _supply_records, 'derive': _derive_supply,
                'currency': False},
     'riders': {'sums': RIDER_SUMS, 'records': _rider_records, 'derive': _noop, 'currency': False},

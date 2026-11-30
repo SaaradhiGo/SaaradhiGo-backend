@@ -99,7 +99,9 @@ def next_step(alert):
         SETTLEMENT_NO_COMMISSION_RULE,
         SOS_UNANCHORED,
         TOLL_MISMATCH,
+        TOLL_DRIFT,
         TOLL_MISSING,
+        FINANCE_TOLL_CLAIM_WAITING,
     )
 
     payload = alert.payload or {}
@@ -124,7 +126,9 @@ def next_step(alert):
         return {'text': 'Renew the payout hold or let the payout go', 'link': _scoped('/fraud', alert)}
     if k == APPROVAL_ESCALATED:
         return {'text': 'Decide the request or send it back with comments', 'link': '/approvals'}
-    if k in (TOLL_MISMATCH, TOLL_MISSING):
+    if k == FINANCE_TOLL_CLAIM_WAITING:
+        return {'text': 'Review the oldest toll claim', 'link': _scoped('/finance/toll-claims', alert)}
+    if k in (TOLL_MISMATCH, TOLL_MISSING, TOLL_DRIFT):
         return {'text': 'Check the toll in the trip charges catalogue', 'link': _scoped('/pricing/trip-charges', alert)}
     if k == KYC_REVIEW_PAST_TARGET:
         return {'text': 'Review the drivers waiting for documents', 'link': _scoped('/kyc', alert)}

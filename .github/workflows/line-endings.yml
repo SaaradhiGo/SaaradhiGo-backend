@@ -1,0 +1,26 @@
+# 30 Nov 2026 (Srini): a change that only flips line endings (CRLF/LF) never enters a branch.
+# Two PRs once restaged hundreds of files that way (backend #321, web #258).
+name: line endings
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  line-endings:
+    name: line endings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No line-ending-only changes
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git config core.autocrlf false
+          base="${PR_BASE:-origin/$DEFAULT_BRANCH}"
+          python3 scripts/check_line_endings.py "$base" HEAD

@@ -1,0 +1,19 @@
+# 30 Nov 2026 (Srini): every text file is stored and checked out with LF, whatever a machine's
+# core.autocrlf says, so a commit can never restage files as CRLF. The CI job
+# `line endings` (scripts/check_line_endings.py) fails any change that only flips line endings.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.gz binary
+*.sqlite3 binary

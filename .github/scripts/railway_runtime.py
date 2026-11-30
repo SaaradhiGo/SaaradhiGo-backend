@@ -42,15 +42,22 @@ def backup_before_release(sha):
         else:
             groups.setdefault(b['name'] if b['name'] in KEEP else 'release', []).append(b)
     drop = groups.get('expired', []) + [b for k, n in KEEP.items() for b in groups.get(k, [])[n:]]
-    for b in drop:
-        gql('mutation($b:String!,$v:String!){ volumeInstanceBackupDelete(volumeInstanceBackupId:$b, volumeInstanceId:$v){ workflowId } }',
-            {'b': b['id'], 'v': vol})
+    for b in drop:   # Railway runs one backup deletion at a time
+        deadline = time.time() + 5 * 60
+        while True:
+            try:
+                gql('mutation($b:String!,$v:String!){ volumeInstanceBackupDelete(volumeInstanceBackupId:$b,'
+                    ' volumeInstanceId:$v){ workflowId } }', {'b': b['id'], 'v': vol})
+                break
+            except SystemExit as e:
+                if 'in progress' not in str(e) or time.time() > deadline:
+                    raise
+                time.sleep(10)
+        while b['id'] in {x['id'] for x in backups(vol)}:
+            if time.time() > deadline:
+                raise SystemExit(f"backup {b['name']} {b['createdAt'][:16]} still present after 5 minutes")
+            time.sleep(10)
         print(f"backup removed: {b['name']} {b['createdAt'][:16]}", flush=True)
-    gone, deadline = {b['id'] for b in drop}, time.time() + 5 * 60   # deletes run as workflows
-    while gone & {b['id'] for b in backups(vol)}:
-        if time.time() > deadline:
-            raise SystemExit('old backups still present after 5 minutes')
-        time.sleep(10)
     name = f'release {sha[:8]}'
     gql('mutation($v:String!,$n:String){ volumeInstanceBackupCreate(volumeInstanceId:$v, name:$n){ workflowId } }', {'v': vol, 'n': name})
     deadline = time.time() + 15 * 60

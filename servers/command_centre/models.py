@@ -111,11 +111,14 @@ FINANCE_PROMO_SETTLEMENT_FAILED = 'finance.promo_settlement_failed'
 #: An ACTIVE commission rule is above the cap that now governs it (MVAG 2025, 2026-11-09). The rule
 #: is never changed silently: critical, one per rule, Finance reviews it.
 COMMISSION_ABOVE_CAP = 'pricing.commission_above_cap'
+#: 30 Nov (trip charges step 4): toll claims in a city waiting over 24 hours. Finance, one per city;
+#: clears itself when none is.
+FINANCE_TOLL_CLAIM_WAITING = 'finance.toll_claim_waiting'
 FINANCE_ALERT_KINDS = frozenset({SETTLEMENT_NO_COMMISSION_RULE, COMMISSION_ABOVE_CAP,
                                  FINANCE_PLATFORM_FUNDED_END,
                                  PROMOTION_BUDGET_OVERSHOOT, FINANCE_PAYOUT_REVERSED,
                                  FINANCE_PAYOUT_CONFLICT, FINANCE_PAID_AFTER_SETTLED,
-                                 FINANCE_PROMO_SETTLEMENT_FAILED})
+                                 FINANCE_PROMO_SETTLEMENT_FAILED, FINANCE_TOLL_CLAIM_WAITING})
 #: Module 11: a notification provider's failure rate over the last 15 minutes is above its
 #: threshold (warning). Platform health, not operations: visible to Super Admin only, which
 #: is to say holders of `platform.settings`. It clears itself when the rate recovers, and can
@@ -141,6 +144,9 @@ APPROVAL_ESCALATED = 'approval.escalated'
 #: quoted route, or a common route has a toll the catalogue lacks. City Ops, one per route.
 TOLL_MISMATCH = 'pricing.toll_mismatch'
 TOLL_MISSING = 'pricing.toll_missing'
+#: 30 Nov (trip charges step 4): drivers claim tolls that were not in the fare at 10% or more of the
+#: tolls charged over 7 days, so the catalogue may be missing a plaza. City Ops, one per city; clears itself.
+TOLL_DRIFT = 'pricing.toll_drift'
 FRAUD_ALERT_KINDS = frozenset({FRAUD_FLAG_HIGH, FRAUD_QUEUE_AGING, FRAUD_PAYOUT_HOLD_EXPIRED})
 #: Capabilities, besides `ACK_PERMISSION`'s, that may also acknowledge a kind.
 ACK_ALSO = {PROMOTION_BUDGET_EXHAUSTED: ('incentive.write',),
@@ -156,6 +162,8 @@ PLATFORM_ALERT_KINDS = frozenset({NOTIFY_PROVIDER_FAILING, MAPS_BUDGET, DATA_INT
 ACK_PERMISSION = {
     TOLL_MISMATCH: 'pricing.write',
     TOLL_MISSING: 'pricing.write',
+    TOLL_DRIFT: 'pricing.write',
+    FINANCE_TOLL_CLAIM_WAITING: 'finance.read',
     APPROVAL_ESCALATED: 'platform.settings',
     NOTIFY_PROVIDER_FAILING: 'platform.settings',
     MAPS_BUDGET: 'platform.settings',

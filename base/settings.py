@@ -686,6 +686,12 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'pricing.toll_sample_nightly',
         'schedule': _crontab(hour=21, minute=40),
     },
+    'pricing-trip-extras-alerts-hourly': {
+        # 30 Nov (trip charges step 4): toll claims waiting over 24 h (Finance) and tolls drivers claim
+        # that the fares miss (the catalogue may be out of date). Raises and clears; reads only.
+        'task': 'pricing.trip_extras_alerts',
+        'schedule': _crontab(minute=35),
+    },
     'reports-rebuild-week-nightly': {
         # The last 7 local days plus the weekly rider cohorts: a late settlement or refund lands
         # on an earlier day.

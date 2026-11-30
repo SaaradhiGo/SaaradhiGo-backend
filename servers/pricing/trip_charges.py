@@ -39,7 +39,9 @@ COLLECTION_WORDS = {AT_GATE: 'Driver pays at the gate (reimbursed)',
                     PLATFORM_REMITS: 'SaaradhiGo pays the authority (permit)'}
 #: Step 3 (driver reimbursement) live? Until it is, production never charges trip extras: the
 #: flag is held off there and the launch checklist blocks a city that has it on (review 27 Nov).
-DRIVER_REIMBURSEMENT_LIVE = False
+#: Live since 30 Nov: step 3 (offer card, paid back with the trip, toll claims) accepted on QA. The
+#: flag itself is still per city and changes only through maker-checker.
+DRIVER_REIMBURSEMENT_LIVE = True
 
 
 def who_words(kind, who):

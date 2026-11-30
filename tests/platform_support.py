@@ -75,4 +75,15 @@ def ready_up(geo, settings, code='IN-TG-WGL', *, country='IN'):
     settings.PAYMENT_GATEWAY = 'cashfree'
     settings.NOTIFY_LIVE_SEND = True
     settings.MSG91_AUTH_KEY = 'msg91-test'
+    # 30 Nov: two named Super Admins, and a real (not sample) approved toll/fee amount for the market.
+    from servers.admin_access.services import active_super_admin_ids
+    from servers.pricing.trip_charge_models import TripChargeItem
+
+    for _ in range(max(0, 2 - len(set(active_super_admin_ids())))):
+        operator('super_admin', geo if isinstance(geo, dict) else {node.code: node})
+    if not TripChargeItem.objects.filter(country=country, sample=False).exclude(kind='waiting').exists():
+        TripChargeItem.objects.create(
+            country=country, code='ready-airport', version=1, kind='airport', name='Ready airport',
+            amounts={'*': 5000}, currency='INR' if country == 'IN' else 'USD', effective_from=LONG_AGO,
+            geometry={'type': 'Polygon', 'coordinates': [[[0, 0], [0, 0.01], [0.01, 0.01], [0, 0]]]})
     return node

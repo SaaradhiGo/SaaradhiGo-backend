@@ -1,0 +1,12 @@
+{
+  "_why": "PROD runtime settings, applied by CI before each main deploy (1 Dec right-size). Datastores restart only when their line changes.",
+  "services": {
+    "91df0207-fd8c-4957-ab9c-08f1cc181d3e": {"name": "backend", "variables": {"WEB_CONCURRENCY": "1"}},
+    "77efcf7a-b19b-4949-aea2-a34e350388cd": {"name": "celery",
+      "startCommand": "celery -A base worker -l INFO --autoscale=8,1 --max-tasks-per-child=200 --max-memory-per-child=300000"},
+    "9c237998-c75c-4bae-bd52-101ba129e0e0": {"name": "Postgres", "restart": true,
+      "startCommand": "wrapper.sh postgres --port=5432 -c shared_buffers=64MB -c max_connections=50"},
+    "cb6b9a93-9255-478f-b5e8-4da184a93086": {"name": "Redis", "restart": true,
+      "startCommand": "/bin/sh -c \"rm -rf $RAILWAY_VOLUME_MOUNT_PATH/lost+found/ && exec docker-entrypoint.sh redis-server --requirepass $REDIS_PASSWORD --save 60 1 --dir $RAILWAY_VOLUME_MOUNT_PATH --maxmemory 64mb --maxmemory-policy volatile-lru\""}
+  }
+}

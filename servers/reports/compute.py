@@ -559,20 +559,25 @@ def extras_bucket(kind):
 
 
 def _extras_settlements(city, start, end):
-    """The settlements that carry a trip's extras, settled in the window.
-
-    Not `_current_settlements` (30 Nov): a later version written when a cash trip is then paid online
-    does not copy the extras columns, while the ledger lines were written with the first one. Only
-    `credit_driver_wallet` writes those columns, once per trip, so this is one row per trip.
-    """
+    """Settlement rows with extras, by when each moved money: an original at `settled_at`; a later
+    version (a cash trip then paid online, which pays the gate tolls back then) at `created_at`."""
     from servers.payments.models import TripSettlement
 
+    when = (Q(version=1, settled_at__gte=start, settled_at__lt=end)
+            | Q(version__gt=1, created_at__gte=start, created_at__lt=end))
     return (TripSettlement.objects
-            .filter(_real('trip__'), trip__zone__geo_node__path__startswith=city.path,
-                    settled_at__gte=start, settled_at__lt=end)
+            .filter(_real('trip__'), when, trip__zone__geo_node__path__startswith=city.path)
             .filter(Q(extras_paid_back_minor__gt=0) | Q(extras_remit_minor__gt=0))
             .values_list('trip_id', 'currency', 'payment_method', 'extras_paid_back_minor',
-                         'extras_remit_minor'))
+                         'extras_remit_minor', 'version'))
+
+
+def _extras_expected(method, paid_back, remit, version):
+    """What the ledger should hold for one row: a cash original, the permit owed back; otherwise the
+    tolls paid back. A later version adds only the tolls paid back (the permit line stays)."""
+    if version == 1 and method == 'cash':
+        return 0, int(remit or 0)
+    return int(paid_back or 0), 0
 
 
 def _extras_ledger(city, start, end):
@@ -601,9 +606,8 @@ def _extras_per_trip(city, start, end, default_currency):
     already has the cash.
     """
     out = defaultdict(lambda: defaultdict(lambda: [0, 0]))
-    for trip_id, cur, method, paid_back, remit in _extras_settlements(city, start, end):
-        expected = int(remit or 0) if method == 'cash' else int(paid_back or 0)
-        out[_cur(cur, default_currency)][trip_id][0] += expected
+    for trip_id, cur, method, paid_back, remit, version in _extras_settlements(city, start, end):
+        out[_cur(cur, default_currency)][trip_id][0] += sum(_extras_expected(method, paid_back, remit, version))
     for trip_id, cur, _purpose, amount in _extras_ledger(city, start, end):
         out[_cur(cur, default_currency)][trip_id][1] += amount
     return out
@@ -633,14 +637,14 @@ def _trip_extras(city, start, end, default_currency):
                 row[bucket] += int(x.get('amount_minor') or 0)
 
     # What the settlements said.
-    for _trip_id, cur, method, paid_back, remit in _extras_settlements(city, start, end):
+    for _trip_id, cur, method, paid_back, remit, version in _extras_settlements(city, start, end):
         row = acc[_cur(cur, default_currency)]
-        row['paid_back_with_trip_minor'] += int(paid_back or 0)
-        row['remitted_minor'] += int(remit or 0)
-        if method == 'cash':
-            row['remitted_cash_expected_minor'] += int(remit or 0)
-        else:
-            row['paid_back_online_expected_minor'] += int(paid_back or 0)
+        if version == 1:   # the trip's charges, once
+            row['paid_back_with_trip_minor'] += int(paid_back or 0)
+            row['remitted_minor'] += int(remit or 0)
+        online, cash = _extras_expected(method, paid_back, remit, version)
+        row['paid_back_online_expected_minor'] += online
+        row['remitted_cash_expected_minor'] += cash
 
     # What the ledger wrote.
     for _trip_id, cur, purpose, amount in _extras_ledger(city, start, end):

@@ -68,6 +68,12 @@ class TestWhoPaysTheAuthority:
 
 
 class TestProductionHold:
+    """The hold as it worked before step 3 went live (30 Nov): kept so turning it back off still works."""
+
+    @pytest.fixture(autouse=True)
+    def _not_live(self, monkeypatch):
+        monkeypatch.setattr(trip_charges, 'DRIVER_REIMBURSEMENT_LIVE', False)
+
     def _on(self):
         FeatureFlag.objects.filter(key=trip_charges.FLAG).update(default_enabled=True)
 
@@ -94,3 +100,25 @@ class TestProductionHold:
         settings.PLATFORM_REQUIRE_LIVE_PROVIDERS = True
         row = {i['key']: i for i in readiness.city_readiness(node)}['trip_extras']
         assert row['blocking'] and row['label'] == 'Trip extras (driver reimbursement)'
+
+
+class TestReimbursementLive:
+    """30 Nov: driver reimbursement is live, so production may turn trip extras on per city."""
+
+    def test_reimbursement_is_live(self):
+        assert trip_charges.DRIVER_REIMBURSEMENT_LIVE is True
+
+    def test_production_charges_extras_once_the_flag_is_on(self, world, settings):
+        FeatureFlag.objects.filter(key=trip_charges.FLAG).update(default_enabled=True)
+        settings.IS_PRODUCTION = True
+        assert trip_charges.production_hold() is False
+        assert trip_charges._enabled(world.hyd) is True
+
+    def test_production_lets_the_flag_change_go_to_approval(self, world, settings):
+        settings.IS_PRODUCTION = True
+        flags._hold_trip_extras(trip_charges.FLAG, True, {})   # no TRIP_EXTRAS_HELD
+
+    def test_the_launch_checklist_passes(self, world, settings):
+        settings.PLATFORM_REQUIRE_LIVE_PROVIDERS = True
+        row = {i['key']: i for i in readiness.city_readiness(world.geo['IN-TG-HYD'])}['trip_extras']
+        assert row['ok'] and 'live' in row['detail']

@@ -68,6 +68,15 @@ def _commission_rule(payload):
     return f"{place} driver fee (commission rule): {payload.get('percent')}% of each fare"
 
 
+def _toll_claim(payload):
+    from base.money import from_minor
+
+    amount = from_minor(int(payload.get('amount_minor') or 0), payload.get('currency') or 'INR')
+    who = payload.get('driver_name') or f"driver {payload.get('driver_id')}"
+    return (f"Pay back {who}'s toll: {payload.get('currency')} {amount} at {payload.get('plaza')} "
+            f"(trip {payload.get('trip_id')}), receipt attached")
+
+
 def describe(row, title):
     """One sentence saying exactly what the request changes; `title` when the payload is unknown."""
     payload = row.payload or {}
@@ -79,6 +88,8 @@ def describe(row, title):
             return _fare_card(payload)
         if kind == 'commission_rule':
             return _commission_rule(payload)
+        if kind == 'toll_claim':
+            return _toll_claim(payload)
     except Exception:  # noqa: BLE001 - a summary must never break the approvals list
         return title
     return title

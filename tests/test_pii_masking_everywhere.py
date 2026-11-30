@@ -364,7 +364,12 @@ def world(geo):
         subject=rider_user, kind='referral_abuse', anchor_node=geo['IN-TG-HYD'],
         source_ref=f'referral:{referral.pk}',
         evidence={'referral_id': referral.pk, 'signals': ['same_phone']})
+    from servers.driver.models import TollClaim
+    toll_claim = TollClaim.objects.create(
+        driver=driver, trip=trip, amount_minor=6500, currency='INR', plaza='Shamshabad plaza',
+        receipt='toll_receipts/sweep.png')
     return {
+        'toll_claim': toll_claim,
         'fraud_flag': fraud_flag,
         'promo_campaign': promo_campaign,
         'notify_template': notify_template, 'notify_campaign': notify_campaign,
@@ -468,6 +473,7 @@ def _ids(world):
         'payment_id': world['payment'].id, 'payout_id': world['withdrawal'].id,
         'kind': 'payouts', 'report_key': 'trips', 'promotion_id': world['promo_campaign'].id,
         'flag_id': world['fraud_flag'].id,
+        'claim_id': world['toll_claim'].id,
         # Platform Settings (module 15) and the audit viewer.
         'city_code': 'IN-TG-HYD', 'key': _platform_flag().key,
         'entry_id': AdminAuditLog.objects.order_by('id').first().id,
@@ -494,6 +500,9 @@ INVENTORY = {
     'api/v1/driver/admin/kyc-queue/': False,
     # The vehicle catalogue (10 Nov): makes and models, no person.
     'api/v1/driver/admin/vehicle-catalogue/': False,
+    # Toll claims (step 3, 29 Nov): the driver's name (masked by key); the receipt is a signed link.
+    'api/v1/driver/admin/toll-claims/': True,
+    'api/v1/driver/admin/toll-claims/<int:claim_id>/receipt/': False,
     'api/v1/driver/admin/<int:driver_id>/vehicles/': False,
     # MVAG 2025 insurance and training records of one driver (policy numbers, expiry dates).
     'api/v1/driver/admin/<int:driver_id>/records/': True,
@@ -593,6 +602,8 @@ INVENTORY = {
     # Driver fee plans and open books (9 Nov): plan values, the staff label, money totals; no person.
     'api/v1/pricing/admin/fee-plans/': False,
     'api/v1/pricing/admin/booking-fees/': False,
+    'api/v1/pricing/admin/trip-charges/': False,
+    'api/v1/pricing/admin/trip-charges/history/': False,
     'api/v1/pricing/admin/cost-per-trip/': False,
     'api/v1/pricing/admin/fare-cards/overview/': False,
     # Zones and geofences (module 9): shapes, revisions and pending requests name no person

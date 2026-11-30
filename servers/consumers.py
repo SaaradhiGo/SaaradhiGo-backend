@@ -470,6 +470,9 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             'commission_rate': event.get('commission_rate'),
             'commission_amount': event.get('commission_amount'),
             'rider_rating': event.get('rider_rating'),
+            # Step 3 (29 Nov): the tolls and fees on this trip, who pays each, and what is paid back.
+            'trip_extras': event.get('trip_extras') or [],
+            'paid_back': event.get('paid_back'),
             # Driver fee plans (9 Nov): "You earn {full fare}" and "Platform fee today so far: X of cap".
             'fee_plan_type': event.get('fee_plan_type', ''),
             'platform_fee_today': event.get('platform_fee_today', ''),
@@ -1205,7 +1208,8 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 if quote is None:
                     fresh = estimate_amount(
                         validated_km, validated_min, vehicle_type=vehicle_type,
-                        pickup_lat=pickup_lat, pickup_long=pickup_lng, rider_id=self.user.id)
+                        pickup_lat=pickup_lat, pickup_long=pickup_lng, rider_id=self.user.id,
+                        drop_lat=destination_lat, drop_long=destination_lng)
                     fresh_id, fresh_expires = quotes.issue(
                         fresh, rider_id=self.user.id,
                         pickup=(pickup_lat, pickup_lng), drop=(destination_lat, destination_lng),
@@ -1231,6 +1235,8 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 rider_id=self.user.id,
                 # This IS a booking, so it counts toward demand for surge.
                 record_demand=True,
+                drop_lat=destination_lat,
+                drop_long=destination_lng,
             )
             if quote is not None:
                 # Demand was recorded above; the price is the quote's, to the paisa.
@@ -1272,6 +1278,7 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     estimated_duration_min=Decimal(str(dur)) if dur else None,
                     surge_multiplier=fare['surge_multiplier'],
                     requested_vehicle_type=requested_vt,
+                    trip_extras_minor=int(fare.get('trip_extras_minor') or 0) or None,
                     payment_method=payment_method,
                     **commission_snapshot,
                 )
@@ -1281,6 +1288,10 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     trip_id=trip,
                     rider_platform_fee_minor=(_rpf_minor(fare['rider_platform_fee'], fare['currency'])
                                               if fare.get('rider_platform_fee') else None),
+                    # 26 Nov: the trip extras locked with the fare (every payer) and the rider's share.
+                    trip_extras=_stored_extras(fare.get('trip_extras')),
+                    trip_extras_minor=int(fare.get('trip_extras_minor') or 0) or None,
+                    waiting_terms=fare.get('waiting_terms') or None,
                     base_fare=fare['base_fare'],
                     distance_fare=fare['distance_fare'],
                     time_fare=fare['time_fare'],
@@ -1492,6 +1503,15 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             send_push_notification(driver.user_id, title, body, data)
         except Exception as e:
             logger.error(f"Failed to send push to driver {driver_id}: {str(e)}")
+
+
+def _stored_extras(lines):
+    """Trip extras as FarePricing keeps them (JSON, minor units), or None when there are none."""
+    if not lines:
+        return None
+    from servers.pricing.trip_charges import stored_lines
+
+    return stored_lines(lines)
 
 
 def _arrival_fields(source):
@@ -2616,6 +2636,10 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     )
                 elif status_code == 'completed':
                     trip.completed_at = timezone.now()
+                    # 27 Nov (step 2): waiting the rider caused, the one rider-caused change to the
+                    # locked total, before the payment reads it.
+                    from servers.ride.waiting import apply_waiting
+                    apply_waiting(trip)
                     # Create payment on trip completion within the same transaction
                     self._create_payment_on_complete(trip)
 

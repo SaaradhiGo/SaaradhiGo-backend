@@ -50,7 +50,10 @@ def test_to_pickup_carries_distance_minutes_and_arrival(auth_client_rider, auth_
 
 
 def test_on_trip_counts_from_where_the_driver_is(auth_client_rider, auth_client_driver):
+    from servers.sharing.services import _encode
     trip = _trip(auth_client_rider[1], auth_client_driver[1], 'in_progress')
+    trip.planned_route_polyline = _encode([(float(PICKUP[0]), float(PICKUP[1])), (float(DROP[0]), float(DROP[1]))])
+    trip.planned_route_distance_m, trip.planned_route_duration_s = 7000, 1200
     far = eta.compute(trip, driver_at=(17.40, 78.40))
     near = eta.compute(trip, driver_at=(17.449, 78.361))
     assert far['phase'] == near['phase'] == 'to_drop'
@@ -107,12 +110,12 @@ def test_the_push_is_throttled_to_every_15_seconds():
                                         'eta': {'phase': 'to_pickup'}})
 
 
-def test_the_rider_gets_the_frame_and_the_driver_does_not():
+def test_the_rider_and_the_driver_get_the_same_frame():
     frames = []
     for role in ('rider', 'assigned_driver'):
         consumer = TripStatusConsumer()
         consumer.participation = role
         consumer._queue_location_frame = frames.append
         asyncio.run(consumer.trip_eta_update({'trip_id': 7, 'eta': {'drop_eta_min': 4}}))
-    assert frames == [{'type': 'trip_eta_update', 'trip_id': 7, 'eta': {'drop_eta_min': 4}}]
+    assert frames == [{'type': 'trip_eta_update', 'trip_id': 7, 'eta': {'drop_eta_min': 4}}] * 2
     json.dumps(frames)

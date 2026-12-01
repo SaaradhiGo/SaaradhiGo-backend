@@ -134,7 +134,7 @@
           "minimum_withdrawal": 100.0,
           "currency": "INR",
           "next_payout": {
-            "date": "2026-11-25",
+            "date": "2026-12-05",
             "at": "2026-01-01T00:00:00.000000+05:30",
             "estimated_amount": "0.00",
             "estimated_amount_minor": 0,
@@ -162,7 +162,7 @@
         "status": "success",
         "data": {
           "id": 1,
-          "public_ref": "SG-261124-9PMJ",
+          "public_ref": "SG-261201-XWRN",
           "pickup_address": "Banjara Hills",
           "destination_address": "Hitech City",
           "total_charged": "192.00",
@@ -244,7 +244,7 @@
           "seats": 4,
           "cancellation_due": null,
           "rider_reason": null,
-          "quote_id": "25f68280c135469faf198cdc3f352068",
+          "quote_id": "d7fb6ff7aae744cba519eeb2c9a2ea45",
           "quote_expires_at": "2026-01-01T00:00:00.000000+05:30",
           "currency": "INR",
           "distance_unit": "km",
@@ -293,6 +293,8 @@
             "currency": "INR",
             "tax_shown": false
           },
+          "trip_extras": [],
+          "waiting_terms": null,
           "vehicle_type": "sedan",
           "pricing_source": "db",
           "distance_km": 5.2,
@@ -333,7 +335,7 @@
           "results": [
             {
               "id": 1,
-              "public_ref": "SG-261124-9PMJ",
+              "public_ref": "SG-261201-XWRN",
               "pickup_address": "Banjara Hills",
               "destination_address": "Hitech City",
               "total_charged": "192.00",
@@ -385,7 +387,7 @@
           "results": [
             {
               "id": 1,
-              "public_ref": "SG-261124-9PMJ",
+              "public_ref": "SG-261201-XWRN",
               "pickup_address": "Banjara Hills",
               "destination_address": "Hitech City",
               "total_charged": "192.00",
@@ -464,7 +466,7 @@
         "status": "success",
         "data": {
           "trip_id": 1,
-          "receipt_number": "SG-202611-1-v1",
+          "receipt_number": "QA-DTS/2026-27/000001",
           "sent_to": "",
           "last_sent_at": null,
           "failure_reason": "no_email"
@@ -496,7 +498,7 @@
         "status": "success",
         "data": {
           "id": 1,
-          "public_ref": "SG-261124-9PMJ",
+          "public_ref": "SG-261201-XWRN",
           "pickup_address": "Banjara Hills",
           "destination_address": "Hitech City",
           "total_charged": "192.00",
@@ -571,7 +573,7 @@
         "status": "success",
         "data": {
           "id": 1,
-          "public_ref": "SG-261124-9PMJ",
+          "public_ref": "SG-261201-XWRN",
           "pickup_address": "Banjara Hills",
           "destination_address": "Hitech City",
           "total_charged": "192.00",

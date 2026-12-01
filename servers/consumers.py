@@ -1086,11 +1086,10 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
         })
         
     async def trip_eta_update(self, event):
-        """The arrival estimate, to the rider only (the driver computed it from its own ping).
+        """The arrival estimate, to the rider and the driver alike (1 Dec, owner: their minutes
+        must agree, so both show this one number).
 
         `eta` is null when there is no honest estimate; the screens then hide the line."""
-        if getattr(self, 'participation', None) == 'assigned_driver':
-            return
         self._queue_location_frame({'type': 'trip_eta_update', 'trip_id': event.get('trip_id'),
                                     'eta': event.get('eta')})
 
@@ -2109,11 +2108,10 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
         })
         
     async def trip_eta_update(self, event):
-        """The arrival estimate, to the rider only (the driver computed it from its own ping).
+        """The arrival estimate, to the rider and the driver alike (1 Dec, owner: their minutes
+        must agree, so both show this one number).
 
         `eta` is null when there is no honest estimate; the screens then hide the line."""
-        if getattr(self, 'participation', None) == 'assigned_driver':
-            return
         self._queue_location_frame({'type': 'trip_eta_update', 'trip_id': event.get('trip_id'),
                                     'eta': event.get('eta')})
 

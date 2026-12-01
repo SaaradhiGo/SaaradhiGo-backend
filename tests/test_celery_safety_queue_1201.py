@@ -69,3 +69,13 @@ def test_one_member_failing_does_not_skip_the_rest():
         out = minute_batch()
     assert ran == list(settings.CELERY_MINUTE_BATCH)
     assert out[first] == 'failed' and all(out[n] == 'ok' for n in rest)
+
+
+def test_each_queue_has_its_own_routing_key():
+    """A bare Queue('safety') binds with the default key 'celery': every routine message is then
+    delivered to both queues and runs twice (QA 1 Dec)."""
+    keys = [q.routing_key for q in settings.CELERY_TASK_QUEUES]
+    assert keys == [q.name for q in settings.CELERY_TASK_QUEUES]
+    for name in ('sos.dispatch_sos', 'notifications.dispatch_queued'):
+        route = _route(name)
+        assert route['queue'].routing_key == route['queue'].name

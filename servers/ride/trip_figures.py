@@ -83,6 +83,11 @@ def figures(trip):
         return {'distance_km': trip.trip_distance_km, 'duration_min': trip.trip_duration_min,
                 'distance_estimated': trip.distance_estimated}
     plan_km, plan_min = planned(trip)
+    # With no plan at all, a recorded figure above 0 is all there is (never 0).
+    if plan_km is None and trip.actual_distance_km:
+        plan_km = _two(trip.actual_distance_km)
+    if plan_min is None and trip.actual_duration_min:
+        plan_min = _two(trip.actual_duration_min)
     return {'distance_km': plan_km, 'duration_min': plan_min, 'distance_estimated': None}
 
 

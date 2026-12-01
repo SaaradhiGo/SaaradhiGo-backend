@@ -18,3 +18,27 @@ def scheduler_heartbeat():
 
     scheduler_watch.beat()
     return {'scheduler': scheduler_watch.check()}
+
+
+@shared_task(name='platform_ops.minute_batch', max_retries=0)
+def minute_batch():
+    """Every minute: the routine per-minute tasks (settings.CELERY_MINUTE_BATCH) in one run.
+
+    Each runs in this process, in order, and is guarded: one raising is logged and the rest still
+    run. Every member is idempotent and a sweep that converges, so a missed minute is caught up
+    by the next one."""
+    import logging
+
+    from celery import current_app
+    from django.conf import settings
+
+    log = logging.getLogger(__name__)
+    out = {}
+    for name in settings.CELERY_MINUTE_BATCH:
+        try:
+            current_app.tasks[name]()
+            out[name] = 'ok'
+        except Exception:  # noqa: BLE001
+            log.exception('minute_batch: %s failed', name)
+            out[name] = 'failed'
+    return out

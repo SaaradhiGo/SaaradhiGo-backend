@@ -76,13 +76,14 @@ def dispatch_sos(self, sos_id):
             # The task takes a reference, never the text (base.utils explains).
             from base import sms_templates
             values = {'name': event.user_label or 'A user', 'sos_id': event.id}
-            send_otp_via_sns.delay(
+            from django.conf import settings as _settings
+            send_otp_via_sns.apply_async((
                 emergency,
                 stash_sms_message(
                     sms_templates.render('sos_emergency', **values),
                     ttl=SOS_SMS_TTL_SECONDS, kind='sos_emergency', values=values,
                 ),
-            )
+            ), **_settings.SAFETY_TASK_OPTIONS)   # the SOS text goes on the safety queue too
             logger.warning(
                 f"dispatch_sos[{sos_id}]: SMS queued to emergency contact"
             )

@@ -102,15 +102,16 @@ class TestTheSosEnqueue:
         user.save(update_fields=['emergency_contact'])
         event = SOSEvent.objects.create(user=user, user_label='Asha', initiated_by='rider',
                                         event_type='panic', status='open')
-        with mock.patch('base.utils.send_otp_via_sns.delay') as delay, \
+        with mock.patch('base.utils.send_otp_via_sns.apply_async') as delay, \
                 mock.patch('servers.auth_user.services.send_push_notification',
                            return_value=True):
             dispatch_sos(event.id)
 
         delay.assert_called_once()
-        phone, ref = delay.call_args.args
+        phone, ref = delay.call_args.args[0]
+        assert delay.call_args.kwargs == {'queue': 'safety', 'priority': 0}   # 1 Dec: safety queue
         assert phone == '+919888000079'
-        assert 'Asha' not in _flatten(delay.call_args.args)
+        assert 'Asha' not in _flatten(delay.call_args.args[0])
         assert 'SOS' in cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{ref}')['text']
 
 

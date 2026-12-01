@@ -388,7 +388,7 @@ class TestFanOut:
     def test_the_emergency_contact_sms_is_unchanged(self, world, monkeypatch, pushes):
         sent = []
         monkeypatch.setattr('base.utils.send_otp_via_sns',
-                            type('T', (), {'delay': staticmethod(lambda *a, **k: sent.append(a))}))
+                            type('T', (), {'apply_async': staticmethod(lambda a, **k: sent.append(a))}))
         rider = world['hyd_rider']
         rider.emergency_contact = '+919876700077'
         rider.save(update_fields=['emergency_contact'])

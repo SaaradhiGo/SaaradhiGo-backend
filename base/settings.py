@@ -447,7 +447,9 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
 # waits for at most that one task, never for the backlog. tests/test_celery_safety_queue_1201.py.
 from kombu import Queue as _Queue
 CELERY_TASK_DEFAULT_QUEUE = 'celery'
-CELERY_TASK_QUEUES = (_Queue('safety'), _Queue('celery'))   # no -Q on the start command: both
+# Each queue its own routing key: a bare Queue('safety') is bound with the default key 'celery', so
+# every routine message was copied into it too and ran twice (seen on QA 1 Dec).
+CELERY_TASK_QUEUES = (_Queue('safety', routing_key='safety'), _Queue('celery', routing_key='celery'))  # no -Q needed
 CELERY_TASK_DEFAULT_PRIORITY = 6
 SAFETY_TASK_OPTIONS = {'queue': 'safety', 'priority': 0}
 CELERY_TASK_ROUTES = {

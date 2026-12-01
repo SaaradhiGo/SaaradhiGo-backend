@@ -456,12 +456,50 @@ def format_distance(km, unit='km'):
 
 
 def _receipt_when(trip, when):
-    """The trip's time where it happened, in the market's style (15 Nov): "Nov 14, 2026, 7:30 PM"
-    in the USA, "14 Nov 2026, 19:30" in India. It printed UTC before."""
-    from base.market_dates import date_time
+    """The trip's time where it happened, with its zone named (1 Dec, owner): "1 Dec 2026, 12:45 PM IST",
+    "Nov 14, 2026, 7:30 PM MST". It printed UTC before 15 Nov, and no zone or AM/PM until 1 Dec."""
+    from base.market_dates import stamp
     from base.market_time import trip_timezone
 
-    return date_time(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
+    return stamp(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
+
+
+#: How a settled payment reads on the receipt, by method (1 Dec, owner): never "pending".
+PAID_WORDS = {'cash': 'Paid in cash', 'card': 'Paid by card', 'upi': 'Paid by UPI', 'wallet': 'Paid from wallet'}
+
+
+def payment_status_words(method, status):
+    """The receipt's payment status in words, from the trip's payment method and status."""
+    m, s = (method or '').strip().lower(), (status or '').strip().lower()
+    if s == 'completed':
+        return PAID_WORDS.get(m, 'Paid')
+    if s == 'refunded':
+        return 'Refunded'
+    if s == 'waived':
+        return 'Nothing to pay'
+    if s == 'failed':
+        return 'Not paid'
+    return 'To pay in cash' if m == 'cash' else 'Payment in progress'
+
+
+def refresh_receipt_pdf(receipt):
+    """Rebuild the stored PDF when the trip's payment has moved on since it was made (the receipt is
+    issued at the drop, before the driver confirms the cash). Returns the receipt."""
+    trip = receipt.trip_id
+    now_status = trip.payment_status or ''
+    if receipt.payment_status == now_status and receipt.pdf_file:
+        return receipt
+    receipt.payment_status = now_status
+    receipt.save(update_fields=['payment_status'])
+    if receipt.pdf_file:
+        try:
+            receipt.pdf_file.delete(save=True)
+        except Exception:  # noqa: BLE001 - a stale blob left in storage is harmless
+            logger.warning('could not delete the old PDF for receipt=%s', receipt.id, exc_info=True)
+            receipt.pdf_file = None
+            receipt.save(update_fields=['pdf_file'])
+    _attach_pdf_to_receipt(receipt)
+    return receipt
 
 
 def _format_distance(trip):
@@ -544,7 +582,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
             for label, discount, charged in promo_lines(trip)) + ('' if us else _tip_rows_html(trip, currency))
         + _refund_rows_html(invoice, currency),
         payment_method=escape(str(trip.payment_method or '—')),
-        payment_status=escape(str(trip.payment_status or '—')),
+        payment_status=escape(payment_status_words(trip.payment_method, trip.payment_status)),
     )
 
 
@@ -655,7 +693,8 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     story.append(Spacer(1, 8))
     story.append(Paragraph(
         f'<b>Payment method:</b> {receipt.payment_method or "—"} '
-        f'&nbsp;&nbsp;&nbsp;<b>Status:</b> {receipt.payment_status or "—"}',
+        f'&nbsp;&nbsp;&nbsp;<b>Status:</b> '
+        f'{escape(payment_status_words(trip.payment_method or receipt.payment_method, trip.payment_status or receipt.payment_status))}',
         body,
     ))
     story.append(Spacer(1, 16))

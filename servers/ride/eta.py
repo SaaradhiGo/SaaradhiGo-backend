@@ -6,6 +6,12 @@ routing call (`source: 'route'`). Otherwise, or off the route, or while the Maps
 degrade level 2: straight-line distance x a road factor / the market's average speed
 (`source: 'straight_line'`). Whole minutes, always marked `estimated`.
 
+On the trip itself (1 Dec, owner) the fallback is the PLANNED route, never a straight line or a
+default speed: the distance left along the planned polyline at the plan's own speed, or, with no
+polyline, the planned duration less the time since the start (`source: 'planned_route'`). With no
+planned route at all there is no ETA. The same payload goes to the rider and the driver, so their
+minutes agree.
+
 Never a guess: with no live driver position, or a trip that is not active, there is no ETA
 (None), and the screens hide the line rather than show 0.
 """
@@ -68,6 +74,28 @@ def _routed(trip, phase, driver_at, country):
         return None
 
 
+def planned_seconds(trip, driver_at, now):
+    """Seconds left on the trip's planned route when live routing is not available, or None."""
+    distance = getattr(trip, 'planned_route_distance_m', None)
+    duration = getattr(trip, 'planned_route_duration_s', None)
+    if not duration:
+        return None
+    polyline = getattr(trip, 'planned_route_polyline', None)
+    if polyline and distance:
+        try:
+            from servers.ride.route_eta import along
+            from servers.safety.geometry import decode_polyline
+
+            off, left = along(decode_polyline(polyline), float(driver_at[0]), float(driver_at[1]))
+            if left is not None:
+                return (left + (off or 0.0)) / (float(distance) / float(duration))
+        except Exception:  # noqa: BLE001 - the planned duration still answers
+            pass
+    started = getattr(trip, 'started_at', None)
+    elapsed = (now - started).total_seconds() if started else 0.0
+    return max(60.0, float(duration) - max(0.0, elapsed))
+
+
 def driver_position(driver_id):
     """(lat, lng) of the driver's last ping in the last two minutes, or None."""
     if not driver_id:
@@ -113,9 +141,13 @@ def compute(trip, driver_at=None, now=None):
     if status in TO_DROP:
         out['phase'] = 'to_drop'
         routed = _routed(trip, 'to_drop', driver_at, country)
-        out['drop_eta_min'] = (_secs_to_min(routed) if routed is not None
-                               else _minutes(road_metres(haversine_m(*driver_at, *drop)), country))
-        out['source'] = 'route' if routed is not None else 'straight_line'
+        source = 'route'
+        if routed is None:
+            routed, source = planned_seconds(trip, driver_at, now), 'planned_route'
+        if routed is None:
+            return None  # no route at all: hide the line rather than guess
+        out['drop_eta_min'] = _secs_to_min(routed)
+        out['source'] = source
     else:
         planned = getattr(trip, 'planned_route_duration_s', None)
         ride_min = (_secs_to_min(planned) if planned

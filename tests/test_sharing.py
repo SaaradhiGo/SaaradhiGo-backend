@@ -191,7 +191,10 @@ def test_public_page_shows_areas_names_vehicle_and_eta(rider, auth_client_driver
     driver_user = auth_client_driver[1]
     driver_user.full_name = 'Suresh Babu'
     driver_user.save()
-    trip = _trip(rider[1], driver_user, 'in_progress')
+    # 1 Dec: the on-trip ETA comes from the planned route (never a straight line), as on every real trip.
+    trip = _trip(rider[1], driver_user, 'in_progress',
+                 planned_route_polyline=services._encode([(17.4, 78.4), (17.42, 78.38), (17.45, 78.36)]),
+                 planned_route_distance_m=7000, planned_route_duration_s=1200)
     share, _ = services.start_share(trip)
     with mock.patch.object(eta, 'driver_position', return_value=(17.42, 78.38)):
         page = _public(api_client, share.token)

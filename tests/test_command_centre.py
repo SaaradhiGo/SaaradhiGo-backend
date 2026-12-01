@@ -577,9 +577,11 @@ class TestSweep:
         assert _open('threshold_unfulfilled_rate', 'IN-TG-HYD').count() == 1
 
     def test_the_sweep_is_scheduled_every_minute(self):
+        # 1 Dec: it runs in the per-minute batch.
         entry = next(e for e in django_settings.CELERY_BEAT_SCHEDULE.values()
-                     if e['task'] == 'command_centre.evaluate_alert_thresholds')
+                     if e['task'] == 'platform_ops.minute_batch')
         assert entry['schedule'] == 60.0
+        assert 'command_centre.evaluate_alert_thresholds' in django_settings.CELERY_MINUTE_BATCH
 
     def test_a_zero_denominator_never_alerts(self, geo):
         """A city with no requests has rates of None, and None crosses nothing."""

@@ -134,7 +134,7 @@ def test_live_mode_uses_the_login_code_provider_and_logs_no_text(rider, settings
     with mock.patch('base.utils.send_otp_via_sns') as task, \
             mock.patch('base.utils.stash_sms_message', return_value='ref-1'):
         assert sms.send(user, c, 'sos', 'secret words') is True
-    task.delay.assert_called_once_with('+919876500001', 'ref-1')
+    task.apply_async.assert_called_once_with(('+919876500001', 'ref-1'), queue='safety', priority=0)
     row = ContactSms.objects.get()
     assert row.status == 'queued'
     assert 'secret words' not in json.dumps(

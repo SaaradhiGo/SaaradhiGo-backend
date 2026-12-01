@@ -723,6 +723,9 @@ def detail_extras(request, trip):
             'actual_distance_km': dec(trip.actual_distance_km),
             'estimated_duration_min': dec(trip.estimated_duration_min),
             'actual_duration_min': dec(trip.actual_duration_min),
+            # 1 Dec review: what every screen shows, and whether it is the plan because the
+            # recorded GPS was not plausible (ops see "Distance estimated").
+            **_shown_figures(trip),
         },
         'support_tickets': [
             {'id': t.id, 'status': t.status, 'issue_type': t.issue_type,
@@ -1687,3 +1690,11 @@ def admin_bulk_trips(request):
     except approvals.ApprovalError as exc:
         return exc.response()
     return _approval_answer(outcome, {'count': len(ordered)})
+
+
+def _shown_figures(trip):
+    from servers.ride.trip_figures import as_strings
+
+    f = as_strings(trip)
+    return {'shown_distance_km': f['distance_km'], 'shown_duration_min': f['duration_min'],
+            'distance_estimated': f['distance_estimated']}

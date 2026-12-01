@@ -215,6 +215,7 @@ def record_actuals(trip, force=False):
     if already and not force:
         result['written'] = False
         result['skipped'] = 'already_populated'
+        _record_figures(trip, result)
         return result
 
     fields = []
@@ -230,6 +231,7 @@ def record_actuals(trip, force=False):
 
     result['written'] = bool(fields)
     result['fields'] = fields
+    _record_figures(trip, result, force=force)
 
     # Ids and numbers only; never coordinates.
     logger.info(
@@ -248,3 +250,17 @@ def record_actuals(trip, force=False):
         },
     )
     return result
+
+
+def _record_figures(trip, result, force=False):
+    """Decide the one distance and duration every screen shows (servers/ride/trip_figures.py).
+
+    Display only, never a billing input. A failure here must not fail the actuals.
+    """
+    if getattr(trip, 'distance_estimated', None) is not None and not force:
+        return
+    from servers.ride import trip_figures
+    try:
+        result['figures'] = trip_figures.record(trip, result, journey_points(trip))
+    except Exception:  # noqa: BLE001
+        logger.warning('trip_figures_failed', extra={'trip_id': trip.id}, exc_info=True)

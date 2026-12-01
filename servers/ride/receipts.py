@@ -450,9 +450,10 @@ def format_distance(km, unit='km'):
     if km in (None, ''):
         return '—'
     value = Decimal(str(km))
+    # 1 Dec review: one decimal, as every app screen shows it ("33.5 km", not "33.50 km").
     if unit == 'mi':
-        return f'{(value / KM_PER_MILE).quantize(Decimal("0.01"))} mi'
-    return f'{value.quantize(Decimal("0.01"))} km'
+        return f'{(value / KM_PER_MILE).quantize(Decimal("0.1"))} mi'
+    return f'{value.quantize(Decimal("0.1"))} km'
 
 
 def _receipt_when(trip, when):
@@ -504,7 +505,11 @@ def refresh_receipt_pdf(receipt):
 
 def _format_distance(trip):
     """The distance line on a receipt, in the trip's zone's unit."""
-    km = trip.actual_distance_km or trip.estimated_distance_km
+    from servers.ride.trip_figures import figures
+
+    km = figures(trip)['distance_km']  # 1 Dec review: the one figure every screen shows
+    if not km:
+        return '—'
     zone = getattr(trip, 'zone', None)
     unit = (getattr(zone, 'distance_unit', '') or
             get_country(getattr(zone, 'country', None)).distance_unit)
@@ -614,7 +619,9 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     )
     # 18 Nov (owner): the product standard; the same layout as the web receipt.
     st = sg.styles()
-    h1, body, small = st['heading'], st['cell'], st['note']
+    # 1 Dec review: the standard type scale, as the web receipt reads: running text and rows at
+    # 12 pt (the web's 16 px), section titles at 15 pt, the total at 15 pt, notes at 10.5 pt.
+    h1, body, small, text = st['heading'], st['value'], st['note'], st['text']
 
     trip = receipt.trip_id
     rider = receipt.user_id
@@ -638,7 +645,11 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
                  f"GSTIN {company['gstin']}" if company['gstin'] else ''):
         if line:
             story.append(Paragraph(escape(line), small))
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 10))
+    # The web receipt's opening lines.
+    story.append(Paragraph(f'Hi {escape(str(rider_name))},', text))
+    story.append(Paragraph(f'Thank you for riding with {escape(_brand())}. Here is your receipt.', text))
+    story.append(Spacer(1, 10))
 
     meta_rows = [
         # 18 Nov: a US document is a receipt, so its number is a receipt number too.
@@ -653,9 +664,9 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
         ['Vehicle', vehicle or '—'],
     ]
     meta_table = Table(meta_rows, colWidths=[45 * mm, 129 * mm])
-    meta_table.setStyle(sg.facts())
+    meta_table.setStyle(sg.facts(size=sg.BODY))
     story.append(meta_table)
-    story.append(Spacer(1, 12))
+    story.append(Paragraph('Fare breakdown', st['title']))
 
     # Fare breakdown table -- pulled from the FarePricing snapshot if
     # present, falling back to the trip's totals.
@@ -688,14 +699,15 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     ]
     fare_table = Table(fare_rows, colWidths=[119 * mm, 55 * mm])
     totals = [i for i, r in enumerate(fare_rows) if r[0] in ('Total fare', 'Total charged', 'Amount charged', 'Net charged')]
-    fare_table.setStyle(sg.table(totals=totals or [len(fare_rows) - 1], right_from=1))
+    fare_table.setStyle(sg.table(totals=totals or [len(fare_rows) - 1], right_from=1,
+                                 size=sg.BODY, total_size=sg.TITLE))
     story.append(fare_table)
-    story.append(Spacer(1, 8))
+    story.append(Spacer(1, 10))
     story.append(Paragraph(
         f'<b>Payment method:</b> {receipt.payment_method or "—"} '
         f'&nbsp;&nbsp;&nbsp;<b>Status:</b> '
         f'{escape(payment_status_words(trip.payment_method or receipt.payment_method, trip.payment_status or receipt.payment_status))}',
-        body,
+        text,
     ))
     story.append(Spacer(1, 16))
     story.append(Paragraph(

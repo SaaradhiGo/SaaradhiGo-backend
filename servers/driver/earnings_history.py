@@ -437,6 +437,8 @@ def statement(driver, year, month):
         'fee_note': fee_note(driver),
         'month': first.strftime('%Y-%m'), 'start': first.isoformat(), 'end': last.isoformat(),
         'so_far': first <= today <= last, 'currency': driver_currency(driver),
+        # 1 Dec review: no Tips lines where the market has no tips (India), unless one arrived.
+        'tips_enabled': bool(_tips_enabled(driver) or summary.get('tips')),
         'summary': _strings(summary),
         'opening': ledger and str(_minor(ledger['opening_minor'], ledger['currency'])),
         'closing': ledger and str(_minor(ledger['closing_minor'], ledger['currency'])),
@@ -482,6 +484,15 @@ def ledger_movement(driver, since, until):
 SUMMARY_ROWS = (('Trips', 'trips'), ('Trip fares', 'fares'), ('Platform fee', 'platform_fee'), ('Tips', 'tips'),
                 ('You earned', 'earned'), ('Paid to your bank', 'paid_to_bank'),
                 ('Cash you collected', 'cash_collected'))
+
+
+def _tips_on(st):
+    """Tips lines only where the market has tips (1 Dec review); older payloads keep them."""
+    return st.get('tips_enabled', True)
+
+
+def _summary_rows(st):
+    return [r for r in SUMMARY_ROWS if r[1] != 'tips' or _tips_on(st)]
 
 
 def _month_label(st):
@@ -547,16 +558,17 @@ def statement_csv(st):
         w.writerow(row)
     w.writerow(['Currency', st['currency']])
     w.writerow([])
-    for label, key in SUMMARY_ROWS:
+    for label, key in _summary_rows(st):
         w.writerow([label, st['summary'][key]])
     w.writerow(['Opening balance', st['opening'] or ''])
     w.writerow(['Closing balance', st['closing'] or ''])
     w.writerow([])
     w.writerow(['Trips'])
-    w.writerow(['Date and time', 'Trip', 'Paid by', 'Fare', 'Fee', 'Tip', 'You earned'])
+    tipped = _tips_on(st)
+    w.writerow(['Date and time', 'Trip', 'Paid by', 'Fare', 'Fee', *(['Tip'] if tipped else []), 'You earned'])
     for t in st['trips']:
         w.writerow([_when(st, t['at']), t.get('trip_ref') or t['trip_id'] or '', t['method'], t['fare'] or '', t['fee'] or '',
-                    t.get('tip') or '', t['earned'] or ''])
+                    *([t.get('tip') or ''] if tipped else []), t['earned'] or ''])
     w.writerow([])
     w.writerow(['Daily platform fees'])
     w.writerow(['Date and time', 'Amount', 'Note'])
@@ -598,16 +610,18 @@ def statement_pdf(st):
     who = [[k, Paragraph(str(v).replace('₹', 'Rs ').replace('•', 'x'), cell)] for k, v in _identity_rows(st)]
     story += [Spacer(1, 6), Table(who, colWidths=[40 * mm, 138 * mm], style=sg.facts())]
     s = st['summary']
-    rows = [[label, str(s[key]) if key == 'trips' else m(s[key])] for label, key in SUMMARY_ROWS]
+    rows = [[label, str(s[key]) if key == 'trips' else m(s[key])] for label, key in _summary_rows(st)]
     rows += [['Opening balance', m(st['opening'])], ['Closing balance', m(st['closing'])]]
     earned = [i for i, r in enumerate(rows) if r[0] == 'You earned']
     story += [Paragraph('Summary', h2),
               Table(rows, colWidths=[70 * mm, 50 * mm], style=sg.table(header=False, totals=earned, right_from=1), hAlign='LEFT')]
-    trips = [['Date and time', 'Trip', 'Paid by', 'Fare', 'Fee', 'Tip', 'You earned']]
+    tipped = _tips_on(st)
+    trips = [['Date and time', 'Trip', 'Paid by', 'Fare', 'Fee', *(['Tip'] if tipped else []), 'You earned']]
     trips += [[_when(st, t['at']), f"#{t['trip_id']}" if t['trip_id'] else '', t['method'],
-               m(t['fare']), m(t['fee']), m(t.get('tip')), m(t['earned'])] for t in st['trips']]
+               m(t['fare']), m(t['fee']), *([m(t.get('tip'))] if tipped else []), m(t['earned'])] for t in st['trips']]
+    widths = ([33, 14, 17, 29, 27, 26, 32] if tipped else [36, 16, 20, 36, 34, 36])
     story += [Paragraph(f"Trips ({len(st['trips'])})", h2),
-              Table(trips, colWidths=[33 * mm, 14 * mm, 17 * mm, 29 * mm, 27 * mm, 26 * mm, 32 * mm],
+              Table(trips, colWidths=[w * mm for w in widths],
                     style=sg.table(right_from=3), repeatRows=1)]
     if st['fees']:
         fees = [['Date and time', 'Amount', 'Note']] + [[_when(st, f['at']), m(f['amount']), f['note'][:70]]

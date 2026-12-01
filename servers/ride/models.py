@@ -139,6 +139,13 @@ class Trip(CurrencyStampedModel, models.Model):
     actual_distance_km=models.DecimalField(max_digits=10,decimal_places=2,blank=True,null=True)
     estimated_duration_min=models.DecimalField(max_digits=10,decimal_places=2,blank=True,null=True)
     actual_duration_min=models.DecimalField(max_digits=10,decimal_places=2,blank=True,null=True)
+    #: 1 Dec review: the one distance and duration every screen shows, decided after the drop by
+    #: servers/ride/trip_figures.py (recorded when plausible, else the planned route). Display only.
+    trip_distance_km=models.DecimalField(max_digits=10,decimal_places=2,blank=True,null=True)
+    trip_duration_min=models.DecimalField(max_digits=10,decimal_places=2,blank=True,null=True)
+    #: True: the recorded GPS was not plausible, so the plan is shown (the console flags it).
+    #: None: not decided yet.
+    distance_estimated=models.BooleanField(blank=True,null=True)
     # Money is integer minor units in `currency` (base/money.py). The bare
     # names are Decimal views of these columns for code that reads a fare.
     estimated_fare_minor=models.BigIntegerField(blank=True,null=True)

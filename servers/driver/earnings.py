@@ -471,6 +471,9 @@ def summarise(rows):
         'tax_collected': Decimal('0.00'),
         'regulatory_fees_collected': Decimal('0.00'),
         'total_trips': 0,
+        # 1 Dec review: tolls and fees the rider paid that the driver gets back, so the card can
+        # show "You earned + Tolls paid back - Cash you collected = Today's balance".
+        'extras_paid_back': Decimal('0.00'),
         # Trips whose fare could not be resolved. Counted rather than dropped:
         # a driver noticing a missing trip trusts the number less than a driver
         # seeing that one trip is unresolved.
@@ -479,6 +482,7 @@ def summarise(rows):
     for row in rows:
         totals['total_trips'] += 1
         totals['promo_paid_by_platform'] += row.promo_discount or Decimal('0.00')
+        totals['extras_paid_back'] += row.extras_paid_back or Decimal('0.00')
         if row.gross is None:
             totals['unresolved_trips'] += 1
             # A row with no resolvable fare still contributes what it does know.

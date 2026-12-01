@@ -467,7 +467,57 @@ def driver_earnings_period(request):
         'cash_collected': str(t['cash_collected']),
         'unresolved_trips': t['unresolved_trips'],
         'cash_allowed': cash_allowed_for(driver),
+        # 1 Dec review: tips lines only where the market has tips (or a tip came in anyway).
+        'tips_enabled': show_tips(driver, tips),
+        **_balance_sum(driver, start, t, tips),
     }, status.HTTP_200_OK)
+
+
+def show_tips(driver, amount=None):
+    """Whether a Tips line belongs on this driver's screens: the market has tips, or one arrived."""
+    from .earnings_history import _tips_enabled
+
+    return bool(_tips_enabled(driver) or (amount is not None and amount > 0))
+
+
+def _balance_sum(driver, start, t, tips):
+    """The earnings card's sum (1 Dec review), every figure from the ledger:
+
+        You earned + Tolls paid back - Cash you collected = the period's balance
+        Balance from before (+ payouts and fees, when any) -> what the driver has now
+
+    `tolls_paid_back` counts the tolls and fees paid back in fares plus approved toll claims.
+    `other_changes` is whatever else moved the balance in the period (payouts, daily fees,
+    adjustments), so the lines always add up to `balance_now`; it is 0 on most days.
+    """
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from base.money import from_minor
+    from django.db.models import Sum
+    from django.utils import timezone
+
+    from servers.driver.toll_claims import PURPOSE_TOLL_CLAIM
+    from servers.payments.ledger import build_statement
+    from servers.rider.models import WalletTransaction
+
+    claims = WalletTransaction.objects.filter(
+        user_id=driver.user_id_id, purpose=PURPOSE_TOLL_CLAIM, status='completed',
+        txn_type='credit', created_at__gte=start).aggregate(m=Sum('amount_minor'))['m'] or 0
+    st = build_statement(driver, start, timezone.now() + timedelta(seconds=1))
+    if st is None:
+        return {}
+    cur = st['currency']
+    tolls = t['extras_paid_back'] + from_minor(claims, cur)
+    earned = t['total_net'] + tips
+    period_balance = earned + tolls - t['cash_collected']
+    before = from_minor(st['opening_minor'], cur)
+    now = from_minor(st['closing_minor'], cur)
+    q = Decimal('0.01')
+    return {'tolls_paid_back': str(tolls.quantize(q)), 'period_balance': str(period_balance.quantize(q)),
+            'balance_before': str(before.quantize(q)),
+            'other_changes': str((now - before - period_balance).quantize(q)),
+            'balance_now': str(now.quantize(q))}
 
 
 @api_view(['GET'])

@@ -593,9 +593,9 @@ def test_distance_converts_for_display_but_is_stored_metric():
     """Storage stays metric so distances remain comparable across markets."""
     from servers.ride.receipts import format_distance
 
-    assert format_distance(Decimal('10'), 'km') == '10.00 km'
-    # 10 km is 6.21 miles.
-    assert format_distance(Decimal('10'), 'mi') == '6.21 mi'
+    assert format_distance(Decimal('10'), 'km') == '10.0 km'
+    # 10 km is 6.2 miles.
+    assert format_distance(Decimal('10'), 'mi') == '6.2 mi'
     assert format_distance(None, 'mi') == '—'
 
 

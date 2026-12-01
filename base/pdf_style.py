@@ -25,32 +25,41 @@ def styles():
         'body': ParagraphStyle('sg-body', fontName='Helvetica', fontSize=SMALL, leading=15, textColor=TEXT_2),
         'cell': ParagraphStyle('sg-cell', fontName='Helvetica', fontSize=SMALL, leading=14, textColor=INK),
         'note': ParagraphStyle('sg-note', fontName='Helvetica', fontSize=SMALL, leading=15, textColor=TEXT_3),
+        # 1 Dec review: running text on a receipt at the web's 16 px body (12 pt).
+        'text': ParagraphStyle('sg-text', fontName='Helvetica', fontSize=BODY, leading=17, textColor=TEXT_2),
+        'value': ParagraphStyle('sg-value', fontName='Helvetica', fontSize=BODY, leading=16, textColor=INK),
     }
 
 
-def _base():
-    return [('FONTNAME', (0, 0), (-1, -1), 'Helvetica'), ('FONTSIZE', (0, 0), (-1, -1), SMALL),
-            ('LEADING', (0, 0), (-1, -1), 14), ('TEXTCOLOR', (0, 0), (-1, -1), INK), ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+def _base(size=SMALL):
+    return [('FONTNAME', (0, 0), (-1, -1), 'Helvetica'), ('FONTSIZE', (0, 0), (-1, -1), size),
+            ('LEADING', (0, 0), (-1, -1), round(size * 1.35)), ('TEXTCOLOR', (0, 0), (-1, -1), INK), ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('LINEBELOW', (0, 0), (-1, -1), 0.5, LINE), ('LEFTPADDING', (0, 0), (-1, -1), 6),
             ('RIGHTPADDING', (0, 0), (-1, -1), 6), ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5)]
 
 
-def table(header=True, totals=(), right_from=None):
-    """A data table: grey header band, hairlines, bold banded total rows (row indexes), numbers right."""
-    cmds = _base()
+def table(header=True, totals=(), right_from=None, size=SMALL, total_size=None):
+    """A data table: grey header band, hairlines, bold banded total rows (row indexes), numbers right.
+
+    `size` sets the rows' type (a receipt reads at BODY, 12 pt); `total_size` makes the total
+    rows larger than the rest (1 Dec review: "totals larger")."""
+    cmds = _base(size)
     if header:
         cmds += [('BACKGROUND', (0, 0), (-1, 0), BAND), ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
                  ('TEXTCOLOR', (0, 0), (-1, 0), TEXT_2)]
     for i in totals:
         cmds += [('BACKGROUND', (0, i), (-1, i), BAND), ('FONTNAME', (0, i), (-1, i), 'Helvetica-Bold')]
+        if total_size:
+            cmds += [('FONTSIZE', (0, i), (-1, i), total_size), ('LEADING', (0, i), (-1, i), round(total_size * 1.3)),
+                     ('TOPPADDING', (0, i), (-1, i), 8), ('BOTTOMPADDING', (0, i), (-1, i), 8)]
     if right_from is not None:
         cmds += [('ALIGN', (right_from, 0), (-1, -1), 'RIGHT')]
     return TableStyle(cmds)
 
 
-def facts():
+def facts(size=SMALL):
     """Label and value rows (who, when, where): grey labels, ink values."""
-    return TableStyle(_base() + [('TEXTCOLOR', (0, 0), (0, -1), TEXT_3)])
+    return TableStyle(_base(size) + [('TEXTCOLOR', (0, 0), (0, -1), TEXT_3)])
 
 
 def band(title, brand='SaaradhiGo'):

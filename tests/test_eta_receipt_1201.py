@@ -3,6 +3,7 @@ straight line, and the rider and driver see the same minutes; the receipt says h
 (never "pending") and names the trip's zone."""
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone as dt_tz
 from decimal import Decimal as D
 from unittest import mock
@@ -11,7 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from base.market_dates import stamp
-from servers.consumers import TripStatusConsumer
+from servers.consumers import DriverLocationConsumer, TripStatusConsumer
 from servers.ride import eta
 from servers.ride.models import Trip, TripStatus
 from servers.ride.receipts import payment_status_words
@@ -90,15 +91,33 @@ def test_no_planned_route_means_no_eta_not_a_guess(auth_client_rider, auth_clien
 
 
 def test_rider_and_driver_minutes_agree(auth_client_rider, auth_client_driver, no_live_routing):
+    """One estimate per ping: the rider's copy goes through the trip group, the driver's back on
+    its own location socket. Same payload, so the minutes agree."""
     trip = _trip(auth_client_rider[1], auth_client_driver[1])
     payload = eta.compute(trip, driver_at=ROUTE[1])
-    seen = {}
-    for role in ('rider', 'assigned_driver'):
-        consumer = TripStatusConsumer()
-        consumer.participation = role
-        consumer._queue_location_frame = lambda f, r=role: seen.__setitem__(r, f['eta']['drop_eta_min'])
-        asyncio.run(consumer.trip_eta_update({'trip_id': trip.id, 'eta': payload}))
-    assert abs(seen['rider'] - seen['assigned_driver']) <= 1
+    driver = DriverLocationConsumer()
+    driver.channel_layer = mock.Mock(group_send=mock.AsyncMock())
+    driver.send = mock.AsyncMock()
+    with mock.patch.object(eta, 'for_trip_id', return_value=payload):
+        asyncio.run(driver._maybe_push_eta(trip.id, *ROUTE[1]))
+    group_event = driver.channel_layer.group_send.call_args.args[1]
+    rider_frames = []
+    rider = TripStatusConsumer()
+    rider.participation = 'rider'
+    rider._queue_location_frame = rider_frames.append
+    asyncio.run(rider.trip_eta_update(group_event))
+    driver_frame = json.loads(driver.send.call_args.kwargs['text_data'])
+    assert driver_frame['type'] == 'trip_eta_update'
+    assert abs(rider_frames[0]['eta']['drop_eta_min'] - driver_frame['eta']['drop_eta_min']) <= 1
+
+
+def test_the_driver_command_socket_stays_clean():
+    frames = []
+    consumer = TripStatusConsumer()
+    consumer.participation = 'assigned_driver'
+    consumer._queue_location_frame = frames.append
+    asyncio.run(consumer.trip_eta_update({'trip_id': 7, 'eta': {'drop_eta_min': 4}}))
+    assert frames == []
 
 
 @pytest.mark.parametrize('method,status,words', [

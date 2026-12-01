@@ -100,6 +100,7 @@ def test_rest_endpoint_says_null_not_zero(auth_client_rider, auth_client_driver)
 def test_the_push_is_throttled_to_every_15_seconds():
     consumer = DriverLocationConsumer()
     consumer.channel_layer = mock.Mock(group_send=mock.AsyncMock())
+    consumer.send = mock.AsyncMock()
     with mock.patch.object(eta, 'for_trip_id', return_value={'phase': 'to_pickup'}), \
             mock.patch.object(eta, 'clock', side_effect=[100.0, 105.0, 116.0]):
         for _ in range(3):
@@ -110,12 +111,12 @@ def test_the_push_is_throttled_to_every_15_seconds():
                                         'eta': {'phase': 'to_pickup'}})
 
 
-def test_the_rider_and_the_driver_get_the_same_frame():
+def test_the_rider_gets_the_frame_and_the_driver_does_not():
     frames = []
     for role in ('rider', 'assigned_driver'):
         consumer = TripStatusConsumer()
         consumer.participation = role
         consumer._queue_location_frame = frames.append
         asyncio.run(consumer.trip_eta_update({'trip_id': 7, 'eta': {'drop_eta_min': 4}}))
-    assert frames == [{'type': 'trip_eta_update', 'trip_id': 7, 'eta': {'drop_eta_min': 4}}] * 2
+    assert frames == [{'type': 'trip_eta_update', 'trip_id': 7, 'eta': {'drop_eta_min': 4}}]
     json.dumps(frames)

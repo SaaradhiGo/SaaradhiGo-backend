@@ -541,6 +541,7 @@ class TestSweepAndGuards:
 
     def test_the_sweep_and_the_health_task_are_registered_in_the_beat_schedule(self, settings):
         tasks = {entry['task'] for entry in settings.CELERY_BEAT_SCHEDULE.values()}
+        tasks |= set(settings.CELERY_MINUTE_BATCH)   # 1 Dec: dispatch_queued runs in the minute batch
         assert {'notifications.dispatch_queued', 'notifications.check_provider_health'} <= tasks
 
     def test_only_the_provider_factory_names_the_live_adapters(self):

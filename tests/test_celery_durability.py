@@ -364,6 +364,9 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # clears at most two alerts per city (raise_alert keeps one open per source), so a doubled run
         # converges and a lost run is repaired by the next hour.
         'pricing.trip_extras_alerts',
+        # 1 Dec (owner): the routine per-minute tasks in one run (settings.CELERY_MINUTE_BATCH).
+        # No retry: each member is guarded and converges, and the next minute is the retry.
+        'platform_ops.minute_batch',
     }
     actual = set(tasks)
     added = actual - expected

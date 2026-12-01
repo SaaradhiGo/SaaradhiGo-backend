@@ -436,6 +436,36 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
     ),
 }
 
+# Safety first (1 Dec, owner): SOS and safety-escalation tasks have their own `safety` queue,
+# consumed by the same worker, and are never queued behind routine jobs.
+#
+# The queue alone is not enough. Kombu's Redis transport BRPOPs the queues of one priority level
+# in an order it does not fix (it keeps them in a set), so `safety` could be read after `celery`.
+# What it does fix is the priority level: every queue's priority-0 list is read before any
+# priority-6 list. So routine tasks default to priority 6 and safety tasks are sent at priority 0
+# (lower is sooner on Redis). A worker busy with a routine task still finishes it first: an SOS
+# waits for at most that one task, never for the backlog. tests/test_celery_safety_queue_1201.py.
+from kombu import Queue as _Queue
+CELERY_TASK_DEFAULT_QUEUE = 'celery'
+CELERY_TASK_QUEUES = (_Queue('safety'), _Queue('celery'))   # no -Q on the start command: both
+CELERY_TASK_DEFAULT_PRIORITY = 6
+SAFETY_TASK_OPTIONS = {'queue': 'safety', 'priority': 0}
+CELERY_TASK_ROUTES = {
+    'sos.dispatch_sos': SAFETY_TASK_OPTIONS,
+    'safety.escalation_sweep': SAFETY_TASK_OPTIONS,
+}
+
+# Routine per-minute tasks share one run (1 Dec, owner): one Celery task a minute instead of four.
+# platform_ops.minute_batch runs these in order, each guarded, so one failing never skips the rest.
+# Left out on purpose: safety.escalation_sweep (safety queue, its own run) and
+# ride.persist_location_trail (its retry policy and Redis-stream consumer name are per task).
+CELERY_MINUTE_BATCH = (
+    'driver.sweep_stale_driver_presence',
+    'notifications.dispatch_queued',
+    'command_centre.evaluate_alert_thresholds',
+    'command_centre.refresh_city_rollups',
+)
+
 # Migration gate for the Celery worker.
 #
 # On Railway the backend service runs `manage.py migrate --noinput` as its
@@ -527,13 +557,6 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'payments.weekly_payout_run',
         'schedule': _crontab(minute=5),
     },
-    'notifications-dispatch-queued-every-minute': {
-        # Backstop for the outbox: sends queued rows whose hold (quiet hours, backoff)
-        # has passed, requeues rows stuck mid-send, drains DriverNotice / DriverPayoutNotice
-        # outboxes and starts due campaigns. A no-op with nothing queued.
-        'task': 'notifications.dispatch_queued',
-        'schedule': _crontab(minute='*'),
-    },
     'notifications-provider-health-every-5-min': {
         # Raises (and clears) the Super Admin-only `notify.provider_failing` alert.
         'task': 'notifications.check_provider_health',
@@ -622,11 +645,6 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'ride.sweep_unaccepted_trips',
         'schedule': _crontab(minute='*/2'),
     },
-    'command-centre-city-rollups-every-minute': {
-        # Five-minute city buckets the overviews read (servers/command_centre/rollups.py).
-        'task': 'command_centre.refresh_city_rollups',
-        'schedule': _crontab(minute='*'),
-    },
     'command-centre-city-rollups-nightly': {
         # Yesterday again, for trip outcomes after the two-hour window.
         'task': 'command_centre.backfill_city_rollups',
@@ -653,13 +671,6 @@ CELERY_BEAT_SCHEDULE = {
         # surface it -- see servers/ride/liveness.py.
         'task': 'ride.flag_stale_active_trips',
         'schedule': 120.0,
-    },
-    'driver-presence-sweep-every-minute': {
-        # Evict drivers whose heartbeat lapsed (app killed, worker crashed)
-        # from the geo index. Heartbeat TTL is 45s, so a ghost is matchable
-        # for at most ~105s.
-        'task': 'driver.sweep_stale_driver_presence',
-        'schedule': 60.0,
     },
     'support-waiting-sweep-hourly': {
         # Support: one reminder, then auto-close, for tickets waiting on the
@@ -704,11 +715,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'command_centre.sweep_alerts',
         'schedule': 900.0,
     },
-    'command-centre-threshold-sweep-every-minute': {
-        # Command Centre: measure every city against its active alert
-        # thresholds and raise / escalate / clear OperatorAlerts. Idempotent
-        # per (city, metric); writes alerts and audit rows only.
-        'task': 'command_centre.evaluate_alert_thresholds',
+    'platform-minute-batch': {
+        # The routine per-minute tasks in one run (CELERY_MINUTE_BATCH): driver presence sweep
+        # (ghosts matchable for at most ~105 s), queued notifications, Command Centre thresholds
+        # and the five-minute city rollups.
+        'task': 'platform_ops.minute_batch',
         'schedule': 60.0,
     },
     'safety-escalation-sweep-every-minute': {

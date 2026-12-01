@@ -239,15 +239,23 @@ def test_no_task_is_routed_to_a_queue_that_has_no_worker():
     nothing reports it. If routing is ever introduced, this is the check that stops
     it being introduced silently.
     """
+    import json
+    from pathlib import Path
+
     conf = _celery_app().conf
     routes = conf.task_routes or {}
+    consumed = {q.name for q in conf.task_queues or ()}
 
-    assert not routes, (
-        f'task routing has been introduced ({routes}). The recovery policy in this '
-        f'file assumed a single default queue, and queue separation was explicitly '
-        f'deferred. Update the classification, and make sure a worker consumes '
-        f'every queue named here.'
-    )
+    # 1 Dec (owner): SOS and safety escalation have a `safety` queue on the same worker. The
+    # worker consumes every queue in task_queues, so no queue may be routed outside it...
+    missing = {name: r['queue'] for name, r in routes.items() if r['queue'] not in consumed}
+    assert not missing, f'routed to a queue no worker consumes: {missing}'
+    # ...and no start command may narrow that with -Q.
+    runtime = json.loads(Path('.github/railway/prod-runtime.json').read_text(encoding='utf-8'))
+    for svc in runtime['services'].values():
+        cmd = svc.get('startCommand', '')
+        if 'celery' in cmd and ' worker' in cmd:
+            assert ' -Q' not in cmd and '--queues' not in cmd, cmd
 
 
 @pytest.mark.parametrize('task_name', [

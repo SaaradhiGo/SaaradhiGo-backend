@@ -165,6 +165,17 @@ class TestEarningsLine:
         assert d['tolls_fees_paid_back'] == '42.00'
         assert D(d['fare']) - D(d['platform_fee']) == D(d['earned'])  # the toll is never platform fee
 
+    def test_the_detail_names_the_trip_and_its_zone(self, world):
+        # 1 Dec (apps catch-up): the app shows the reference and reads times in the city's zone.
+        from finance_world import settle
+
+        trip = _trip(world, 'e9', method='online', extras=[ORR])
+        settle(trip)
+        trip.refresh_from_db()
+        d = self._detail(trip)
+        assert d['public_ref'] == trip.public_ref
+        assert d['timezone'] == 'Asia/Kolkata'
+
     def test_a_cash_driver_holds_the_whole_fare_and_owes_a_remitted_fee(self, world):
         from finance_world import settle
         from servers.driver.earnings import EarningRow, settlement_rows  # noqa: F401

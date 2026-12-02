@@ -280,8 +280,10 @@ class TestNewDriverAndOvercharge:
         india.plan.waiver_first_days = 60
         india.plan.save()
         trips_on(india, DAY, 1)
-        assert fee_plans.fee_words(india.driver, today=DAY) ==             'No fee until 19 Jan, then ₹10 a trip, at most ₹149 a day'
-        assert fee_plans.fee_words(india.driver, today=DAY + timedelta(days=60)) == '₹10 a trip, at most ₹149 a day'
+        assert fee_plans.fee_words(india.driver, today=DAY) ==             ('Fair-share plan: no fee until 19 Jan, then ₹10 a trip on days you earn ₹1,000 or more, '
+                                                                   'at most ₹149 a day')
+        assert fee_plans.fee_words(india.driver, today=DAY + timedelta(days=60)) == (
+            'Fair-share plan: ₹10 a trip on days you earn ₹1,000 or more, at most ₹149 a day')
         DriverFeePlan.objects.all().delete()
         assert fee_plans.fee_words(india.driver, today=DAY) == 'A commission on each trip, shown on every trip'
 

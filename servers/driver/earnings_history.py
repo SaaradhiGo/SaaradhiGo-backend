@@ -205,7 +205,10 @@ def summarise_period(trips, fees, payouts, tz, currency=None):
         'platform_fee': commission + daily_fee,
         'tips': ZERO,
         'tip_riders': 0,
-        'earned': t['total_net'] - daily_fee,
+        # 2 Dec review: "You earned" is trip earnings before the daily platform fees, as the
+        # earnings card and the statement read it; "After platform fees" takes them off.
+        'earned': t['total_net'],
+        'after_fees': t['total_net'] - daily_fee,
         'paid_to_bank': paid,
         'payouts': len(payouts),
         'cash_collected': t['cash_collected'],
@@ -247,7 +250,8 @@ def _with_tips(driver, summary, first, last, tz):
     if not tips:
         return summary
     total = sum((from_minor(m, c) for m, c in tips), ZERO)
-    return {**summary, 'tips': total, 'tip_riders': len(tips), 'earned': summary['earned'] + total}
+    return {**summary, 'tips': total, 'tip_riders': len(tips), 'earned': summary['earned'] + total,
+            'after_fees': summary['after_fees'] + total}
 
 
 def tips_by_trip(driver, trip_ids):
@@ -324,7 +328,8 @@ def history(driver, period, anchor=None, start=None, end=None):
 
     unit = chart_unit(period, first, last)
     # Each bar carries its breakdown (11 Nov), for the chart's tap or hover: fares, platform fee, earned.
-    bars = {k: {'key': k, 'earned': ZERO, 'trips': 0, 'fares': ZERO, 'platform_fee': ZERO, 'tips': ZERO}
+    bars = {k: {'key': k, 'earned': ZERO, 'after_fees': ZERO, 'trips': 0, 'fares': ZERO, 'platform_fee': ZERO,
+                'tips': ZERO}
             for k in _bucket_keys(unit, first, last)}
     for r in data.trips:
         if r.created_at is None:
@@ -333,12 +338,13 @@ def history(driver, period, anchor=None, start=None, end=None):
         if b is not None:
             b['trips'] += 1
             b['earned'] += r.net or ZERO
+            b['after_fees'] += r.net or ZERO
             b['fares'] += r.gross or ZERO
             b['platform_fee'] += r.commission or ZERO
     for f in data.fees:
         b = bars.get(_bucket(unit, f.created_at.astimezone(tz)))
         if b is not None:
-            b['earned'] -= _fee_amount(f)
+            b['after_fees'] -= _fee_amount(f)
             b['platform_fee'] += _fee_amount(f)
 
     # 15 Nov: each bar's tips, so the bars add up to the cards (which count tips).
@@ -347,6 +353,7 @@ def history(driver, period, anchor=None, start=None, end=None):
         if b is not None:
             b['tips'] += amount
             b['earned'] += amount
+            b['after_fees'] += amount
 
     joined = joined_on(driver, tz)
     return {
@@ -358,7 +365,8 @@ def history(driver, period, anchor=None, start=None, end=None):
         'prev': shift(period, first, last, -1).isoformat(), 'next': shift(period, first, last, 1).isoformat(),
         'summary': {**_strings(_with_tips(driver, summary, first, last, tz)), 'fee_note': fee_note(driver),
                     'tips_enabled': _tips_enabled(driver), 'cash_allowed': cash_allowed_for(driver)},
-        'chart': {'unit': unit, 'bars': [{**b, 'earned': str(b['earned']), 'fares': str(b['fares']),
+        'chart': {'unit': unit, 'bars': [{**b, 'earned': str(b['earned']), 'after_fees': str(b['after_fees']),
+                                          'fares': str(b['fares']),
                                           'platform_fee': str(b['platform_fee']), 'tips': str(b['tips'])}
                                          for b in bars.values()]},
     }
@@ -486,23 +494,15 @@ def _fee_day(row, tz):
     return row.created_at.astimezone(tz).date().isoformat()
 
 
-PLAN_NAMES = {'daily_pass': 'Daily plan', 'per_trip_fee': 'Per-trip plan', 'fair_share': 'Fair-share plan',
-              'percent_commission': 'Commission plan'}
-
-
 def plan_line(driver, day):
     """The driver's plan for the period, named: "Per-trip plan: ₹10 a trip, at most ₹149 a day"."""
     from servers.pricing import fee_plans
 
     try:
-        words = fee_plans.fee_words(driver, today=day)
-        country, scopes, vt = fee_plans._driver_place(driver)
-        plan = fee_plans.resolve(country, scopes, day, vt or None)
+        return fee_plans.fee_words(driver, today=day)
     except Exception:  # noqa: BLE001 - the statement prints without its plan line
         logger.exception('plan line failed driver=%s', driver.id)
         return ''
-    name = PLAN_NAMES.get(getattr(plan, 'plan_type', None))
-    return f'{name}: {words[0].lower()}{words[1:]}' if name and words else words
 
 
 def balance_sum(driver, since, until, net, tips, extras, cash):

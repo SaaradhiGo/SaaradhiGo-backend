@@ -1296,6 +1296,7 @@ STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', '')
 STRIPE_PUBLISHABLE_KEY = os.environ.get('STRIPE_PUBLISHABLE_KEY', '')
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
 STRIPE_CONNECT_WEBHOOK_SECRET = os.environ.get('STRIPE_CONNECT_WEBHOOK_SECRET', '')
+STRIPE_V2_WEBHOOK_SECRET = os.environ.get('STRIPE_V2_WEBHOOK_SECRET', '')
 # A card-only payment method configuration (pmc_...) for ride holds (16 Nov ruling); not a secret.
 STRIPE_RIDE_PAYMENT_METHOD_CONFIGURATION = os.environ.get('STRIPE_RIDE_PAYMENT_METHOD_CONFIGURATION', '')
 # Connect onboarding API (round 3): v1 Express accounts (default) or v2 /core/accounts recipients.

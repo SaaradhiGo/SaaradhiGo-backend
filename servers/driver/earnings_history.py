@@ -470,8 +470,9 @@ def statement(driver, year, month):
         'trips': trip_rows,
         # A Fee column only where the plan takes a fee from each trip (2 Dec review).
         'fee_column': any(Decimal(r['fee'] or 0) for r in trip_rows),
-        # Fare only where it differs from what the driver earned; tolls and cash only when there are any.
-        'fare_column': any(r['fare'] != r['earned'] for r in trip_rows),
+        # Fare only where it reads differently from what the driver earned (paise apart is the same).
+        'fare_column': any(money_text(r['fare'], driver_currency(driver)) != money_text(r['earned'], driver_currency(driver))
+                           for r in trip_rows),
         'tolls_column': any(Decimal(r['tolls'] or 0) for r in trip_rows),
         'cash_column': any(Decimal(r['cash'] or 0) for r in trip_rows),
         'sum': {k: _s(v) for k, v in total.items()},

@@ -109,7 +109,8 @@ def test_a_statement_trip_row_adds_up_to_the_cash_collected(india):  # noqa: F81
     if st['cash_column']:
         from decimal import Decimal
         assert Decimal(row['earned']) + Decimal(row['tolls']) == Decimal(row['cash'])
-    assert st['fare_column'] == any(t['fare'] != t['earned'] for t in st['trips'])
+    shown = lambda v: eh.money_text(v, 'INR')  # noqa: E731  paise apart reads the same
+    assert st['fare_column'] == any(shown(t['fare']) != shown(t['earned']) for t in st['trips'])
 
 
 def test_the_files_show_tolls_and_cash_and_drop_an_equal_fare():

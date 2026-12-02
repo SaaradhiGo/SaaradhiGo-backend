@@ -703,7 +703,10 @@ def statement_pdf(st):
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=sg.TOP,
                             bottomMargin=14 * mm, title=f"SaaradhiGo statement {st['month']}", author='SaaradhiGo')
     ss = sg.styles(rupee=True)
-    h2, cell, value = ss['title'], ss['cell'], ss['value']
+    cell, value = ss['cell'], ss['value']
+    # A section title never ends a page on its own (2 Dec QA proof).
+    from reportlab.lib.styles import ParagraphStyle
+    h2 = ParagraphStyle('sg-title-keep', parent=ss['title'], keepWithNext=1)
     story = [Paragraph('Earnings statement', ss['heading'])]
     who = [[k, Paragraph(str(v), value)] for k, v in _identity_rows(st)]
     story += [Spacer(1, 6), Table(who, colWidths=[44 * mm, 134 * mm], style=sg.facts(size=sg.BODY, rupee=True))]
@@ -723,10 +726,14 @@ def statement_pdf(st):
                                                  Paragraph(f['note'], cell)] for f in st['fees']]
         story += [Paragraph('Daily platform fees', h2),
                   Table(fees, colWidths=[32 * mm, 26 * mm, 120 * mm], repeatRows=1, style=sg.table(rupee=True))]
-    payouts = [['Date and time', 'Amount', 'Method']] + [
-        [Paragraph(_when(st, p['at']), cell), money_text(p['amount'], cur), p['method']] for p in st['payouts']]
-    story += [Paragraph(f"Payouts ({len(st['payouts'])})", h2),
-              Table(payouts, colWidths=[56 * mm, 30 * mm, 40 * mm], repeatRows=1, style=sg.table(rupee=True), hAlign='LEFT')]
+    story.append(Paragraph(f"Payouts ({len(st['payouts'])})", h2))
+    if st['payouts']:
+        payouts = [['Date and time', 'Amount', 'Method']] + [
+            [Paragraph(_when(st, p['at']), cell), money_text(p['amount'], cur), p['method']] for p in st['payouts']]
+        story.append(Table(payouts, colWidths=[56 * mm, 30 * mm, 40 * mm], repeatRows=1, style=sg.table(rupee=True),
+                           hAlign='LEFT'))
+    else:
+        story.append(Paragraph('No payouts in this period.', ss['text']))
     band = sg.band('Earnings statement', rupee=True)
     doc.build(story, onFirstPage=band, onLaterPages=band)
     return buf.getvalue()

@@ -739,7 +739,7 @@ def statement_pdf(st):
                     style=sg.table(header=False, totals=[len(rows) - 1] if st.get('sum') else [], right_from=1,
                                    size=sg.BODY, total_size=sg.TITLE, rupee=True))]
     head = _trip_head(st)
-    fixed = [44, 36, 18]
+    fixed = [50, 36, 16]
     rest = (178 - sum(fixed)) / (len(head) - 3)
     widths = fixed + [rest] * (len(head) - 3)
     # Two-word headers wrap inside their column, bold like the rest of the header row; numbers right.

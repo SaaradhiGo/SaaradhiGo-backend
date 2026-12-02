@@ -15,7 +15,7 @@ import csv
 import io
 import logging
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db.models import BigIntegerField, Q, Sum, Value
 from django.db.models.functions import Coalesce
@@ -426,6 +426,18 @@ def statement(driver, year, month):
     tips = tips_by_trip(driver, [r.trip_id for r in data.trips])
     from servers.ride.models import Trip
     trip_refs = dict(Trip.objects.filter(id__in=[r.trip_id for r in data.trips]).values_list('id', 'public_ref'))
+    from .earnings import summarise
+
+    t = summarise(data.trips)
+    # 2 Dec review: the summary is the earnings card's sum, every figure from the ledger.
+    total = balance_sum(driver, since, until, t['total_net'], summary.get('tips') or ZERO,
+                        t['extras_paid_back'], t['cash_collected'])
+    trip_rows = [{'at': r.created_at.astimezone(tz).isoformat() if r.created_at else None,
+                  'trip_id': r.trip_id, 'trip_ref': trip_refs.get(r.trip_id), 'method': r.method, 'fare': _s(r.gross),
+                  'fee': _s(r.commission),
+                  # 15 Nov: the trip's tip, and what it earned with it, as the cards count it.
+                  'tip': _s(tips.get(r.trip_id, ZERO)),
+                  'earned': _s(None if r.net is None else r.net + tips.get(r.trip_id, ZERO))} for r in data.trips]
     return {
         'driver': driver.user_id.full_name or '', 'pan_masked': pan, 'country': country,
         # Who and from whom (11 Nov): a statement a bank or the tax office can read on its own.
@@ -435,6 +447,8 @@ def statement(driver, year, month):
         'company': _company(country),
         'number': f'SG-{first:%Y%m}-{driver.public_ref or driver.id}', 'produced_on': produced.date().isoformat(),
         'fee_note': fee_note(driver),
+        'plan': plan_line(driver, min(last, today)),
+        'tz': getattr(tz, 'key', None) or str(tz),
         'month': first.strftime('%Y-%m'), 'start': first.isoformat(), 'end': last.isoformat(),
         'so_far': first <= today <= last, 'currency': driver_currency(driver),
         # 1 Dec review: no Tips lines where the market has no tips (India), unless one arrived.
@@ -442,12 +456,11 @@ def statement(driver, year, month):
         'summary': _strings(summary),
         'opening': ledger and str(_minor(ledger['opening_minor'], ledger['currency'])),
         'closing': ledger and str(_minor(ledger['closing_minor'], ledger['currency'])),
-        'trips': [{'at': r.created_at.astimezone(tz).isoformat() if r.created_at else None,
-                   'trip_id': r.trip_id, 'trip_ref': trip_refs.get(r.trip_id), 'method': r.method, 'fare': _s(r.gross), 'fee': _s(r.commission),
-                   # 15 Nov: the trip's tip, and what it earned with it, as the cards count it.
-                   'tip': _s(tips.get(r.trip_id, ZERO)),
-                   'earned': _s(None if r.net is None else r.net + tips.get(r.trip_id, ZERO))} for r in data.trips],
-        'fees': [{'at': f.created_at.astimezone(tz).isoformat(), 'amount': str(_fee_amount(f)),
+        'trips': trip_rows,
+        # A Fee column only where the plan takes a fee from each trip (2 Dec review).
+        'fee_column': any(Decimal(r['fee'] or 0) for r in trip_rows),
+        'sum': {k: _s(v) for k, v in total.items()},
+        'fees': [{'at': f.created_at.astimezone(tz).isoformat(), 'day': _fee_day(f, tz), 'amount': str(_fee_amount(f)),
                   'note': _fee_note(f, notes)} for f in data.fees],
         'payouts': [{'at': p.created_at.astimezone(tz).isoformat(), 'amount': str(_payout_amount(p)),
                      'method': p.method, 'withdrawal_id': p.withdrawal_request_id} for p in data.payouts],
@@ -456,6 +469,73 @@ def statement(driver, year, month):
 
 def _s(v):
     return None if v is None else str(v)
+
+
+def _fee_day(row, tz):
+    """The day a daily fee is for (DAY_yyyymmdd), else the day it was taken."""
+    ref = row.reference_id or ''
+    if ref.startswith('DAY_') and len(ref) == 12:
+        return f'{ref[4:8]}-{ref[8:10]}-{ref[10:12]}'
+    return row.created_at.astimezone(tz).date().isoformat()
+
+
+PLAN_NAMES = {'daily_pass': 'Daily plan', 'per_trip_fee': 'Per-trip plan', 'fair_share': 'Fair-share plan',
+              'percent_commission': 'Commission plan'}
+
+
+def plan_line(driver, day):
+    """The driver's plan for the period, named: "Per-trip plan: ₹10 a trip, at most ₹149 a day"."""
+    from servers.pricing import fee_plans
+
+    try:
+        words = fee_plans.fee_words(driver, today=day)
+        country, scopes, vt = fee_plans._driver_place(driver)
+        plan = fee_plans.resolve(country, scopes, day, vt or None)
+    except Exception:  # noqa: BLE001 - the statement prints without its plan line
+        logger.exception('plan line failed driver=%s', driver.id)
+        return ''
+    name = PLAN_NAMES.get(getattr(plan, 'plan_type', None))
+    return f'{name}: {words[0].lower()}{words[1:]}' if name and words else words
+
+
+def balance_sum(driver, since, until, net, tips, extras, cash):
+    """The earnings card's sum (1 Dec review) for [since, until), from the ledger:
+    balance before + earned + tolls paid back - cash collected + other changes = balance now.
+    Other changes are payouts, daily fees and adjustments, so the lines always add up. {} without a wallet."""
+    from base.money import from_minor
+    from servers.driver.toll_claims import PURPOSE_TOLL_CLAIM
+    from servers.payments.ledger import build_statement
+    from servers.rider.models import WalletTransaction
+
+    claims = WalletTransaction.objects.filter(
+        user_id=driver.user_id_id, purpose=PURPOSE_TOLL_CLAIM, status='completed', txn_type='credit',
+        created_at__gte=since, created_at__lt=until).aggregate(m=Sum('amount_minor'))['m'] or 0
+    st = build_statement(driver, since, until)
+    if st is None:
+        return {}
+    cur = st['currency']
+    tolls = (extras or ZERO) + from_minor(claims, cur)
+    earned = (net or ZERO) + (tips or ZERO)
+    period = earned + tolls - (cash or ZERO)
+    before, now = from_minor(st['opening_minor'], cur), from_minor(st['closing_minor'], cur)
+    return {'balance_before': before, 'earned': earned, 'tolls_paid_back': tolls, 'cash_collected': cash or ZERO,
+            'period_balance': period, 'other_changes': now - before - period, 'balance_now': now}
+
+
+def money_text(v, currency, sign=False):
+    """An amount as the driver reads it: "₹1,530" (India, whole rupees), "$12.50" elsewhere; a minus
+    for a debit, and a plus too when sign is set. Never "INR" or "Rs" (2 Dec review)."""
+    from base.money import format_money, normalize_currency
+
+    if v in (None, ''):
+        return ''
+    v = Decimal(str(v))
+    if normalize_currency(currency) == 'INR':
+        v = v.quantize(Decimal('1'), ROUND_HALF_UP)
+        text = f'₹{abs(v):,}'
+    else:
+        text = format_money(abs(v), currency)
+    return ('−' if v < 0 else '+' if sign and v > 0 else '') + text
 
 
 def _minor(v, currency):
@@ -481,18 +561,43 @@ def ledger_movement(driver, since, until):
 # Files
 # ---------------------------------------------------------------------------
 
-SUMMARY_ROWS = (('Trips', 'trips'), ('Trip fares', 'fares'), ('Platform fee', 'platform_fee'), ('Tips', 'tips'),
-                ('You earned', 'earned'), ('Paid to your bank', 'paid_to_bank'),
-                ('Cash you collected', 'cash_collected'))
-
-
 def _tips_on(st):
     """Tips lines only where the market has tips (1 Dec review); older payloads keep them."""
     return st.get('tips_enabled', True)
 
 
-def _summary_rows(st):
-    return [r for r in SUMMARY_ROWS if r[1] != 'tips' or _tips_on(st)]
+def sum_rows(st):
+    """The summary as a sum (2 Dec review): [label, amount] rows, signed, that add up.
+    An older payload without the ledger sum falls back to its flat lines."""
+    cur, x = st['currency'], st.get('sum') or {}
+    if not x:
+        s = st['summary']
+        return [['Trips', str(s['trips'])], ['You earned', money_text(s['earned'], cur)],
+                ['Cash you collected', money_text(s['cash_collected'], cur)]]
+    return [['Trips', str(st['summary']['trips'])],
+            ['Opening balance', money_text(x['balance_before'], cur)],
+            ['You earned', money_text(x['earned'], cur, sign=True)],
+            ['Tolls paid back', money_text(x['tolls_paid_back'], cur, sign=True)],
+            ['Cash you collected', money_text(-Decimal(x['cash_collected']), cur, sign=True)],
+            ['Payouts and fees', money_text(x['other_changes'], cur, sign=True)],
+            ['Closing balance', money_text(x['balance_now'], cur)]]
+
+
+def _fee_on(st):
+    return st.get('fee_column', True)
+
+
+def _trip_head(st):
+    return ['Date and time', 'Trip', 'Paid by', 'Fare', *(['Fee'] if _fee_on(st) else []),
+            *(['Tip'] if _tips_on(st) else []), 'You earned']
+
+
+def _trip_cells(st, t):
+    cur = st['currency']
+    return [_when(st, t['at']), t.get('trip_ref') or (f"#{t['trip_id']}" if t['trip_id'] else ''),
+            (t['method'] or '').capitalize(), money_text(t['fare'], cur),
+            *([money_text(t['fee'], cur)] if _fee_on(st) else []),
+            *([money_text(t.get('tip'), cur)] if _tips_on(st) else []), money_text(t['earned'], cur)]
 
 
 def _month_label(st):
@@ -501,11 +606,11 @@ def _month_label(st):
 
 
 def _day(st, iso):
-    """A date in the market's order: "Nov 14, 2026" in the USA (15 Nov), dd/mm/yyyy in India."""
+    """A date in the market's order: "Nov 14, 2026" in the USA (15 Nov), "2 Dec 2026" in India (2 Dec)."""
     from base.market_dates import full_date, is_us
 
     d = date.fromisoformat(iso[:10])
-    return full_date(d, 'US') if is_us(st['country']) else d.strftime('%d/%m/%Y')
+    return full_date(d, 'US') if is_us(st['country']) else f'{d.day} {d:%b %Y}'
 
 
 def _when(st, iso):
@@ -516,7 +621,10 @@ def _when(st, iso):
         return ''
     if is_us(st['country']):
         return f"{_day(st, iso)}, {clock(datetime.fromisoformat(iso), 'US')}"
-    return f'{_day(st, iso)} {iso[11:16]}'
+    from zoneinfo import ZoneInfo
+
+    local = datetime.fromisoformat(iso).astimezone(ZoneInfo(st.get('tz') or 'Asia/Kolkata'))
+    return f"{_day(st, local.date().isoformat())}, {local:%I:%M %p}".replace(', 0', ', ') + f' {local.tzname()}'
 
 
 def _company(country):
@@ -545,92 +653,80 @@ def _identity_rows(st):
     if st['city']:
         rows.append(['City', st['city']])
     rows.append(['Period', f"{_month_label(st)}: {_day(st, st['start'])} to {_day(st, st['end'])}"])
-    if st.get('fee_note'):
-        rows.append(['Platform fee', st['fee_note']])
+    if st.get('plan') or st.get('fee_note'):
+        rows.append(['Plan', st.get('plan') or st['fee_note']])
     return rows
 
 
 def statement_csv(st):
+    """The statement as rows a spreadsheet opens (UTF-8 with a BOM, so Excel shows the rupee sign)."""
     buf = io.StringIO()
+    buf.write('\ufeff')
     w = csv.writer(buf)
+    cur = st['currency']
     w.writerow(['SaaradhiGo earnings statement'])
     for row in _identity_rows(st):
         w.writerow(row)
-    w.writerow(['Currency', st['currency']])
     w.writerow([])
-    for label, key in _summary_rows(st):
-        w.writerow([label, st['summary'][key]])
-    w.writerow(['Opening balance', st['opening'] or ''])
-    w.writerow(['Closing balance', st['closing'] or ''])
+    w.writerow(['Summary'])
+    for row in sum_rows(st):
+        w.writerow(row)
     w.writerow([])
     w.writerow(['Trips'])
-    tipped = _tips_on(st)
-    w.writerow(['Date and time', 'Trip', 'Paid by', 'Fare', 'Fee', *(['Tip'] if tipped else []), 'You earned'])
+    w.writerow(_trip_head(st))
     for t in st['trips']:
-        w.writerow([_when(st, t['at']), t.get('trip_ref') or t['trip_id'] or '', t['method'], t['fare'] or '', t['fee'] or '',
-                    *([t.get('tip') or ''] if tipped else []), t['earned'] or ''])
+        w.writerow(_trip_cells(st, t))
     w.writerow([])
     w.writerow(['Daily platform fees'])
-    w.writerow(['Date and time', 'Amount', 'Note'])
+    w.writerow(['Date', 'Amount', 'Note'])
     for f in st['fees']:
-        w.writerow([_when(st, f['at']), f['amount'], f['note']])
+        w.writerow([_day(st, f.get('day') or f['at']), money_text(f['amount'], cur), f['note']])
     w.writerow([])
     w.writerow(['Payouts'])
     w.writerow(['Date and time', 'Amount', 'Method'])
     for p in st['payouts']:
-        w.writerow([_when(st, p['at']), p['amount'], p['method']])
+        w.writerow([_when(st, p['at']), money_text(p['amount'], cur), p['method']])
     return buf.getvalue()
 
 
-
-
 def statement_pdf(st):
-    """The statement as a PDF: letterhead and logo, the driver, masked PAN (India), the period,
-    the summary, every trip line and every payout line. Amounts carry the currency code, since
-    the PDF's built-in font has no rupee sign."""
+    """The statement as a PDF on the receipt's type scale (2 Dec review): who and the plan at 12 pt,
+    the summary as a sum at 12 pt with the closing balance at 15 pt, the detail tables at 10.5 pt."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 
-    cur = st['currency']
-
-    def m(v):
-        return '' if v in (None, '') else f'{cur} {Decimal(v):,.2f}'
-
     from base import pdf_style as sg
 
+    cur = st['currency']
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=sg.TOP,
                             bottomMargin=14 * mm, title=f"SaaradhiGo statement {st['month']}", author='SaaradhiGo')
-    # 18 Nov (owner): the product standard (black band, one type scale, nothing under 10.5 pt).
-    ss = sg.styles()
-    h2, cell = ss['title'], ss['cell']
+    ss = sg.styles(rupee=True)
+    h2, cell, value = ss['title'], ss['cell'], ss['value']
     story = [Paragraph('Earnings statement', ss['heading'])]
-    # The built-in font has neither the rupee sign nor the mask bullet, so "Rs" and "x" stand in.
-    who = [[k, Paragraph(str(v).replace('₹', 'Rs ').replace('•', 'x'), cell)] for k, v in _identity_rows(st)]
-    story += [Spacer(1, 6), Table(who, colWidths=[40 * mm, 138 * mm], style=sg.facts())]
-    s = st['summary']
-    rows = [[label, str(s[key]) if key == 'trips' else m(s[key])] for label, key in _summary_rows(st)]
-    rows += [['Opening balance', m(st['opening'])], ['Closing balance', m(st['closing'])]]
-    earned = [i for i, r in enumerate(rows) if r[0] == 'You earned']
+    who = [[k, Paragraph(str(v), value)] for k, v in _identity_rows(st)]
+    story += [Spacer(1, 6), Table(who, colWidths=[44 * mm, 134 * mm], style=sg.facts(size=sg.BODY, rupee=True))]
+    rows = sum_rows(st)
     story += [Paragraph('Summary', h2),
-              Table(rows, colWidths=[70 * mm, 50 * mm], style=sg.table(header=False, totals=earned, right_from=1), hAlign='LEFT')]
-    tipped = _tips_on(st)
-    trips = [['Date and time', 'Trip', 'Paid by', 'Fare', 'Fee', *(['Tip'] if tipped else []), 'You earned']]
-    trips += [[_when(st, t['at']), f"#{t['trip_id']}" if t['trip_id'] else '', t['method'],
-               m(t['fare']), m(t['fee']), *([m(t.get('tip'))] if tipped else []), m(t['earned'])] for t in st['trips']]
-    widths = ([33, 14, 17, 29, 27, 26, 32] if tipped else [36, 16, 20, 36, 34, 36])
+              Table(rows, colWidths=[80 * mm, 45 * mm], hAlign='LEFT',
+                    style=sg.table(header=False, totals=[len(rows) - 1] if st.get('sum') else [], right_from=1,
+                                   size=sg.BODY, total_size=sg.TITLE, rupee=True))]
+    head = _trip_head(st)
+    widths = {5: [56, 44, 26, 26, 26], 6: [52, 40, 22, 22, 20, 22], 7: [46, 36, 20, 19, 18, 18, 21]}[len(head)]
+    trips = [head] + [[Paragraph(c, cell) if i == 0 else c for i, c in enumerate(_trip_cells(st, t))]
+                      for t in st['trips']]
     story += [Paragraph(f"Trips ({len(st['trips'])})", h2),
-              Table(trips, colWidths=[w * mm for w in widths],
-                    style=sg.table(right_from=3), repeatRows=1)]
+              Table(trips, colWidths=[w * mm for w in widths], style=sg.table(right_from=3, rupee=True), repeatRows=1)]
     if st['fees']:
-        fees = [['Date and time', 'Amount', 'Note']] + [[_when(st, f['at']), m(f['amount']), f['note'][:70]]
-                                                        for f in st['fees']]
+        fees = [['Date', 'Amount', 'Note']] + [[_day(st, f.get('day') or f['at']), money_text(f['amount'], cur),
+                                                 Paragraph(f['note'], cell)] for f in st['fees']]
         story += [Paragraph('Daily platform fees', h2),
-                  Table(fees, colWidths=[33 * mm, 30 * mm, 115 * mm], repeatRows=1, style=sg.table())]
-    payouts = [['Date and time', 'Amount', 'Method']] + [[_when(st, p['at']), m(p['amount']), p['method']]
-                                                         for p in st['payouts']]
+                  Table(fees, colWidths=[32 * mm, 26 * mm, 120 * mm], repeatRows=1, style=sg.table(rupee=True))]
+    payouts = [['Date and time', 'Amount', 'Method']] + [
+        [Paragraph(_when(st, p['at']), cell), money_text(p['amount'], cur), p['method']] for p in st['payouts']]
     story += [Paragraph(f"Payouts ({len(st['payouts'])})", h2),
-              Table(payouts, colWidths=[33 * mm, 34 * mm, 40 * mm], repeatRows=1, style=sg.table(), hAlign='LEFT')]
-    doc.build(story, onFirstPage=sg.band('Earnings statement'), onLaterPages=sg.band('Earnings statement'))
+              Table(payouts, colWidths=[56 * mm, 30 * mm, 40 * mm], repeatRows=1, style=sg.table(rupee=True), hAlign='LEFT')]
+    band = sg.band('Earnings statement', rupee=True)
+    doc.build(story, onFirstPage=band, onLaterPages=band)
     return buf.getvalue()

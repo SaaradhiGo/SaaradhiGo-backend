@@ -481,43 +481,22 @@ def show_tips(driver, amount=None):
 
 
 def _balance_sum(driver, start, t, tips):
-    """The earnings card's sum (1 Dec review), every figure from the ledger:
-
-        You earned + Tolls paid back - Cash you collected = the period's balance
-        Balance from before (+ payouts and fees, when any) -> what the driver has now
-
-    `tolls_paid_back` counts the tolls and fees paid back in fares plus approved toll claims.
-    `other_changes` is whatever else moved the balance in the period (payouts, daily fees,
-    adjustments), so the lines always add up to `balance_now`; it is 0 on most days.
-    """
+    """The earnings card's sum (1 Dec review), the same lines the statement prints
+    (earnings_history.balance_sum): earned + tolls paid back - cash = the period's balance."""
     from datetime import timedelta
     from decimal import Decimal
 
-    from base.money import from_minor
-    from django.db.models import Sum
     from django.utils import timezone
 
-    from servers.driver.toll_claims import PURPOSE_TOLL_CLAIM
-    from servers.payments.ledger import build_statement
-    from servers.rider.models import WalletTransaction
+    from .earnings_history import balance_sum
 
-    claims = WalletTransaction.objects.filter(
-        user_id=driver.user_id_id, purpose=PURPOSE_TOLL_CLAIM, status='completed',
-        txn_type='credit', created_at__gte=start).aggregate(m=Sum('amount_minor'))['m'] or 0
-    st = build_statement(driver, start, timezone.now() + timedelta(seconds=1))
-    if st is None:
+    x = balance_sum(driver, start, timezone.now() + timedelta(seconds=1), t['total_net'], tips,
+                    t['extras_paid_back'], t['cash_collected'])
+    if not x:
         return {}
-    cur = st['currency']
-    tolls = t['extras_paid_back'] + from_minor(claims, cur)
-    earned = t['total_net'] + tips
-    period_balance = earned + tolls - t['cash_collected']
-    before = from_minor(st['opening_minor'], cur)
-    now = from_minor(st['closing_minor'], cur)
     q = Decimal('0.01')
-    return {'tolls_paid_back': str(tolls.quantize(q)), 'period_balance': str(period_balance.quantize(q)),
-            'balance_before': str(before.quantize(q)),
-            'other_changes': str((now - before - period_balance).quantize(q)),
-            'balance_now': str(now.quantize(q))}
+    return {k: str(x[k].quantize(q)) for k in
+            ('tolls_paid_back', 'period_balance', 'balance_before', 'other_changes', 'balance_now')}
 
 
 @api_view(['GET'])

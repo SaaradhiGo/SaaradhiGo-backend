@@ -20,6 +20,10 @@ India only (trips in an `IN` zone, in INR); USD is never touched. In one transac
     legal cap it was held to; a refund of the whole day follows it), with one `whole_rupee_correction`
     line per day (`DAY_<yyyymmdd>`) for the difference.
 
+  * then any INR trip or fee day whose ledger lines still net to paise (2 Dec review: a 1 Nov card
+    trip with no stored fare left the QA balance at 186.46) gets one more line, half up to a
+    whole rupee (`WHOLE_RUPEE_REST_...`).
+
 Left alone on purpose: rider payments and wallet top-ups (amounts a gateway reported, in paise), the
 original ledger and `TransactionHistory` rows (append-only), issued receipts and their fare snapshots
 (versioned tax documents), cancellation penalties.
@@ -41,6 +45,8 @@ COMMAND = 'round_inr_money_to_rupees'
 CURRENCY = 'INR'
 COUNTRY = 'IN'
 PURPOSE = 'whole_rupee_correction'
+#: The leftover-paise lines (2 Dec): the per-trip and per-day passes leave them out of their sums.
+REST = 'WHOLE_RUPEE_REST_'
 STEP = 100  # paise in a rupee (base.money CURRENCIES['INR'].exponent == 2)
 REASON = 'Owner, 23 Nov: India money in whole rupees end to end; stored QA paise rounded.'
 
@@ -94,7 +100,8 @@ class Command(BaseCommand):
                      .order_by('id').first())
             others = list(WalletTransaction.objects.filter(
                 user_id=user_id, reference_id=ref, currency=CURRENCY, status='completed',
-                purpose__in=(REFUND_PURPOSE, PURPOSE)).values_list('purpose', 'txn_type', 'amount_minor'))
+                purpose__in=(REFUND_PURPOSE, PURPOSE)).exclude(idempotency_key__startswith=REST)
+                .values_list('purpose', 'txn_type', 'amount_minor'))
             refund_old = sum(_signed(t, m) for p, t, m in others if p == REFUND_PURPOSE)
             corrected = sum(_signed(t, m) for p, t, m in others if p == PURPOSE)
             fare_old = trip.final_fare_minor if trip.final_fare_minor is not None else trip.estimated_fare_minor
@@ -151,7 +158,8 @@ class Command(BaseCommand):
             ref = f'DAY_{d.day:%Y%m%d}'
             rows = list(WalletTransaction.objects.filter(
                 user_id=d.driver.user_id_id, reference_id=ref, currency=CURRENCY, status='completed',
-                purpose__in=(REFUND_PURPOSE, PURPOSE)).values_list('purpose', 'txn_type', 'amount_minor'))
+                purpose__in=(REFUND_PURPOSE, PURPOSE)).exclude(idempotency_key__startswith=REST)
+                .values_list('purpose', 'txn_type', 'amount_minor'))
             refunded = any(p == REFUND_PURPOSE for p, _t, _m in rows)
             # The fee as the screens read it: the debit, less a refund of the day, less any correction.
             charged_old = d.fee_minor if d.wallet_transaction_id else 0
@@ -161,11 +169,36 @@ class Command(BaseCommand):
                         'correction': read - target})
         return out
 
+    def _rest_plans(self, driver_id, skip):
+        """References whose ledger lines still net to paise once the plans above are written."""
+        from collections import defaultdict
+
+        from servers.driver.models import Driver
+        from servers.payments.ledger import driver_rows, wallet_of
+
+        drivers = Driver.objects.filter(pk=driver_id) if driver_id else Driver.objects.all()
+        out = []
+        for driver in drivers.order_by('id'):
+            wallet = wallet_of(driver)
+            if wallet is None or wallet.currency != CURRENCY:
+                continue
+            net = defaultdict(int)
+            for ref, t, m in driver_rows(driver, CURRENCY).values_list('reference_id', 'txn_type', 'amount_minor'):
+                if ref and ref.startswith(('TRIP_', 'DAY_')):
+                    net[ref] += _signed(t, m)
+            for ref, v in sorted(net.items()):
+                if v % STEP and (driver.user_id_id, ref) not in skip:
+                    out.append({'user_id': driver.user_id_id, 'driver_id': driver.id, 'ref': ref, 'net': v,
+                                'correction': _half_up(v) - v})
+        return out
+
     # -- the run ---------------------------------------------------------------------------------
 
     def handle(self, *args, **options):
         trips = self._trip_plans(options['driver'])
         days = self._fee_plans(options['driver'])
+        skip = {(p['user_id'], f"TRIP_{p['trip'].id}") for p in trips} | {(d['user_id'], d['ref']) for d in days}
+        rest = self._rest_plans(options['driver'], skip)
 
         for p in trips:
             t = p['trip']
@@ -177,21 +210,24 @@ class Command(BaseCommand):
         for d in days:
             self.stdout.write(f"platform fee driver {d['day'].driver_id} {d['day'].day}: {d['old']}->{d['new']}"
                               f" (correction {d['correction']:+d})")
-        self.stdout.write(f'{len(trips)} trip(s), {len(days)} fee day(s) carry paise (amounts in paise).')
+        for r in rest:
+            self.stdout.write(f"ledger driver {r['driver_id']} {r['ref']}: net {r['net']} (correction {r['correction']:+d})")
+        self.stdout.write(f'{len(trips)} trip(s), {len(days)} fee day(s), {len(rest)} ledger rest(s) carry paise '
+                          f'(amounts in paise).')
         if not options['confirm']:
             self.stdout.write('Dry run. Add --confirm --actor-email to write.')
             return
         actor = require_actor(options, COMMAND)
         with audit_context(actor=actor, actor_label=actor_label(actor, COMMAND), reason=REASON), \
                 transaction.atomic():
-            moved = self._write(trips, days)
+            moved = self._write(trips, days, rest)
             record_admin_action(None, action='inr_money_rounded_to_rupees', target_type='trip', target_id='all',
-                                before={'trips': len(trips), 'fee_days': len(days)},
+                                before={'trips': len(trips), 'fee_days': len(days), 'ledger_rests': len(rest)},
                                 after={'wallets_moved': moved}, reason=REASON)
         self.stdout.write(f'Rounded {len(trips)} trip(s) and {len(days)} fee day(s); '
                           f'{moved} driver balance(s) moved by a correction line.')
 
-    def _write(self, trips, days):
+    def _write(self, trips, days, rest=()):
         from django.contrib.auth import get_user_model
 
         from servers.rider.models import Wallet, WalletTransaction, get_wallet
@@ -246,4 +282,9 @@ class Command(BaseCommand):
             record_admin_action(None, action='inr_platform_fee_rounded', target_type='driver_daily_fee',
                                 target_id=str(row.pk), before={'fee_minor': d['old']},
                                 after={'fee_minor': d['new'], 'correction_minor': d['correction']}, reason=REASON)
+        for r in rest:
+            correct(r['user_id'], r['ref'], r['correction'], f"{REST}{r['user_id']}_{r['ref']}")
+            record_admin_action(None, action='inr_ledger_rest_rounded', target_type='driver',
+                                target_id=str(r['driver_id']), before={'reference': r['ref'], 'net_minor': r['net']},
+                                after={'correction_minor': r['correction']}, reason=REASON)
         return len(moved)

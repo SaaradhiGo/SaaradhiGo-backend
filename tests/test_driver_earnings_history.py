@@ -55,13 +55,16 @@ def test_screen_equals_ledger_for_every_period(driver):  # noqa: F811
         h = _get(client, f'history/?period={q}')
         s = h['summary']
         assert s['trips'] == 2, q
-        assert Decimal(s['fares']) - Decimal(s['platform_fee']) + Decimal(s['tips']) == Decimal(s['earned']), q
+        # 2 Dec review: "You earned" is before the daily fees; "after_fees" takes them off.
+        assert Decimal(s['fares']) - Decimal(s['platform_fee']) + Decimal(s['tips']) == Decimal(s['after_fees']), q
+        assert Decimal(s['earned']) - Decimal(s['daily_fee']) == Decimal(s['after_fees']), q
         tz = driver_timezone(driver)
         since = eh._start(tz, date.fromisoformat(h['start']))
         until = eh._start(tz, date.fromisoformat(h['end']) + timedelta(days=1))
         moved = Decimal(eh.ledger_movement(driver, since, until)) / 100
-        assert Decimal(s['earned']) - Decimal(s['cash_collected']) == moved, q
+        assert Decimal(s['after_fees']) - Decimal(s['cash_collected']) == moved, q
         assert sum(Decimal(b['earned']) for b in h['chart']['bars']) == Decimal(s['earned']), q
+        assert sum(Decimal(b['after_fees']) for b in h['chart']['bars']) == Decimal(s['after_fees']), q
         assert h['has_next'] is False
     assert _get(client, 'history/?period=day')['chart']['unit'] == 'hour'
     assert _get(client, 'history/?period=year')['chart']['unit'] == 'month'

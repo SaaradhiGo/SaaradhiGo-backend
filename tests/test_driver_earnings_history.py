@@ -87,7 +87,10 @@ def test_months_and_statements_match_the_screen(driver):  # noqa: F811
 
     r = client.get(f'/api/v1/driver/earnings/statement/?month={key}&as=csv')
     assert r['Content-Type'].startswith('text/csv')
-    rows = {row[0]: row[1:] for row in csv.reader(io.StringIO(r.content.decode('utf-8-sig'))) if row}
+    rows = {}
+    for row in csv.reader(io.StringIO(r.content.decode("utf-8-sig"))):
+        if row:
+            rows.setdefault(row[0], row[1:])   # the sum's line, before the after-fee lines
     # 2 Dec review: the statement's summary is the earnings card's sum, in whole rupees.
     from servers.driver.earnings_history import money_text
     assert rows['You earned'][0] == money_text(st['sum']['earned'], 'INR', sign=True)

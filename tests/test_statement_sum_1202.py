@@ -151,3 +151,17 @@ def test_the_daily_fee_day_comes_from_its_reference():
     assert eh._fee_day(row, ZoneInfo('Asia/Kolkata')) == '2026-12-01'
     row.reference_id = ''
     assert eh._fee_day(row, ZoneInfo('Asia/Kolkata')) == date(2026, 12, 2).isoformat()
+
+
+
+def test_the_pdf_has_no_empty_payouts_table_and_titles_keep_with_their_tables():
+    from reportlab.platypus import Paragraph, Table
+
+    built = []
+    with mock.patch('reportlab.platypus.SimpleDocTemplate.build', lambda self, story, **kw: built.extend(story)):
+        eh.statement_pdf(_st())
+    titles = [f for f in built if isinstance(f, Paragraph) and f.style.name == 'sg-title-keep']
+    assert titles and all(f.style.keepWithNext for f in titles)
+    last = built[-1]
+    assert isinstance(last, Paragraph) and last.text == 'No payouts in this period.'
+    assert not isinstance(built[-2], Table)

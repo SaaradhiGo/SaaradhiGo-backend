@@ -86,3 +86,15 @@ def test_a_daily_pass_and_free_trips_read_from_their_fields(india):  # noqa: F81
     india.plan.save()
     assert 'free after 12 trips' in fee_plans.fee_words(india.driver)
     assert not DriverDailyFee.objects.exists()
+
+
+def test_the_statement_names_the_after_fee_figure(india):  # noqa: F811
+    day = fee_plans.local_day('IN')
+    trips_on(india, day, 12)
+    fee_plans.charge_day(india.driver, 'IN', day)
+    st = eh.statement(india.driver, day.year, day.month)
+    line = eh.after_fees_line(st)
+    assert line[0] == 'After platform fees'
+    assert line[1] == eh.money_text(st['summary']['after_fees'], 'INR')
+    assert 'After platform fees' in eh.statement_csv(st)
+    assert eh.statement_pdf(st)[:4] == b'%PDF'

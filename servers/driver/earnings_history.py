@@ -590,6 +590,17 @@ def sum_rows(st):
             ['Closing balance', money_text(x['balance_now'], cur)]]
 
 
+def after_fees_line(st):
+    """'After platform fees ₹3,242 (You earned − daily platform fees ₹30)', under the sum, by the same
+    name as on the Earnings screens (2 Dec review); None when no daily fee was taken."""
+    s, cur = st['summary'], st['currency']
+    fee = Decimal(str(s.get('daily_fee') or 0))
+    if s.get('after_fees') is None or not fee:
+        return None
+    return ['After platform fees', money_text(s['after_fees'], cur),
+            f"You earned − daily platform fees {money_text(fee, cur)}"]
+
+
 def _fee_on(st):
     return st.get('fee_column', True)
 
@@ -694,6 +705,8 @@ def statement_csv(st):
     w.writerow(['Summary'])
     for row in sum_rows(st):
         w.writerow(row)
+    if after_fees_line(st):
+        w.writerow(after_fees_line(st))
     w.writerow([])
     w.writerow(['Trips'])
     w.writerow(_trip_head(st))
@@ -738,6 +751,9 @@ def statement_pdf(st):
               Table(rows, colWidths=[80 * mm, 45 * mm], hAlign='LEFT',
                     style=sg.table(header=False, totals=[len(rows) - 1] if st.get('sum') else [], right_from=1,
                                    size=sg.BODY, total_size=sg.TITLE, rupee=True))]
+    after = after_fees_line(st)
+    if after:
+        story += [Spacer(1, 6), Paragraph(f'{after[0]}: <b>{after[1]}</b> ({after[2]})', ss['text'])]
     head = _trip_head(st)
     fixed = [50, 36, 16]
     rest = (178 - sum(fixed)) / (len(head) - 3)

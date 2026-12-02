@@ -316,6 +316,9 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # Scheduler heartbeat (15 Nov): overwrites one timestamp and raises or clears one alert keyed
         # on 'beat', so a redelivered run changes nothing.
         'platform_ops.scheduler_heartbeat',
+        # Database connections (2 Dec): reads pg_stat_activity and raises or clears one alert keyed
+        # on 'connections', so a redelivered run changes nothing. Runs in the minute batch.
+        'platform_ops.db_connections_check',
         # Card refunds (15 Nov): Stripe's idempotency key is the money action, and the row is locked
         # and moved off pending_gateway on success, so a redelivered run refunds nothing twice.
         'ride.send_pending_gateway_refunds',

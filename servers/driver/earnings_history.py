@@ -437,7 +437,10 @@ def statement(driver, year, month):
                   'fee': _s(r.commission),
                   # 15 Nov: the trip's tip, and what it earned with it, as the cards count it.
                   'tip': _s(tips.get(r.trip_id, ZERO)),
-                  'earned': _s(None if r.net is None else r.net + tips.get(r.trip_id, ZERO))} for r in data.trips]
+                  'earned': _s(None if r.net is None else r.net + tips.get(r.trip_id, ZERO)),
+                  # 2 Dec review: earned + tolls paid back = the cash the driver collected on a cash trip.
+                  'tolls': _s(r.extras_paid_back or ZERO),
+                  'cash': _s((r.cash_in_hand() or ZERO) if r.driver_holds_cash else ZERO)} for r in data.trips]
     return {
         'driver': driver.user_id.full_name or '', 'pan_masked': pan, 'country': country,
         # Who and from whom (11 Nov): a statement a bank or the tax office can read on its own.
@@ -459,6 +462,10 @@ def statement(driver, year, month):
         'trips': trip_rows,
         # A Fee column only where the plan takes a fee from each trip (2 Dec review).
         'fee_column': any(Decimal(r['fee'] or 0) for r in trip_rows),
+        # Fare only where it differs from what the driver earned; tolls and cash only when there are any.
+        'fare_column': any(r['fare'] != r['earned'] for r in trip_rows),
+        'tolls_column': any(Decimal(r['tolls'] or 0) for r in trip_rows),
+        'cash_column': any(Decimal(r['cash'] or 0) for r in trip_rows),
         'sum': {k: _s(v) for k, v in total.items()},
         'fees': [{'at': f.created_at.astimezone(tz).isoformat(), 'day': _fee_day(f, tz), 'amount': str(_fee_amount(f)),
                   'note': _fee_note(f, notes)} for f in data.fees],
@@ -587,17 +594,33 @@ def _fee_on(st):
     return st.get('fee_column', True)
 
 
+def _cols(st):
+    """(header, cell) pairs for the trips table; older payloads keep Fare and drop the new columns."""
+    cur = st['currency']
+    m = lambda k: (lambda t: money_text(t.get(k), cur))  # noqa: E731
+    cols = [('Date and time', lambda t: _when(st, t['at'])),
+            ('Trip', lambda t: t.get('trip_ref') or (f"#{t['trip_id']}" if t['trip_id'] else '')),
+            ('Paid by', lambda t: (t['method'] or '').capitalize())]
+    if st.get('fare_column', True):
+        cols.append(('Fare', m('fare')))
+    if _fee_on(st):
+        cols.append(('Fee', m('fee')))
+    if _tips_on(st):
+        cols.append(('Tip', m('tip')))
+    cols.append(('You earned', m('earned')))
+    if st.get('tolls_column'):
+        cols.append(('Tolls paid back', m('tolls')))
+    if st.get('cash_column'):
+        cols.append(('Cash collected', m('cash')))
+    return cols
+
+
 def _trip_head(st):
-    return ['Date and time', 'Trip', 'Paid by', 'Fare', *(['Fee'] if _fee_on(st) else []),
-            *(['Tip'] if _tips_on(st) else []), 'You earned']
+    return [h for h, _ in _cols(st)]
 
 
 def _trip_cells(st, t):
-    cur = st['currency']
-    return [_when(st, t['at']), t.get('trip_ref') or (f"#{t['trip_id']}" if t['trip_id'] else ''),
-            (t['method'] or '').capitalize(), money_text(t['fare'], cur),
-            *([money_text(t['fee'], cur)] if _fee_on(st) else []),
-            *([money_text(t.get('tip'), cur)] if _tips_on(st) else []), money_text(t['earned'], cur)]
+    return [f(t) for _, f in _cols(st)]
 
 
 def _month_label(st):
@@ -716,7 +739,13 @@ def statement_pdf(st):
                     style=sg.table(header=False, totals=[len(rows) - 1] if st.get('sum') else [], right_from=1,
                                    size=sg.BODY, total_size=sg.TITLE, rupee=True))]
     head = _trip_head(st)
-    widths = {5: [56, 44, 26, 26, 26], 6: [52, 40, 22, 22, 20, 22], 7: [46, 36, 20, 19, 18, 18, 21]}[len(head)]
+    fixed = [50, 36, 16]
+    rest = (178 - sum(fixed)) / (len(head) - 3)
+    widths = fixed + [rest] * (len(head) - 3)
+    # Two-word headers wrap inside their column, bold like the rest of the header row; numbers right.
+    hl = ParagraphStyle('sg-head', parent=cell, fontName=sg._fonts(True)[1], textColor=sg.TEXT_2)
+    hr = ParagraphStyle('sg-head-r', parent=hl, alignment=2)
+    head = [Paragraph(h, hr if i >= 3 else hl) if len(h) > 10 else h for i, h in enumerate(head)]
     trips = [head] + [[Paragraph(c, cell) if i == 0 else c for i, c in enumerate(_trip_cells(st, t))]
                       for t in st['trips']]
     story += [Paragraph(f"Trips ({len(st['trips'])})", h2),

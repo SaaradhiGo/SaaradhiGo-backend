@@ -845,8 +845,16 @@ def _requirements_summary(driver):
             'bank': ({'bank_name': bank.bank_name, 'account_last4': (bank.account_number or '')[-4:],
                       'ifsc': bank.ifsc_code, 'holder_name': bank.holder_name,
                       'verification_status': bank.verification_status} if bank else None),
+            # 2 Dec review: the console shows the same payout step the driver sees.
+            'payout_setup': _payout_setup(driver),
             'police_verification_status': driver.police_verification_status,
             'background_check_status': driver.background_check_status}
+
+
+def _payout_setup(driver):
+    from . import payout_setup, requirements
+
+    return payout_setup.setup(driver, requirements.for_driver(driver)['country'])
 
 
 def _verification(driver):

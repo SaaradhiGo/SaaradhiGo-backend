@@ -31,6 +31,7 @@ from base.media import resolve_file_input
 from base.regions import is_state, postal_problem, states
 from base.utils import error_response, success_response
 
+from . import payout_setup
 from . import requirements as req
 from .models import (
     DriverAddress, DriverBankAccount, DriverEmergencyContact, VehicleCatalogueEntry, VehicleType,
@@ -356,7 +357,8 @@ def payout_method_dict(driver, country):
         from . import stripe_connect
         status_now = stripe_connect.confirmed_status(driver)
         return {'kind': 'stripe', 'stripe_status': status_now, 'held_until': None,
-                'ready': bool(driver.stripe_account_id) and status_now == 'ready'}
+                'ready': bool(driver.stripe_account_id) and status_now == 'ready',
+                'setup': payout_setup.setup(driver, country)}
     bank = DriverBankAccount.objects.filter(driver=driver).first()
     return {
         'ready': has_payout_handle(driver, 'INR'),
@@ -366,6 +368,8 @@ def payout_method_dict(driver, country):
                   'verification_status': bank.verification_status} if bank else None),
         'upi_masked': mask(driver.upi_id, 5) if (driver.upi_id or '').strip() else None,
         'held_until': hold.isoformat() if hold else None,
+        # 2 Dec review: the one step still missing, read by every screen (payout_setup.py).
+        'setup': payout_setup.setup(driver, country),
     }
 
 

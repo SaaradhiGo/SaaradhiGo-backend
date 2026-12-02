@@ -96,6 +96,7 @@ def next_step(alert):
         SAFETY_SIGNAL,
         SAFETY_SOS_ESCALATED,
         SCHEDULER_STOPPED,
+        DB_CONNECTIONS_HIGH,
         SETTLEMENT_NO_COMMISSION_RULE,
         SOS_UNANCHORED,
         TOLL_MISMATCH,
@@ -148,6 +149,8 @@ def next_step(alert):
         return {'text': 'Engineering: check the rows listed and fix the cause', 'link': '/settings/engineering'}
     if k == SCHEDULER_STOPPED:
         return {'text': 'Engineering: restart the scheduler and worker', 'link': '/settings/engineering'}
+    if k == DB_CONNECTIONS_HIGH:
+        return {'text': 'Engineering: restart the service holding the connections', 'link': '/settings/engineering'}
     if k == NOTIFY_PROVIDER_FAILING:
         return {'text': 'Engineering: check the provider, switch to the backup',
                 'link': '/settings/engineering'}

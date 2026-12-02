@@ -20,6 +20,14 @@ def scheduler_heartbeat():
     return {'scheduler': scheduler_watch.check()}
 
 
+@shared_task(name='platform_ops.db_connections_check', max_retries=0)
+def db_connections_check():
+    """Every minute (in the batch): alert at 80% of the Postgres connection cap."""
+    from . import db_watch
+
+    return db_watch.check()
+
+
 @shared_task(name='platform_ops.minute_batch', max_retries=0)
 def minute_batch():
     """Every minute: the routine per-minute tasks (settings.CELERY_MINUTE_BATCH) in one run.

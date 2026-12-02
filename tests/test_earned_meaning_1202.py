@@ -48,8 +48,9 @@ def test_the_surfaces_agree_for_a_driver_with_a_daily_fee(india):  # noqa: F811
     earned = Decimal(period['earned'])
     assert Decimal(history['earned']) == Decimal(month['earned']) == Decimal(st['sum']['earned']) == earned
     assert Decimal(history['after_fees']) == Decimal(month['after_fees']) == earned - fee
-    rows = {r[0]: r[1:] for r in __import__('csv').reader(eh.statement_csv(st).lstrip('﻿').splitlines()) if r}
-    assert rows['You earned'][0] == eh.money_text(earned, 'INR', sign=True)
+    rows = [r for r in __import__('csv').reader(eh.statement_csv(st).lstrip('﻿').splitlines()) if r]
+    said = [r[1] for r in rows if r[0] == 'You earned']   # in the sum, then above Platform fee
+    assert said == [eh.money_text(earned, 'INR', sign=True), eh.money_text(earned, 'INR')]
 
     from django.contrib.auth import get_user_model
     from rest_framework.test import APIClient
@@ -93,8 +94,10 @@ def test_the_statement_names_the_after_fee_figure(india):  # noqa: F811
     trips_on(india, day, 12)
     fee_plans.charge_day(india.driver, 'IN', day)
     st = eh.statement(india.driver, day.year, day.month)
-    line = eh.after_fees_line(st)
-    assert line[0] == 'After platform fees'
-    assert line[1] == eh.money_text(st['summary']['after_fees'], 'INR')
-    assert 'After platform fees' in eh.statement_csv(st)
+    rows = eh.after_fees_rows(st)
+    # 2 Dec review: the order of every Earnings screen.
+    assert [r[0] for r in rows] == ['You earned', 'Platform fee', 'After platform fees']
+    assert rows[1][1].startswith('−') and rows[2][1] == eh.money_text(st['summary']['after_fees'], 'INR')
+    csv = eh.statement_csv(st)
+    assert csv.index('Platform fee,') < csv.index('After platform fees')
     assert eh.statement_pdf(st)[:4] == b'%PDF'

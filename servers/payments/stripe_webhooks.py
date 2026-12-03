@@ -2,6 +2,7 @@
 
     POST /api/v1/webhooks/stripe/          STRIPE_WEBHOOK_SECRET
     POST /api/v1/webhooks/stripe-connect/  STRIPE_CONNECT_WEBHOOK_SECRET
+    POST /api/v1/webhooks/stripe-v2/       STRIPE_V2_WEBHOOK_SECRET (Accounts v2 thin events)
 
 Same order as the Razorpay endpoints (razorpay_webhooks.py): the Stripe-Signature first (nothing
 is written for a forged delivery), then the signed `created` within the replay window, then the
@@ -11,6 +12,7 @@ re-read the payment from Stripe before any money moves.
 Events to subscribe:
   payments  payment_intent.succeeded, payment_intent.payment_failed, charge.refunded
   connect   transfer.created, transfer.reversed
+  v2        v2.core.account[requirements].updated, v2.core.account[configuration.recipient].capability_status_updated
 """
 
 import hashlib
@@ -132,3 +134,51 @@ def stripe_connect_webhook(request):
     """Stripe Connect transfer webhooks. No JWT: authenticated by Stripe-Signature."""
     return _deliver(request, 'stripe_connect', 'payouts',
                     lambda: get_payment_gateway_for_payouts(gateway_name='stripe_connect'), _handle_payout)
+
+def _account_event(payload):
+    """A v2 account event names the account only; its status is re-read from Stripe, never
+    taken from the event (the same rule as every other webhook here)."""
+    from servers.driver import stripe_connect
+    from servers.driver.models import Driver
+
+    if not str(payload.get('type', '')).startswith('v2.core.account'):
+        return JsonResponse({'status': 'ignored'}, status=200)
+    acct = str(((payload.get('related_object') or {}).get('id')) or '')
+    driver = Driver.objects.filter(stripe_account_id=acct).first() if acct.startswith('acct_') else None
+    if driver is None:
+        return JsonResponse({'status': 'ignored', 'reason': 'unknown account'}, status=200)
+    status = stripe_connect.refresh_status(driver)
+    return JsonResponse({'status': 'ok', 'onboarding': status}, status=200)
+
+
+@csrf_exempt
+@require_POST
+def stripe_accounts_v2_webhook(request):
+    """Stripe Accounts v2 thin events (an event destination, its own secret). Signed like v1; the
+    event's `created` is an ISO time, and the event id is the inbox key."""
+    from integrations import stripe_http
+
+    body = request.body
+    secret = getattr(settings, 'STRIPE_V2_WEBHOOK_SECRET', '') or ''
+    if not stripe_http.verify_signature(body, request.headers.get('Stripe-Signature', ''), secret):
+        logger.warning('stripe v2 webhook rejected: missing or invalid signature')
+        return JsonResponse({'error': 'Invalid signature'}, status=400)
+    try:
+        payload = json.loads(body)
+        event_id = str(payload['id'])
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({'error': 'Invalid payload'}, status=400)
+    try:
+        with transaction.atomic():
+            row = WebhookEvent.objects.create(gateway='stripe_v2', dedupe_key=f'event:{event_id}'[:255],
+                                              event_type=str(payload.get('type', ''))[:64], raw_payload=payload)
+    except IntegrityError:
+        return JsonResponse({'status': 'already_processed'}, status=200)
+    try:
+        response = _account_event(payload)
+    except Exception:
+        logger.exception('stripe v2 webhook processing failed (event %s)', event_id)
+        row.delete()
+        return JsonResponse({'error': 'Internal error'}, status=500)
+    WebhookEvent.objects.filter(pk=row.pk).update(processed_at=timezone.now(), result='ok')
+    return response

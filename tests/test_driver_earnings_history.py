@@ -55,13 +55,16 @@ def test_screen_equals_ledger_for_every_period(driver):  # noqa: F811
         h = _get(client, f'history/?period={q}')
         s = h['summary']
         assert s['trips'] == 2, q
-        assert Decimal(s['fares']) - Decimal(s['platform_fee']) + Decimal(s['tips']) == Decimal(s['earned']), q
+        # 2 Dec review: "You earned" is before the daily fees; "after_fees" takes them off.
+        assert Decimal(s['fares']) - Decimal(s['platform_fee']) + Decimal(s['tips']) == Decimal(s['after_fees']), q
+        assert Decimal(s['earned']) - Decimal(s['daily_fee']) == Decimal(s['after_fees']), q
         tz = driver_timezone(driver)
         since = eh._start(tz, date.fromisoformat(h['start']))
         until = eh._start(tz, date.fromisoformat(h['end']) + timedelta(days=1))
         moved = Decimal(eh.ledger_movement(driver, since, until)) / 100
-        assert Decimal(s['earned']) - Decimal(s['cash_collected']) == moved, q
+        assert Decimal(s['after_fees']) - Decimal(s['cash_collected']) == moved, q
         assert sum(Decimal(b['earned']) for b in h['chart']['bars']) == Decimal(s['earned']), q
+        assert sum(Decimal(b['after_fees']) for b in h['chart']['bars']) == Decimal(s['after_fees']), q
         assert h['has_next'] is False
     assert _get(client, 'history/?period=day')['chart']['unit'] == 'hour'
     assert _get(client, 'history/?period=year')['chart']['unit'] == 'month'
@@ -84,8 +87,14 @@ def test_months_and_statements_match_the_screen(driver):  # noqa: F811
 
     r = client.get(f'/api/v1/driver/earnings/statement/?month={key}&as=csv')
     assert r['Content-Type'].startswith('text/csv')
-    rows = {row[0]: row[1:] for row in csv.reader(io.StringIO(r.content.decode())) if row}
-    assert rows['You earned'][0] == screen['earned'] and rows['Trip fares'][0] == screen['fares']
+    rows = {}
+    for row in csv.reader(io.StringIO(r.content.decode("utf-8-sig"))):
+        if row:
+            rows.setdefault(row[0], row[1:])   # the sum's line, before the after-fee lines
+    # 2 Dec review: the statement's summary is the earnings card's sum, in whole rupees.
+    from servers.driver.earnings_history import money_text
+    assert rows['You earned'][0] == money_text(st['sum']['earned'], 'INR', sign=True)
+    assert rows['Closing balance'][0] == money_text(st['sum']['balance_now'], 'INR')
 
     pdf = client.get(f'/api/v1/driver/earnings/statement/?month={key}&as=pdf')
     assert pdf['Content-Type'] == 'application/pdf' and pdf.content[:4] == b'%PDF'
@@ -145,10 +154,11 @@ def test_the_statement_says_who_and_from_whom(driver, settings):  # noqa: F811
     assert st['phone_masked'].endswith(driver.user_id.phone_number[-4:]) and '•' in st['phone_masked']
     assert st['company']['address'].startswith('1-2-3')
     r = client.get(f'/api/v1/driver/earnings/statement/?month={key}&as=csv')
-    rows = {row[0]: row[1:] for row in csv.reader(io.StringIO(r.content.decode())) if row}
+    rows = {row[0]: row[1:] for row in csv.reader(io.StringIO(r.content.decode('utf-8-sig'))) if row}
     assert rows['Statement number'][0] == st['number'] and rows['Phone'][0] == st['phone_masked']
     assert rows['Registered address'][0].startswith('1-2-3') and 'GSTIN' not in rows     # not configured: left out
-    dmy = lambda iso: f'{iso[8:10]}/{iso[5:7]}/{iso[:4]}'  # noqa: E731 - India: dd/mm/yyyy
+    from datetime import date as _date
+    dmy = lambda iso: f'{int(iso[8:10])} {_date.fromisoformat(iso):%b %Y}'  # noqa: E731 - India: 2 Dec 2026
     assert rows['Period'][0].endswith(f"{dmy(st['start'])} to {dmy(st['end'])}")
     assert rows['Produced on'][0] == dmy(st['produced_on'])
     pdf = client.get(f'/api/v1/driver/earnings/statement/?month={key}&as=pdf').content
@@ -219,8 +229,8 @@ def test_a_refund_shows_on_its_trip_in_every_view(driver):  # noqa: F811
     st = _get(client, f'statement/?month={key}')
     assert st['summary']['earned'] == month['earned'] and st['trips'][0]['earned'] == '200.00'
     r = client.get(f'/api/v1/driver/earnings/statement/?month={key}&as=csv')
-    rows = {x[0]: x[1:] for x in csv.reader(io.StringIO(r.content.decode())) if x}
-    assert Decimal(rows['You earned'][0]) == 200
+    rows = {x[0]: x[1:] for x in csv.reader(io.StringIO(r.content.decode('utf-8-sig'))) if x}
+    assert rows['You earned'][0] == '+₹200'
     detail = client.get(f'/api/v1/driver/trips/{trip.id}/').json()['data']
     assert (detail['platform_fee'], detail['earned'], detail['platform_fee_refunded']) == ('0.00', '200.00', '30.00')
 

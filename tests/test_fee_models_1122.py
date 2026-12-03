@@ -124,7 +124,7 @@ class TestWords:
     def test_the_driver_line_for_a_daily_fee(self):
         p = DriverFeePlan(country='IN', currency='INR', plan_type='daily_pass',
                           amounts={'sedan': {'daily_pass_minor': 4900}})
-        assert fee_plans._line_words(p, 'sedan') == '₹49 daily fee, charged only if you complete a trip'
+        assert fee_plans._line_words(p, 'sedan') == '₹49 a day, only on days you complete a trip'
 
     def test_plan_words_for_each_type(self):
         per_trip = DriverFeePlan(country='IN', currency='INR', plan_type='fair_share', daily_cap_minor=14900,

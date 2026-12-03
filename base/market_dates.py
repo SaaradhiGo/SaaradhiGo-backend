@@ -46,6 +46,16 @@ def date_time(value, country):
     return f'{full_date(value, country)}, {clock(value, country)}'
 
 
+def stamp(value, country):
+    """"1 Dec 2026, 10:35 AM IST" or "Dec 1, 2026, 10:35 AM MST" (24 Nov, owner): one format for a
+    moment, in the zone `value` is already in, with that zone named."""
+    hour = value.hour % 12 or 12
+    zone = value.tzname() or ''
+    zone = '' if zone.startswith(('+', '-')) else zone
+    return (f'{full_date(value, country)}, {hour}:{value:%M} {"AM" if value.hour < 12 else "PM"}'
+            + (f' {zone}' if zone else ''))
+
+
 def date_range(first, last, country):
     """"Nov 9 – 15" or "9 – 15 Nov" within a month; both ends in full across months."""
     first, last = _d(first), _d(last)
@@ -56,4 +66,4 @@ def date_range(first, last, country):
     return f'{day_month(first, country)} – {day_month(last, country)}'
 
 
-__all__ = ['clock', 'date_range', 'date_time', 'day_month', 'full_date', 'is_us', 'weekday_date']
+__all__ = ['clock', 'date_range', 'date_time', 'day_month', 'full_date', 'is_us', 'stamp', 'weekday_date']

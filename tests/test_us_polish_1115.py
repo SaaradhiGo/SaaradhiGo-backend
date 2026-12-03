@@ -80,7 +80,7 @@ def test_a_us_statement_writes_us_dates():
     st = {'country': 'US'}
     assert _day(st, '2026-11-14') == 'Nov 14, 2026'
     assert _when(st, '2026-11-14T19:30:00-07:00') == 'Nov 14, 2026, 7:30 PM'
-    assert _day({'country': 'IN'}, '2026-11-14') == '14/11/2026'
+    assert _day({'country': 'IN'}, '2026-11-14') == '14 Nov 2026'
 
 
 def test_no_plan_in_a_fee_plan_market_says_no_platform_fee(driver):  # noqa: F811

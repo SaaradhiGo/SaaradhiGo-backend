@@ -50,7 +50,10 @@ def test_to_pickup_carries_distance_minutes_and_arrival(auth_client_rider, auth_
 
 
 def test_on_trip_counts_from_where_the_driver_is(auth_client_rider, auth_client_driver):
+    from servers.sharing.services import _encode
     trip = _trip(auth_client_rider[1], auth_client_driver[1], 'in_progress')
+    trip.planned_route_polyline = _encode([(float(PICKUP[0]), float(PICKUP[1])), (float(DROP[0]), float(DROP[1]))])
+    trip.planned_route_distance_m, trip.planned_route_duration_s = 7000, 1200
     far = eta.compute(trip, driver_at=(17.40, 78.40))
     near = eta.compute(trip, driver_at=(17.449, 78.361))
     assert far['phase'] == near['phase'] == 'to_drop'
@@ -97,6 +100,7 @@ def test_rest_endpoint_says_null_not_zero(auth_client_rider, auth_client_driver)
 def test_the_push_is_throttled_to_every_15_seconds():
     consumer = DriverLocationConsumer()
     consumer.channel_layer = mock.Mock(group_send=mock.AsyncMock())
+    consumer.send = mock.AsyncMock()
     with mock.patch.object(eta, 'for_trip_id', return_value={'phase': 'to_pickup'}), \
             mock.patch.object(eta, 'clock', side_effect=[100.0, 105.0, 116.0]):
         for _ in range(3):

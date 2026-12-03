@@ -978,6 +978,10 @@ def receipt_pdf(request, trip_id):
         # 13 Nov: someone else's trip is answered exactly like a trip that does not exist.
         return trip_not_found(trip_id)
     receipt = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
+    if receipt:
+        # 1 Dec: the PDF made at the drop said "pending"; rebuild it once the payment has settled.
+        from servers.ride.receipts import refresh_receipt_pdf
+        refresh_receipt_pdf(receipt)
     if not receipt or not receipt.pdf_file:
         return error_response(
             code='PDF_UNAVAILABLE',

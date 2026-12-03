@@ -47,6 +47,11 @@ class TripListSerializer(serializers.ModelSerializer):
     #: 15 Nov: what the rider was charged for a completed trip, the receipt's "Total charged":
     #: the trip's total plus a tip that succeeded. None until the trip is completed.
     total_charged = serializers.SerializerMethodField()
+    #: 1 Dec review: the one distance and time every screen shows: recorded GPS when plausible,
+    #: else the planned route (`distance_estimated` true). Never 0; None when unknown.
+    distance_km = serializers.SerializerMethodField()
+    duration_min = serializers.SerializerMethodField()
+    distance_estimated = serializers.SerializerMethodField()
 
     class Meta:
         model = Trip
@@ -62,6 +67,8 @@ class TripListSerializer(serializers.ModelSerializer):
             'currency',
             'estimated_fare', 'final_fare', 'surge_multiplier',
             'estimated_distance_km', 'actual_distance_km',
+            # 1 Dec review: the one distance and time every screen shows (servers/ride/trip_figures.py).
+            'distance_km', 'duration_min', 'distance_estimated',
             'payment_method', 'payment_status',
             'status', 'driver_name', 'vehicle_info', 'requested_vehicle_type',
             'requested_at', 'completed_at', 'cancelled_at','estimated_duration_min','actual_duration_min','user',
@@ -70,6 +77,23 @@ class TripListSerializer(serializers.ModelSerializer):
             'cancellation_reason', 'cancellation_message',
             'timezone',
         ]
+
+    def _figures(self, obj):
+        from servers.ride.trip_figures import as_strings
+
+        cache = self.context.setdefault('_trip_figures', {})
+        if obj.pk not in cache:
+            cache[obj.pk] = as_strings(obj)
+        return cache[obj.pk]
+
+    def get_distance_km(self, obj):
+        return self._figures(obj)['distance_km']
+
+    def get_duration_min(self, obj):
+        return self._figures(obj)['duration_min']
+
+    def get_distance_estimated(self, obj):
+        return self._figures(obj)['distance_estimated']
 
     def get_cancellation_reason(self, obj):
         if obj.cancelled_by == 'system' and obj.cancellation_reason:

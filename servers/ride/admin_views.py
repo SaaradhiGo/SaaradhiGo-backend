@@ -163,6 +163,9 @@ def admin_trip_detail(request, trip_id):
         'final_fare': str(trip.final_fare) if trip.final_fare is not None else None,
         'estimated_distance_km': str(trip.estimated_distance_km) if trip.estimated_distance_km is not None else None,
         'actual_distance_km': str(trip.actual_distance_km) if trip.actual_distance_km is not None else None,
+        # 1 Dec review: what every screen shows; `distance_estimated` true when the recorded GPS
+        # was not plausible and the planned route is shown instead (servers/ride/trip_figures.py).
+        **_trip_figures_strings(trip),
         'surge_multiplier': str(trip.surge_multiplier) if trip.surge_multiplier is not None else None,
         'payment_method': trip.payment_method,
         'payment_status': trip.payment_status,
@@ -556,3 +559,9 @@ def admin_dashboard(request):
         payload,
         status.HTTP_200_OK,
     )
+
+
+def _trip_figures_strings(trip):
+    from servers.ride.trip_figures import as_strings
+
+    return as_strings(trip)

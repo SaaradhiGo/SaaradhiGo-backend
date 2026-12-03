@@ -658,16 +658,28 @@ def _charges_nothing(plan, a):
     return a.get(keys) is not None and float(a.get(keys) or 0) == 0
 
 
+#: The plan's name as drivers read it (2 Dec review), by its stored type.
+PLAN_NAMES = {DAILY_PASS: 'Daily plan', PER_TRIP_FEE: 'Per-trip plan', FAIR_SHARE: 'Fair-share plan',
+              PERCENT_COMMISSION: 'Commission plan'}
+
+
 def _line_words(plan, vt):
+    """The plan's real rule, every part from its stored fields (2 Dec review), so a console edit
+    changes it: "₹10 a trip on days you earn ₹1,000 or more, free after 12 trips, at most ₹149 a day"."""
     cur, a = plan.currency, plan.amounts_for(vt)
     if _charges_nothing(plan, a):
         return 'No platform fee'
-    if plan.plan_type == DAILY_PASS:
-        return f"{_money(a.get('daily_pass_minor') or 0, cur)} daily fee, charged only if you complete a trip"
     if plan.plan_type == PERCENT_COMMISSION:
         return f"{a.get('commission_percent')}% of each fare"
-    text = f"{_money(a.get('per_trip_fee_minor') or 0, cur)} a trip"
-    if plan.daily_cap_minor is not None:
+    if plan.plan_type == DAILY_PASS:
+        text = f"{_money(a.get('daily_pass_minor') or 0, cur)} a day, only on days you complete a trip"
+    else:
+        text = f"{_money(a.get('per_trip_fee_minor') or 0, cur)} a trip"
+    if plan.earnings_floor_minor:
+        text += f' on days you earn {_money(plan.earnings_floor_minor, cur)} or more'
+    if plan.plan_type != DAILY_PASS and a.get('fee_free_after_trips'):
+        text += f", free after {a.get('fee_free_after_trips')} trips"
+    if plan.daily_cap_minor is not None and plan.plan_type != DAILY_PASS:
         text += f', at most {_money(plan.daily_cap_minor, cur)} a day'
     return text
 
@@ -690,6 +702,7 @@ def fee_words(driver, today=None):
     if plan.plan_type == PERCENT_COMMISSION and plan.amounts_for(vt).get('commission_percent') is None:
         return 'A commission on each trip, shown on every trip'
     text = _line_words(plan, vt)
+    name = PLAN_NAMES.get(plan.plan_type)
     until = None
     if plan.waiver_until and today < plan.waiver_until:
         until = plan.waiver_until
@@ -699,7 +712,9 @@ def fee_words(driver, today=None):
     if until:
         from base.market_dates import day_month
 
-        return f'No fee until {day_month(until, country)}, then {text}'
+        text = f'no fee until {day_month(until, country)}, then {text}'
+    if name and text != 'No platform fee':
+        return f'{name}: {text[0].lower()}{text[1:]}'
     return text[0].upper() + text[1:]
 
 

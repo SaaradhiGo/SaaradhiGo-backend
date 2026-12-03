@@ -450,23 +450,66 @@ def format_distance(km, unit='km'):
     if km in (None, ''):
         return '—'
     value = Decimal(str(km))
+    # 1 Dec review: one decimal, as every app screen shows it ("33.5 km", not "33.50 km").
     if unit == 'mi':
-        return f'{(value / KM_PER_MILE).quantize(Decimal("0.01"))} mi'
-    return f'{value.quantize(Decimal("0.01"))} km'
+        return f'{(value / KM_PER_MILE).quantize(Decimal("0.1"))} mi'
+    return f'{value.quantize(Decimal("0.1"))} km'
 
 
 def _receipt_when(trip, when):
-    """The trip's time where it happened, in the market's style (15 Nov): "Nov 14, 2026, 7:30 PM"
-    in the USA, "14 Nov 2026, 19:30" in India. It printed UTC before."""
-    from base.market_dates import date_time
+    """The trip's time where it happened, with its zone named (1 Dec, owner): "1 Dec 2026, 12:45 PM IST",
+    "Nov 14, 2026, 7:30 PM MST". It printed UTC before 15 Nov, and no zone or AM/PM until 1 Dec."""
+    from base.market_dates import stamp
     from base.market_time import trip_timezone
 
-    return date_time(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
+    return stamp(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
+
+
+#: How a settled payment reads on the receipt, by method (1 Dec, owner): never "pending".
+PAID_WORDS = {'cash': 'Paid in cash', 'card': 'Paid by card', 'upi': 'Paid by UPI', 'wallet': 'Paid from wallet'}
+
+
+def payment_status_words(method, status):
+    """The receipt's payment status in words, from the trip's payment method and status."""
+    m, s = (method or '').strip().lower(), (status or '').strip().lower()
+    if s == 'completed':
+        return PAID_WORDS.get(m, 'Paid')
+    if s == 'refunded':
+        return 'Refunded'
+    if s == 'waived':
+        return 'Nothing to pay'
+    if s == 'failed':
+        return 'Not paid'
+    return 'To pay in cash' if m == 'cash' else 'Payment in progress'
+
+
+def refresh_receipt_pdf(receipt):
+    """Rebuild the stored PDF when the trip's payment has moved on since it was made (the receipt is
+    issued at the drop, before the driver confirms the cash). Returns the receipt."""
+    trip = receipt.trip_id
+    now_status = trip.payment_status or ''
+    if receipt.payment_status == now_status and receipt.pdf_file:
+        return receipt
+    receipt.payment_status = now_status
+    receipt.save(update_fields=['payment_status'])
+    if receipt.pdf_file:
+        try:
+            receipt.pdf_file.delete(save=True)
+        except Exception:  # noqa: BLE001 - a stale blob left in storage is harmless
+            logger.warning('could not delete the old PDF for receipt=%s', receipt.id, exc_info=True)
+            receipt.pdf_file = None
+            receipt.save(update_fields=['pdf_file'])
+    _attach_pdf_to_receipt(receipt)
+    return receipt
 
 
 def _format_distance(trip):
     """The distance line on a receipt, in the trip's zone's unit."""
-    km = trip.actual_distance_km or trip.estimated_distance_km
+    from servers.ride.trip_figures import figures
+
+    km = figures(trip)['distance_km']  # 1 Dec review: the one figure every screen shows
+    if not km:
+        return '—'
     zone = getattr(trip, 'zone', None)
     unit = (getattr(zone, 'distance_unit', '') or
             get_country(getattr(zone, 'country', None)).distance_unit)
@@ -544,7 +587,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
             for label, discount, charged in promo_lines(trip)) + ('' if us else _tip_rows_html(trip, currency))
         + _refund_rows_html(invoice, currency),
         payment_method=escape(str(trip.payment_method or '—')),
-        payment_status=escape(str(trip.payment_status or '—')),
+        payment_status=escape(payment_status_words(trip.payment_method, trip.payment_status)),
     )
 
 
@@ -576,7 +619,9 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     )
     # 18 Nov (owner): the product standard; the same layout as the web receipt.
     st = sg.styles()
-    h1, body, small = st['heading'], st['cell'], st['note']
+    # 1 Dec review: the standard type scale, as the web receipt reads: running text and rows at
+    # 12 pt (the web's 16 px), section titles at 15 pt, the total at 15 pt, notes at 10.5 pt.
+    h1, body, small, text = st['heading'], st['value'], st['note'], st['text']
 
     trip = receipt.trip_id
     rider = receipt.user_id
@@ -600,7 +645,11 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
                  f"GSTIN {company['gstin']}" if company['gstin'] else ''):
         if line:
             story.append(Paragraph(escape(line), small))
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 10))
+    # The web receipt's opening lines.
+    story.append(Paragraph(f'Hi {escape(str(rider_name))},', text))
+    story.append(Paragraph(f'Thank you for riding with {escape(_brand())}. Here is your receipt.', text))
+    story.append(Spacer(1, 10))
 
     meta_rows = [
         # 18 Nov: a US document is a receipt, so its number is a receipt number too.
@@ -615,9 +664,9 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
         ['Vehicle', vehicle or '—'],
     ]
     meta_table = Table(meta_rows, colWidths=[45 * mm, 129 * mm])
-    meta_table.setStyle(sg.facts())
+    meta_table.setStyle(sg.facts(size=sg.BODY))
     story.append(meta_table)
-    story.append(Spacer(1, 12))
+    story.append(Paragraph('Fare breakdown', st['title']))
 
     # Fare breakdown table -- pulled from the FarePricing snapshot if
     # present, falling back to the trip's totals.
@@ -650,13 +699,15 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     ]
     fare_table = Table(fare_rows, colWidths=[119 * mm, 55 * mm])
     totals = [i for i, r in enumerate(fare_rows) if r[0] in ('Total fare', 'Total charged', 'Amount charged', 'Net charged')]
-    fare_table.setStyle(sg.table(totals=totals or [len(fare_rows) - 1], right_from=1))
+    fare_table.setStyle(sg.table(totals=totals or [len(fare_rows) - 1], right_from=1,
+                                 size=sg.BODY, total_size=sg.TITLE))
     story.append(fare_table)
-    story.append(Spacer(1, 8))
+    story.append(Spacer(1, 10))
     story.append(Paragraph(
         f'<b>Payment method:</b> {receipt.payment_method or "—"} '
-        f'&nbsp;&nbsp;&nbsp;<b>Status:</b> {receipt.payment_status or "—"}',
-        body,
+        f'&nbsp;&nbsp;&nbsp;<b>Status:</b> '
+        f'{escape(payment_status_words(trip.payment_method or receipt.payment_method, trip.payment_status or receipt.payment_status))}',
+        text,
     ))
     story.append(Spacer(1, 16))
     story.append(Paragraph(

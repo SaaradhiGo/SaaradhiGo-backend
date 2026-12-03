@@ -36,6 +36,7 @@ urlpatterns = [
     path('webhooks/razorpayx/', razorpay_webhooks.razorpayx_webhook),
     path('webhooks/stripe/', stripe_webhooks.stripe_webhook),
     path('webhooks/stripe-connect/', stripe_webhooks.stripe_connect_webhook),
+    path('webhooks/stripe-v2/', stripe_webhooks.stripe_accounts_v2_webhook),
     path('sos/', include(sos_urls.urlpatterns)),
     path('pricing/', include(pricing_urls)),
     path('support/', include(support_urls)),

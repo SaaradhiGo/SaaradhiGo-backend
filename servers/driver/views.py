@@ -467,7 +467,36 @@ def driver_earnings_period(request):
         'cash_collected': str(t['cash_collected']),
         'unresolved_trips': t['unresolved_trips'],
         'cash_allowed': cash_allowed_for(driver),
+        # 1 Dec review: tips lines only where the market has tips (or a tip came in anyway).
+        'tips_enabled': show_tips(driver, tips),
+        **_balance_sum(driver, start, t, tips),
     }, status.HTTP_200_OK)
+
+
+def show_tips(driver, amount=None):
+    """Whether a Tips line belongs on this driver's screens: the market has tips, or one arrived."""
+    from .earnings_history import _tips_enabled
+
+    return bool(_tips_enabled(driver) or (amount is not None and amount > 0))
+
+
+def _balance_sum(driver, start, t, tips):
+    """The earnings card's sum (1 Dec review), the same lines the statement prints
+    (earnings_history.balance_sum): earned + tolls paid back - cash = the period's balance."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    from .earnings_history import balance_sum
+
+    x = balance_sum(driver, start, timezone.now() + timedelta(seconds=1), t['total_net'], tips,
+                    t['extras_paid_back'], t['cash_collected'])
+    if not x:
+        return {}
+    q = Decimal('0.01')
+    return {k: str(x[k].quantize(q)) for k in
+            ('tolls_paid_back', 'period_balance', 'balance_before', 'other_changes', 'balance_now')}
 
 
 @api_view(['GET'])

@@ -302,13 +302,15 @@ def item_status(driver, key, config, *, vehicle=None, reviews=None, today=None):
             out['status'] = {'ready': 'approved', 'in_progress': 'in_review'}.get(
                 driver.stripe_onboarding_status, 'missing')
             return out
-        bank = DriverBankAccount.objects.filter(driver=driver).first()
-        if bank is not None:
-            out['status'] = {'verified': 'approved', 'failed': 'rejected'}.get(bank.verification_status, 'in_review')
-            if bank.verification_status == 'failed':
-                out['reason'] = 'We could not verify this account. Check the details.'
-            return out
-        return done(bool((driver.upi_id or '').strip()))
+        # 2 Dec review: the item says the same step as the payouts screen (payout_setup.py).
+        from . import payout_setup
+
+        s = payout_setup.setup(driver, config['country'])
+        out['status'] = {payout_setup.READY: 'approved', payout_setup.HELD: 'approved', payout_setup.FIX: 'rejected',
+                         payout_setup.ADD: 'missing'}.get(s['step'], 'in_review')
+        if s['step'] not in (payout_setup.READY, payout_setup.ADD):
+            out['reason'] = s['line']
+        return out
     return out
 
 

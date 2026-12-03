@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import sys
 import logging
 logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
@@ -466,6 +467,7 @@ CELERY_MINUTE_BATCH = (
     'notifications.dispatch_queued',
     'command_centre.evaluate_alert_thresholds',
     'command_centre.refresh_city_rollups',
+    'platform_ops.db_connections_check',
 )
 
 # Migration gate for the Celery worker.
@@ -1294,6 +1296,7 @@ STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', '')
 STRIPE_PUBLISHABLE_KEY = os.environ.get('STRIPE_PUBLISHABLE_KEY', '')
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
 STRIPE_CONNECT_WEBHOOK_SECRET = os.environ.get('STRIPE_CONNECT_WEBHOOK_SECRET', '')
+STRIPE_V2_WEBHOOK_SECRET = os.environ.get('STRIPE_V2_WEBHOOK_SECRET', '')
 # A card-only payment method configuration (pmc_...) for ride holds (16 Nov ruling); not a secret.
 STRIPE_RIDE_PAYMENT_METHOD_CONFIGURATION = os.environ.get('STRIPE_RIDE_PAYMENT_METHOD_CONFIGURATION', '')
 # Connect onboarding API (round 3): v1 Express accounts (default) or v2 /core/accounts recipients.
@@ -1658,6 +1661,14 @@ if not DEBUG and not os.environ.get('DB_HOST'):
         "DB_HOST must be set when DEBUG=False (refusing to run on SQLite)."
     )
 
+def _db_client_name():
+    """Who holds a connection, as pg_stat_activity shows it: 'backend:web', 'celery:worker+beat'."""
+    argv = ' '.join(sys.argv)
+    role = ('worker+beat' if ' -B' in argv or 'beat' in argv else 'worker') if 'celery' in argv else (
+        'web' if 'uvicorn' in argv or 'gunicorn' in argv or 'daphne' in argv else 'manage')
+    return f"{os.environ.get('RAILWAY_SERVICE_NAME', 'local')}:{role}"[:63]
+
+
 if os.environ.get('DB_HOST'):
     db_options = {
         'sslmode': os.environ.get('DB_SSLMODE', 'require'),
@@ -1673,10 +1684,10 @@ if os.environ.get('DB_HOST'):
         'PASSWORD': os.environ.get('DB_PASSWORD'),
         'HOST': os.environ.get('DB_HOST'),
         'PORT': os.environ.get('DB_PORT', '5432'),
-        'OPTIONS': db_options,
-        # Keep a connection for a minute (11 Nov): a new SSL connection per request cost more than
-        # most queries. Health-checked before reuse, so a dropped connection is replaced.
-        'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+        'OPTIONS': {**db_options, 'application_name': _db_client_name()},
+        # 0 by default (2 Dec): under ASGI every request thread kept its own connection for the
+        # whole max age, and QA's 50 ran out. Health-checked before any reuse.
+        'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '0')),
         'CONN_HEALTH_CHECKS': True,
     }
 

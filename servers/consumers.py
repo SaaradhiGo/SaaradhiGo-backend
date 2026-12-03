@@ -415,6 +415,13 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             return
         await self.channel_layer.group_send(f'trip_{trip_id}', {
             'type': 'trip_eta_update', 'trip_id': trip_id, 'eta': payload})
+        # 1 Dec (owner): the driver shows the same minutes as the rider. On this socket, which
+        # already acknowledges every ping, never on the trip command socket.
+        try:
+            await self.send(text_data=json.dumps(
+                {'type': 'trip_eta_update', 'trip_id': trip_id, 'eta': payload}, default=str))
+        except Exception:  # noqa: BLE001 - a lost estimate must never cost a ping
+            logger.warning('trip_eta_to_driver_failed trip=%s', trip_id, exc_info=True)
 
     async def driver_suspended(self, event):
         """An operator suspended this driver: end the session server-side.
@@ -1086,7 +1093,8 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
         })
         
     async def trip_eta_update(self, event):
-        """The arrival estimate, to the rider only (the driver computed it from its own ping).
+        """The arrival estimate, to the rider only. The driver gets the same payload on its own
+        location socket (`_maybe_push_eta`), so the command socket stays free of location traffic.
 
         `eta` is null when there is no honest estimate; the screens then hide the line."""
         if getattr(self, 'participation', None) == 'assigned_driver':
@@ -2109,7 +2117,8 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
         })
         
     async def trip_eta_update(self, event):
-        """The arrival estimate, to the rider only (the driver computed it from its own ping).
+        """The arrival estimate, to the rider only. The driver gets the same payload on its own
+        location socket (`_maybe_push_eta`), so the command socket stays free of location traffic.
 
         `eta` is null when there is no honest estimate; the screens then hide the line."""
         if getattr(self, 'participation', None) == 'assigned_driver':

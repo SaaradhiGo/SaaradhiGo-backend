@@ -16,8 +16,20 @@ from rest_framework.decorators import api_view, permission_classes
 
 from base.utils import error_response, success_response
 
+from servers.ride import trip_figures
+
 from . import earnings_history as eh
 from .permissions import IsDriver
+
+
+def _trip_zone_name(trip):
+    """The trip's IANA zone name, or None when it cannot be resolved."""
+    try:
+        from base.market_time import trip_timezone
+
+        return str(trip_timezone(trip))
+    except Exception:  # noqa: BLE001 - a missing zone never fails the trip detail
+        return None
 
 MONTH_RE = re.compile(r'^(\d{4})-(\d{2})$')
 
@@ -110,25 +122,26 @@ def driver_trip_detail(request, trip_id):
     rider = trip.user_id
     first = (rider.full_name or '').split()[0] if rider is not None and rider.full_name else ''
     rating = getattr(getattr(rider, 'rider', None), 'rating', None)
-    minutes = trip.actual_duration_min
-    if minutes is None and trip.started_at and trip.completed_at:
-        minutes = round((trip.completed_at - trip.started_at).total_seconds() / 60)
     at = lambda t: t.astimezone(tz).isoformat() if t else None  # noqa: E731
     s = lambda v: None if v is None else str(v)  # noqa: E731
     earned = (row.net + refund) if row is not None and row.net is not None else None
     return success_response({
         'id': trip.id, 'status': getattr(trip.status_id, 'status_code', ''), 'currency': cur,
+        # 1 Dec (apps catch-up): the trip's reference ("HYD-261201-JA3W") and its zone, so the app
+        # names the trip as the website does and reads its times in the city, not the phone's zone.
+        'public_ref': trip.public_ref, 'timezone': _trip_zone_name(trip),
         'pickup_address': trip.pickup_address or '', 'destination_address': trip.destination_address or '',
         'pickup_label': trip.pickup_label, 'destination_label': trip.destination_label,  # 13 Nov
         'requested_at': at(trip.requested_at), 'started_at': at(trip.started_at), 'completed_at': at(trip.completed_at),
-        'distance_km': s(trip.actual_distance_km if trip.actual_distance_km is not None else trip.estimated_distance_km),
-        'duration_min': s(minutes if minutes is not None else trip.estimated_duration_min),
+        # 1 Dec review: the one distance and time every screen shows (servers/ride/trip_figures.py).
+        **trip_figures.as_strings(trip),
         'ride_class': getattr(trip.requested_vehicle_type, 'type', '') or '',
         'payment_method': row.method if row is not None else (trip.payment_method or ''),
         # The fee net of its refund, as the Trips row shows it; the refund itself is tagged.
         'fare': s(row.gross) if row else None,
         'platform_fee': s(row.commission - refund) if row and row.commission is not None else None,
-        'platform_fee_refunded': s(refund) if refund else None, 'tips': s(_trip_tip(trip)),
+        'platform_fee_refunded': s(refund) if refund else None, 'tips': s(_trip_tip(trip)) if _tips_shown(driver, trip) else None,
+        'tips_enabled': _tips_shown(driver, trip),
         'earned': s(earned + _trip_tip(trip)) if earned is not None else None,
         'cash_in_hand': s(row.cash_in_hand()) if row is not None and row.driver_holds_cash else None,
         # Step 3 (29 Nov): tolls and gate fees paid back in full, and fees SaaradhiGo pays; not earnings.
@@ -141,6 +154,11 @@ def driver_trip_detail(request, trip_id):
         'settled_at': at(entry.created_at) if entry is not None else None,
         'paid_out_at': at(paid_out_at(driver, entry)),
     }, status.HTTP_200_OK)
+
+
+def _tips_shown(driver, trip):
+    """1 Dec review: a Tips line only where the market has tips, or this trip was tipped."""
+    return bool(eh._tips_enabled(driver) or _trip_tip(trip))
 
 
 def _trip_tip(trip):

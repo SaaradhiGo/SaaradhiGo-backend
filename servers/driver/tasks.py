@@ -148,8 +148,9 @@ def sweep_unattached_uploads():
 
     try:
         return sweep()
-    except Exception:  # noqa: BLE001
-        logger.exception('unattached upload sweep failed')
+    except Exception as exc:  # noqa: BLE001
+        # The cause in the line itself: Railway showed only this line, not the traceback.
+        logger.exception('unattached upload sweep failed: %r', exc)
         return None
 
 

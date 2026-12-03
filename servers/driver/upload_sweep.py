@@ -30,6 +30,7 @@ from datetime import timedelta
 
 from django.apps import apps
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -71,15 +72,23 @@ def sweep_unattached_uploads(now=None, dry_run=False, limit=5000):
     cutoff = now - timedelta(hours=settings.UNATTACHED_UPLOAD_MAX_AGE_HOURS)
     fields = file_fields()
     seen = deleted = kept = 0
+    unconfigured = []
     for kind, spec in UPLOAD_KINDS.items():
-        client, bucket = build_s3_client(kind), _bucket(kind)
+        # No bucket or region for this kind (PROD before its bucket exists): nothing can be stored
+        # there, so there is nothing to sweep. A store error after this still raises.
+        try:
+            client, bucket = build_s3_client(kind), _bucket(kind)
+        except ValidationError:
+            unconfigured.append(kind)
+            continue
         pages = client.get_paginator('list_objects_v2').paginate(
             Bucket=bucket, Prefix=f"{spec['prefix']}/",
         )
         for page in pages:
             for obj in page.get('Contents', []):
                 if seen >= limit:
-                    return {'seen': seen, 'deleted': deleted, 'kept': kept, 'truncated': True}
+                    return {'seen': seen, 'deleted': deleted, 'kept': kept, 'truncated': True,
+                            'unconfigured': len(unconfigured)}
                 seen += 1
                 if obj['LastModified'] >= cutoff or is_referenced(obj['Key'], fields):
                     kept += 1
@@ -88,8 +97,10 @@ def sweep_unattached_uploads(now=None, dry_run=False, limit=5000):
                     client.delete_object(Bucket=bucket, Key=obj['Key'])
                 deleted += 1
     # Counts only: a key is enough to fetch a public object.
-    logger.info('unattached_upload_sweep seen=%s deleted=%s kept=%s', seen, deleted, kept)
-    return {'seen': seen, 'deleted': deleted, 'kept': kept, 'truncated': False}
+    logger.info('unattached_upload_sweep seen=%s deleted=%s kept=%s unconfigured=%s',
+                seen, deleted, kept, len(unconfigured))
+    return {'seen': seen, 'deleted': deleted, 'kept': kept, 'truncated': False,
+            'unconfigured': len(unconfigured)}
 
 
 def _exists(storage, name):

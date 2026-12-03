@@ -128,6 +128,21 @@ class TestUnattachedSweep:
         client.delete_object.assert_not_called()
         assert result['deleted'] == 1
 
+    def test_no_bucket_is_nothing_to_sweep_not_a_failure(self, settings):
+        """3 Dec: PROD has no bucket yet; the hourly sweep raised every hour instead of skipping."""
+        settings.AWS_S3_BUCKET_NAME = settings.AWS_S3_PRIVATE_BUCKET_NAME = ''
+        settings.AWS_S3_REGION_NAME = 'auto'
+        result = upload_sweep.sweep_unattached_uploads()
+        assert result['seen'] == result['deleted'] == 0
+        assert result['unconfigured'] == len(upload_sweep.UPLOAD_KINDS)
+
+    def test_a_store_error_still_raises_and_deletes_nothing(self, settings):
+        client = mock.Mock()
+        client.get_paginator.return_value.paginate.side_effect = RuntimeError('store down')
+        with mock.patch('integrations.storage.s3.build_s3_client', return_value=client),                 mock.patch('integrations.storage.s3._bucket', return_value='b'),                 pytest.raises(RuntimeError):
+            upload_sweep.sweep_unattached_uploads()
+        client.delete_object.assert_not_called()
+
 
 @pytest.mark.django_db
 def test_records_whose_file_is_gone_are_found_and_cleared():

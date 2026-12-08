@@ -149,6 +149,12 @@ class TestEndOfDay:
                              datetime.combine(today + timedelta(days=1), time.min, dt_tz.utc))
         entries = entry_dicts(india.driver, st['rows'], st['opening_minor'], 0, 50)
         assert 'Platform fee refunded' in str(entries)
+        # 8 Dec: the ledger names the day the fee is for, not "(the day)".
+        fee_entry = next(e for e in entries if e['purpose'] == 'platform_fee')
+        assert fee_entry['label'] == 'Platform fee for 20 Nov'
+        from servers.payments.ledger import platform_fee_label
+        assert platform_fee_label('DAY_20261120', 'USD') == 'Platform fee for Nov 20'
+        assert platform_fee_label('DAY_20261399', 'INR') == 'Platform fee (the day)'
         from servers.driver.earnings_history import _fee_note
         refund_row = WalletTransaction.objects.get(purpose='platform_fee_refund')
         assert _fee_note(refund_row, {}) == 'Platform fee refunded for 20 Nov'

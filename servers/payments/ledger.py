@@ -126,6 +126,20 @@ def fee_collected_label(fee_name):
     return f'{fee_name} collected (remitted by SaaradhiGo)' if fee_name else FEE_COLLECTED_LABEL
 
 
+def platform_fee_label(reference, currency):
+    """"Platform fee for 7 Dec" from a DAY_yyyymmdd reference (US order for USD)."""
+    from datetime import date
+
+    from base.market_dates import day_month
+
+    r = reference[4:]
+    try:
+        day = date(int(r[:4]), int(r[4:6]), int(r[6:8]))
+    except ValueError:
+        return ENTRY_LABELS['platform_fee']
+    return f"Platform fee for {day_month(day, 'US' if currency == 'USD' else 'IN')}"
+
+
 ENTRY_LABELS = {
     'trip_earnings': 'Trip earnings (online trip)',
     'trip_commission': 'Commission on a cash trip',
@@ -287,6 +301,10 @@ def entry_dicts(driver, in_range_rows, opening_minor, offset, limit):
                         s.regulatory_fee_collected_minor)
         if txn.purpose == 'regulatory_fee_collected':
             entry['label'] = fee_collected_label(fee_names.get(entry['trip_id']))
+        if txn.purpose == 'platform_fee' and re.fullmatch(r'DAY_\d{8}', ref):
+            # 8 Dec: the day the fee is for, as the statement shows it ("Platform fee for 7 Dec"),
+            # not "(the day)": it is taken just after that day's midnight, so the row's own date is the next day.
+            entry['label'] = platform_fee_label(ref, txn.currency)
         if txn.purpose in ('tax_collected', 'regulatory_fee_collected'):
             entry['pass_through'] = True
         if txn.purpose in ('promo_discount_platform_funded', 'platform_funded_trip_end'):

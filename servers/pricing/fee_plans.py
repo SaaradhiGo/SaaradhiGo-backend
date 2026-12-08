@@ -684,6 +684,62 @@ def _line_words(plan, vt):
     return text
 
 
+COMMISSION_WORDS = 'A commission on each trip, shown on every trip'
+
+
+def _charged_words(row):
+    """One day's plan as charged (8 Dec review): the plan version stored on the fee row, for the
+    class of that day's trips, never the driver's vehicle now."""
+    from servers.ride.models import Trip
+
+    plan = row.plan
+    trips = (Trip.objects.filter(id__in=row.trip_ids or []).select_related(
+        'requested_vehicle_type', 'vehicle_id__vehicle_type_id', 'driver_id__active_vehicle__vehicle_type_id')
+        .order_by('completed_at', 'id'))
+    vt = next((c for c in (trip_class(t) for t in trips) if c), '')
+    name = PLAN_NAMES.get(plan.plan_type) or 'Platform fee'
+    if not plan.amounts_for(vt):
+        return name
+    text = _line_words(plan, vt)
+    return f'{name}: {text[0].lower()}{text[1:]}' if text != 'No platform fee' else text
+
+
+def period_plan_words(driver, first, last):
+    """The plan(s) the driver was charged under from `first` to `last` (8 Dec review), from the
+    stored fee rows, with commission-only days as their own plan: "Daily plan: ₹49 a day, only on
+    days you complete a trip". More than one plan lists each with its dates, oldest first:
+    "Per-trip plan: … (1 Dec–2 Dec); Daily plan: … (7 Dec)". A period with no trips: the plan in force."""
+    from base.market_dates import day_month
+    from servers.ride.models import Trip
+
+    country = _driver_place(driver)[0]
+    days = {r.day: _charged_words(r) for r in DriverDailyFee.objects.filter(
+        driver=driver, day__gte=first, day__lte=last).select_related('plan')}
+    tz = driver_timezone(driver, country)
+    start, _ = _day_bounds(country, first, tz)
+    _, end = _day_bounds(country, last, tz)
+    from zoneinfo import ZoneInfo
+
+    for at in (Trip.objects.filter(driver_id=driver, status_id__status_code='completed', completed_at__gte=start,
+                                   completed_at__lt=end).exclude(fee_plan_type__in=NON_COMMISSION)
+               .values_list('completed_at', flat=True)):
+        days.setdefault(at.astimezone(ZoneInfo(tz)).date(), COMMISSION_WORDS)
+    if not days:
+        return fee_words(driver, today=last)
+    runs = []
+    for day in sorted(days):
+        if runs and runs[-1][0] == days[day]:
+            runs[-1][2] = day
+        else:
+            runs.append([days[day], day, day])
+    if len(runs) == 1:
+        return runs[0][0]
+
+    def span(a, b):
+        return day_month(a, country) if a == b else f'{day_month(a, country)}–{day_month(b, country)}'
+    return '; '.join(f'{words} ({span(a, b)})' for words, a, b in runs)
+
+
 def fee_words(driver, today=None):
     """How the driver's platform fee works, in a few words, from the plan in force for their city
     and class: "No fee until 1 Jan, then ₹10.00 a trip, at most ₹149.00 a day". Never fixed text."""
@@ -698,9 +754,9 @@ def fee_words(driver, today=None):
         # and says so; it never shows a rate the owner has not approved.
         return 'No platform fee'
     if plan is None or not plan.amounts_for(vt):
-        return 'A commission on each trip, shown on every trip'
+        return COMMISSION_WORDS
     if plan.plan_type == PERCENT_COMMISSION and plan.amounts_for(vt).get('commission_percent') is None:
-        return 'A commission on each trip, shown on every trip'
+        return COMMISSION_WORDS
     text = _line_words(plan, vt)
     name = PLAN_NAMES.get(plan.plan_type)
     until = None

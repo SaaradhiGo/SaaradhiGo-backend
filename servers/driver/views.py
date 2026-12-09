@@ -478,7 +478,8 @@ def _period_fee(driver, start, last, today, commission):
     """The platform fee the driver was charged in the period (8 Dec review), from the plan stored
     with each day's fee, not from the plan in force today. `fee_basis`: 'daily' (daily, per-trip or
     fair-share plan: taken once a day), 'commission' (on each trip) or 'mixed'. A daily-plan day
-    whose fee is not taken yet (today) still counts as daily: its trips carry the plan type."""
+    whose fee is not taken yet (today) still counts as daily: its trips carry the plan type. A period
+    with no trips (9 Dec: "Today ₹0 · after commission" under a daily plan) takes the plan in force."""
     from base.money import from_minor
     from servers.pricing.fee_plan_models import DriverDailyFee
     from servers.pricing.fee_plans import NON_COMMISSION, period_plan_words
@@ -497,6 +498,13 @@ def _period_fee(driver, start, last, today, commission):
     daily = bool(fees) or Trip.objects.filter(
         driver_id=driver, status_id__status_code='completed', completed_at__gte=start,
         fee_plan_type__in=NON_COMMISSION).exists()
+    if not daily and not commission and not Trip.objects.filter(
+            driver_id=driver, status_id__status_code='completed', completed_at__gte=start).exists():
+        from servers.pricing.fee_plans import _driver_place, resolve
+
+        country, scopes, vt = _driver_place(driver)
+        plan = resolve(country, scopes, today.date(), vt or None)
+        daily = plan is not None and plan.plan_type in NON_COMMISSION
     basis = ('mixed' if daily and commission else 'daily' if daily else 'commission')
     return {
         'daily_fee': str(daily_fee),

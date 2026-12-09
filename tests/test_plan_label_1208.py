@@ -122,3 +122,20 @@ def test_a_refunded_day_fee_is_not_on_the_week_card(india):  # noqa: F811
     start = datetime.combine(DAY, datetime.min.time(), ZoneInfo('Asia/Kolkata'))
     fee = _period_fee(india.driver, start, DAY, start, Decimal('0.00'))
     assert fee['daily_fee'] == '0.00' and fee['fee_basis'] == 'daily'
+
+
+def test_a_day_with_no_trips_under_a_daily_plan_is_not_commission(india):  # noqa: F811
+    """9 Dec, on QA: the app's Today card read "₹0 · after commission" for a driver on the daily
+    plan with no trip yet today. With no trips, the basis is the plan in force."""
+    from datetime import datetime
+    from decimal import Decimal
+    from zoneinfo import ZoneInfo
+
+    from servers.driver.views import _period_fee
+
+    DriverFeePlan.objects.create(country='IN', scope_code='IN-TG-HYD', plan_type='daily_pass', version=1,
+                                 status='active', effective_from=DAY - timedelta(days=3),
+                                 amounts={'sedan': {'daily_pass_minor': 4900}})
+    start = datetime.combine(DAY, datetime.min.time(), ZoneInfo('Asia/Kolkata'))
+    fee = _period_fee(india.driver, start, DAY, start, Decimal('0.00'))
+    assert fee['fee_basis'] == 'daily' and fee['daily_fee'] == '0.00'

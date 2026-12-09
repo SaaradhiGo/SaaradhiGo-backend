@@ -35,6 +35,7 @@ from django.core.management.base import CommandError
 
 from conftest import seed_actor
 from finance_world import (
+    activate_payouts,
     build_world, client_for, make_driver, make_rider, make_trip, operator, settle, zone,
 )
 from servers.admin_access.masking import RAW_PII_PATTERNS
@@ -343,6 +344,7 @@ class TestPayoutRuling:
 
     def test_a_us_driver_can_request_a_withdrawal_of_one_dollar_after_the_ruling(self, world):
         apply_ruling()
+        activate_payouts(world.us_driver)
         client = client_for(world.us_driver.user_id)
         balance = client.get('/api/v1/driver/withdrawals/balance/').json()['data']
         assert balance['currency'] == 'USD' and balance['minimum_withdrawal'] == 1.0

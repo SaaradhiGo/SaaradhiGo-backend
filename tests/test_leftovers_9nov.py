@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 from django.utils import timezone
 
-from finance_world import client_for, make_driver, make_rider, make_trip
+from finance_world import activate_payouts, client_for, make_driver, make_rider, make_trip
 from servers.driver import compliance
 from servers.driver.models import DriverUPIContact, WithdrawalRequest
 from servers.payments.models import PayoutCountryConfig
@@ -108,6 +108,7 @@ class TestFakeWithdrawNow:
         d.upi_id = fake.SUCCESS_VPA
         d.save(update_fields=['upi_id'])
         DriverUPIContact.objects.create(driver=d, upi_id=fake.SUCCESS_VPA, is_active=True)
+        activate_payouts(d)
         Wallet.objects.filter(user_id=d.user_id, scope='driver').update(balance_minor=50000)
         scheduled = []
         from unittest import mock

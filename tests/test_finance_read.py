@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from conftest import seed_actor
 from finance_world import (
+    activate_payouts,
     build_world, client_for, make_driver, make_payment, make_rider, make_trip, operator,
     seed_in_payout_config, settle, success_webhook, zone,
 )
@@ -546,6 +547,7 @@ class TestIndiaPayoutsAreUnchanged:
         PayoutCountryConfig.objects.create(
             country='US', fee_percent=Decimal('1.50'), minimum_withdrawal_minor=1000,
             stuck_payout_hours=12)
+        activate_payouts(world.us_driver)
         client = client_for(world.us_driver.user_id)
         body = client.get('/api/v1/driver/withdrawals/balance/').json()['data']
         assert body['fee_percent'] == 1.5 and body['minimum_withdrawal'] == 10.0

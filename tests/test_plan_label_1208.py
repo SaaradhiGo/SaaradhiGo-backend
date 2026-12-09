@@ -68,3 +68,39 @@ def test_two_plans_in_a_period_are_each_listed_with_their_dates(india):  # noqa:
 
 def test_a_period_with_no_trips_shows_the_plan_in_force(india):  # noqa: F811
     assert fee_plans.period_plan_words(india.driver, DAY, DAY) == fee_plans.fee_words(india.driver, today=DAY)
+
+
+def test_the_app_week_card_gets_the_fee_actually_charged(india):  # noqa: F811
+    """8 Dec: the app's week card said "Commission ₹0 · after commission" under a daily plan. The
+    period endpoint now sends the fee taken that period and how it was taken."""
+    from datetime import datetime
+    from decimal import Decimal
+    from zoneinfo import ZoneInfo
+
+    from servers.driver.views import _period_fee
+
+    DriverFeePlan.objects.create(country='IN', scope_code='IN-TG-HYD', plan_type='daily_pass', version=1,
+                                 status='active', effective_from=DAY - timedelta(days=3),
+                                 amounts={'sedan': {'daily_pass_minor': 4900}})
+    trips_on(india, DAY, 2)
+    fee_plans.charge_day(india.driver, 'IN', DAY)
+    _now_on_a_bike(india.driver)
+    tz = ZoneInfo('Asia/Kolkata')
+    start = datetime.combine(DAY - timedelta(days=DAY.weekday()), datetime.min.time(), tz)
+    last = start.date() + timedelta(days=6)
+    today = datetime.combine(last, datetime.min.time(), tz)
+    fee = _period_fee(india.driver, start, last, today, Decimal('0.00'))
+    assert fee == {'daily_fee': '49.00', 'platform_fee': '49.00', 'fee_basis': 'daily', 'fee_note': DAILY}
+
+
+def test_a_commission_only_period_says_commission(india):  # noqa: F811
+    from datetime import datetime
+    from decimal import Decimal
+    from zoneinfo import ZoneInfo
+
+    from servers.driver.views import _period_fee
+
+    tz = ZoneInfo('Asia/Kolkata')
+    start = datetime.combine(DAY, datetime.min.time(), tz)
+    fee = _period_fee(india.driver, start, DAY, start, Decimal('12.00'))
+    assert fee['fee_basis'] == 'commission' and fee['platform_fee'] == '12.00' and fee['daily_fee'] == '0.00'

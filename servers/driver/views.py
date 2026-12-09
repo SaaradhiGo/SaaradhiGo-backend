@@ -469,8 +469,33 @@ def driver_earnings_period(request):
         'cash_allowed': cash_allowed_for(driver),
         # 1 Dec review: tips lines only where the market has tips (or a tip came in anyway).
         'tips_enabled': show_tips(driver, tips),
+        **_period_fee(driver, start, last, today, t['total_commission']),
         **_balance_sum(driver, start, t, tips),
     }, status.HTTP_200_OK)
+
+
+def _period_fee(driver, start, last, today, commission):
+    """The platform fee the driver was charged in the period (8 Dec review), from the plan stored
+    with each day's fee, not from the plan in force today. `fee_basis`: 'daily' (daily, per-trip or
+    fair-share plan: taken once a day), 'commission' (on each trip) or 'mixed'. A daily-plan day
+    whose fee is not taken yet (today) still counts as daily: its trips carry the plan type."""
+    from base.money import from_minor
+    from servers.pricing.fee_plan_models import DriverDailyFee
+    from servers.pricing.fee_plans import NON_COMMISSION, period_plan_words
+    from servers.ride.models import Trip
+
+    fees = list(DriverDailyFee.objects.filter(driver=driver, day__gte=start.date(), day__lte=last))
+    daily_fee = sum((from_minor(f.fee_minor, f.currency) for f in fees), Decimal('0.00'))
+    daily = bool(fees) or Trip.objects.filter(
+        driver_id=driver, status_id__status_code='completed', completed_at__gte=start,
+        fee_plan_type__in=NON_COMMISSION).exists()
+    basis = ('mixed' if daily and commission else 'daily' if daily else 'commission')
+    return {
+        'daily_fee': str(daily_fee),
+        'platform_fee': str(commission + daily_fee),
+        'fee_basis': basis,
+        'fee_note': period_plan_words(driver, start.date(), min(last, today.date())),
+    }
 
 
 def show_tips(driver, amount=None):
@@ -647,6 +672,11 @@ def driver_withdrawal_balance(request):
     if not response_data['payout_details_on_file']:
         response_data['withdrawals_available'] = False
         response_data['message'] = MISSING_MESSAGE
+    elif config is not None:
+        from servers.payments.payout_destination import not_active_message, payouts_active
+        if not payouts_active(driver, config.currency):
+            response_data['withdrawals_available'] = False
+            response_data['message'] = not_active_message(driver, _country)
     if config is None:
         response_data['withdrawals_available'] = False
         response_data['message'] = NOT_AVAILABLE_MESSAGE
@@ -724,6 +754,15 @@ def driver_withdrawal_request(request):
         return error_response(code=HELD_CODE, message=held_message(held, driver), field='payout_details',
                               issue='Payout details changed in the last 24 hours',
                               status=status.HTTP_400_BAD_REQUEST)
+    # Details on file are not enough: the payout account must be able to send money (8 Dec).
+    from servers.payments.payout_destination import (
+        NOT_ACTIVE_CODE, not_active_message, payouts_active,
+    )
+    if not payouts_active(driver, payout_config.currency):
+        return error_response(
+            code=NOT_ACTIVE_CODE, message=not_active_message(driver, _country),
+            field='payout_details', issue='Payout account not active yet',
+            status=status.HTTP_400_BAD_REQUEST)
 
     # Validate block period (an instant withdrawal is the driver's own early cash-out: the
     # provider fee is its price, so the 7-day block does not apply to it).

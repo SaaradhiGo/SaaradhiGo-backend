@@ -7,6 +7,8 @@ country) if the flag is not decided; a dismissal releases it at once; the driver
 from datetime import datetime, timedelta, timezone as dt_tz
 
 import pytest
+
+from finance_world import activate_payouts
 from django.utils import timezone
 
 from fraud_money_support import (  # noqa: F401
@@ -268,6 +270,7 @@ class TestThePayout:
     def test_a_driver_cannot_withdraw_the_held_part(self, money_world):
         w = money_world
         drv = hyd_driver(w, 'P2')
+        activate_payouts(drv)
         credit(drv.user_id, 60_000)
         camp = campaign(w)
         reward(drv.user_id, camp, 30_000)

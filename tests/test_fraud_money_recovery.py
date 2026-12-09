@@ -7,6 +7,8 @@ taken from the wallet only and never makes it negative.
 from datetime import datetime, timedelta, timezone as dt_tz
 
 import pytest
+
+from finance_world import activate_payouts
 from django.utils import timezone
 
 from fraud_money_support import (  # noqa: F401
@@ -275,6 +277,7 @@ class TestCapAndCarryOver:
         decide(w.ops[0], flag, 'confirm', 'promo_abuse')
         approve(body_of(recover(w, flag, 80_000))['approval_request']['id'])
         credit(drv.user_id, 200_000)                                  # Rs 2,000
+        activate_payouts(drv)
         r = client_for(drv.user_id).post('/api/v1/driver/withdrawals/request/',
                                          {'amount': '1000.00'}, format='json')
         assert r.status_code == 201, r.content

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run the QA server's deploy.sh (migrate, then compose up with the digests recorded in SSM) through
+# SSM Run Command, and fail if it fails.  usage: qa-deploy.sh <region>
+set -euo pipefail
+REGION="$1"
+ID=$(aws ec2 describe-instances --region "$REGION" \
+  --filters Name=tag:Name,Values=saaradhigo-qa-server Name=instance-state-name,Values=running \
+  --query 'Reservations[0].Instances[0].InstanceId' --output text)
+if [ "$ID" = "None" ] || [ -z "$ID" ]; then
+  echo "::error::No running QA server (apply infra/qa first)"
+  exit 1
+fi
+CMD=$(aws ssm send-command --region "$REGION" --instance-ids "$ID" --document-name AWS-RunShellScript \
+  --parameters 'commands=["/opt/saaradhigo/deploy.sh"]' --timeout-seconds 1200 \
+  --query Command.CommandId --output text)
+# `aws ssm wait` gives up after 100 s; a migration can take longer.
+STATUS=Pending
+for _ in $(seq 1 120); do
+  sleep 10
+  STATUS=$(aws ssm get-command-invocation --region "$REGION" --command-id "$CMD" --instance-id "$ID" \
+    --query Status --output text 2>/dev/null || echo Pending)
+  case "$STATUS" in Pending|InProgress|Delayed) ;; *) break ;; esac
+done
+aws ssm get-command-invocation --region "$REGION" --command-id "$CMD" --instance-id "$ID" \
+  --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -40
+echo "QA deploy: $STATUS"
+[ "$STATUS" = "Success" ]

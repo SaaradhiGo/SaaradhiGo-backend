@@ -1,33 +1,28 @@
 #!/bin/bash
-# Boot one SaaradhiGo ${role} instance: Docker, the image for this deploy, its configuration from
-# SSM Parameter Store, then the container. Logs go to CloudWatch (awslogs driver). Nothing here
-# is edited on a running host: a change is a new launch template and an instance refresh.
+# Boot one SaaradhiGo instance (arm64 AL2023): Docker, configuration from SSM Parameter Store, then
+# each container at the image digest CI recorded in ${ssm_prefix}/deploy/<image>_image. Logs go to
+# CloudWatch (awslogs). Nothing here is edited on a running host: a deploy is an instance refresh.
 set -euo pipefail
 dnf install -y docker jq
 systemctl enable --now docker
 
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
 
-ENV_FILE=/etc/saaradhigo.env
 umask 077
-aws ssm get-parameters-by-path --region ${region} --path "${param_path}" --with-decryption --recursive \
-  --query 'Parameters[*].[Name,Value]' --output text \
-  | while IFS=$'\t' read -r name value; do echo "$${name##*/}=$value"; done > "$ENV_FILE"
+mkdir -p /etc/saaradhigo
+for kind in backend web; do
+  aws ssm get-parameters-by-path --region ${region} --path "${ssm_prefix}/$kind/" --with-decryption --recursive \
+    --query 'Parameters[*].[Name,Value]' --output text \
+    | while IFS=$'\t' read -r name value; do echo "$${name##*/}=$value"; done > "/etc/saaradhigo/$kind.env"
+done
+aws secretsmanager get-secret-value --region ${region} --secret-id "${db_secret}" \
+  --query SecretString --output text | jq -r '"DB_PASSWORD=" + .password' >> /etc/saaradhigo/backend.env
 
-if [ -n "${db_secret}" ]; then
-  aws secretsmanager get-secret-value --region ${region} --secret-id "${db_secret}" \
-    --query SecretString --output text | jq -r '"DB_PASSWORD=" + .password' >> "$ENV_FILE"
-fi
-
-TAG="${image_tag}"
-if [ -z "$TAG" ]; then
-  TAG=$(aws ssm get-parameter --region ${region} --name /saaradhigo/production/deploy/web_image_tag     --query Parameter.Value --output text)
-fi
-IMAGE="${image_repo}:$TAG"
+%{ for c in containers ~}
+IMAGE=$(aws ssm get-parameter --region ${region} --name "${ssm_prefix}/deploy/${c.image}_image" --query Parameter.Value --output text)
 docker pull "$IMAGE"
-PORTS=""
-if [ "${port}" != "0" ]; then PORTS="-p ${port}:${port}"; fi
-docker run -d --name saaradhigo-${role} --restart unless-stopped --env-file "$ENV_FILE" $PORTS \
+docker run -d --name saaradhigo-${c.name} --restart unless-stopped --env-file /etc/saaradhigo/${c.image}.env ${c.ports} \
   --log-driver awslogs --log-opt awslogs-region=${region} \
-  --log-opt awslogs-group=/saaradhigo/production/${role} --log-opt awslogs-create-group=true \
-  "$IMAGE" ${command}
+  --log-opt awslogs-group=${log_root}/${c.name} --log-opt awslogs-create-group=true \
+  "$IMAGE" ${c.command}
+%{ endfor ~}

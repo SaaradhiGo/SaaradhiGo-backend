@@ -1,0 +1,31 @@
+#!/bin/bash
+# Run at boot and by CI (SSM Run Command) after a new image digest is recorded: refresh the
+# configuration from SSM, migrate with the new backend image, then (re)start the stack.
+set -euo pipefail
+# shellcheck source=/dev/null
+source /opt/saaradhigo/qa.conf # REGION, PREFIX (written by user data)
+umask 077
+for kind in backend web; do
+  aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX/$kind/" --with-decryption --recursive \
+    --query 'Parameters[*].[Name,Value]' --output text \
+    | while IFS=$'\t' read -r name value; do echo "${name##*/}=$value"; done > "/etc/saaradhigo/$kind.env"
+done
+
+param() { aws ssm get-parameter --region "$REGION" --name "$PREFIX/deploy/$1" --query Parameter.Value --output text 2>/dev/null || true; }
+BACKEND_IMAGE=$(param backend_image)
+WEB_IMAGE=$(param web_image)
+if [ -z "$BACKEND_IMAGE" ]; then
+  echo "No backend image recorded yet ($PREFIX/deploy/backend_image); nothing to start."
+  exit 0
+fi
+export BACKEND_IMAGE WEB_IMAGE AWS_REGION="$REGION"
+
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "${BACKEND_IMAGE%%/*}"
+cd /opt/saaradhigo
+SERVICES=(valkey backend worker caddy)
+if [ -n "$WEB_IMAGE" ]; then SERVICES+=(web); fi
+docker compose pull "${SERVICES[@]}"
+docker compose up -d valkey
+docker compose run --rm --no-deps backend python manage.py migrate --noinput
+docker compose up -d --remove-orphans "${SERVICES[@]}"
+docker image prune -af --filter until=168h >/dev/null

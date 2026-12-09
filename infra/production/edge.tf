@@ -1,9 +1,9 @@
-# TLS certificate for the three hostnames. DNS is at GoDaddy, so validation is a manual step:
+# TLS certificate for www, admin, api (and the apex for India). DNS is at GoDaddy, so validation is a manual step:
 # the CNAMEs are an output (and listed in docs/config-required.md); once Srini has added them,
 # the repository variable PRODUCTION_CERT_VALIDATED is set to true and HTTPS comes up.
 resource "aws_acm_certificate" "main" {
   domain_name               = local.www_host
-  subject_alternative_names = var.market == "in" ? [var.domain, local.api_host] : [local.api_host]
+  subject_alternative_names = concat(var.market == "in" ? [var.domain] : [], [local.api_host, local.admin_host])
   validation_method         = "DNS"
   lifecycle {
     create_before_destroy = true
@@ -94,6 +94,22 @@ resource "aws_lb_listener_rule" "api" {
   action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.app.arn
+  }
+}
+
+# www. and admin. -> the web container on the same app instances (also the default action).
+resource "aws_lb_listener_rule" "web" {
+  count        = var.certificate_validated ? 1 : 0
+  listener_arn = aws_lb_listener.https[0].arn
+  priority     = 15
+  condition {
+    host_header {
+      values = [local.www_host, local.admin_host]
+    }
+  }
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
   }
 }
 

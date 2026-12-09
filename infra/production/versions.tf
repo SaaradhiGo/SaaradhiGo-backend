@@ -1,29 +1,38 @@
-# Production on AWS Mumbai (ap-south-1), as designed in SaaradhiGo-docs/system-design.md:
-# ALB (TLS, WAF) -> EC2 auto-scaling groups (app: HTTP + websockets on uvicorn; worker: Celery
-# with beat) -> RDS Postgres Multi-AZ, ElastiCache Redis, S3 for media and KYC, SSM Parameter Store
-# for secrets, SES for email. Applied ONLY by CI on main (.github/workflows/deploy.yml, job
-# `infra`), through the GitHub OIDC role in infra/bootstrap. Never applied by hand.
+# Production on AWS, one state per market (India in Mumbai now; the USA in Oregon at its launch):
+# ALB (TLS, WAF, host rules) -> one EC2 app group running the backend AND the web containers, plus
+# one Celery worker with beat -> RDS Postgres 16, ElastiCache Valkey 8, S3, SSM Parameter Store, SES.
+# Applied ONLY by CI on main (.github/workflows/deploy.yml, job `deploy`) through the GitHub OIDC
+# role in infra/bootstrap. Never applied by hand.
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.10.0"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.60"
+      version = ">= 5.73, < 7.0" # 5.73 adds the valkey engine to ElastiCache
     }
   }
-  # State bucket and lock table are created by CI before `init` (deploy.yml); names are fixed.
+  # State per environment: CI creates the bucket in the environment's own region and passes
+  # bucket, key and region with -backend-config (infra/scripts/ensure-state.sh). Locking is the
+  # S3 lock file (Terraform >= 1.10), so there is no DynamoDB table.
   backend "s3" {
-    bucket         = "saaradhigo-prod-tfstate"
-    key            = "production/terraform.tfstate"
-    region         = "ap-south-1"
-    dynamodb_table = "saaradhigo-prod-tflock"
-    encrypt        = true
+    encrypt      = true
+    use_lockfile = true
   }
 }
 
 provider "aws" {
   region = var.region
   default_tags {
-    tags = { project = "saaradhigo", environment = "production", managed_by = "terraform" }
+    tags = { project = "saaradhigo", environment = "production", market = var.market, managed_by = "terraform" }
+  }
+}
+
+# The market's backup-copy region, inside the same country: ap-south-2 (Hyderabad) for India,
+# us-east-2 (Ohio) for the USA.
+provider "aws" {
+  alias  = "dr"
+  region = var.dr_region
+  default_tags {
+    tags = { project = "saaradhigo", environment = "production", market = var.market, managed_by = "terraform" }
   }
 }

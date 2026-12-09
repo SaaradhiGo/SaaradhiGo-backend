@@ -1,5 +1,6 @@
-# Email: SES in ap-south-1 for both markets. The domain identity's DKIM CNAMEs and the MAIL FROM
-# records are outputs for GoDaddy (docs/config-required.md). Bounces and complaints go through SNS
+# Email: SES in each market's own region (India ap-south-1, USA us-west-2), so US addresses never
+# pass through India. DKIM CNAMEs and MAIL FROM records are outputs for GoDaddy; each region signs
+# with its own DKIM tokens and has its own MAIL FROM host (mail. / mail-us.). Bounces and complaints go through SNS
 # to the backend's verified webhook, which suppresses the address (servers/notifications/webhooks.py).
 resource "aws_sesv2_email_identity" "domain" {
   email_identity = var.domain
@@ -7,7 +8,7 @@ resource "aws_sesv2_email_identity" "domain" {
 
 resource "aws_sesv2_email_identity_mail_from_attributes" "domain" {
   email_identity         = aws_sesv2_email_identity.domain.email_identity
-  mail_from_domain       = "mail.${var.domain}"
+  mail_from_domain       = "mail${var.host_suffix}.${var.domain}"
   behavior_on_mx_failure = "USE_DEFAULT_VALUE"
 }
 
@@ -41,7 +42,7 @@ resource "aws_sns_topic_subscription" "ses_webhook" {
   count                  = var.certificate_validated ? 1 : 0
   topic_arn              = aws_sns_topic.ses_events.arn
   protocol               = "https"
-  endpoint               = "https://api.${var.domain}/api/v1/notifications/webhooks/ses/"
+  endpoint               = "https://${local.api_host}/api/v1/notifications/webhooks/ses/"
   endpoint_auto_confirms = true
 }
 
@@ -108,5 +109,20 @@ resource "aws_cloudwatch_metric_alarm" "db_storage" {
   evaluation_periods  = 1
   threshold           = 5368709120 # 5 GB
   comparison_operator = "LessThanThreshold"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}
+
+# The worker group must always have its one instance (Celery and beat run nowhere else).
+resource "aws_cloudwatch_metric_alarm" "worker_running" {
+  alarm_name          = "${local.name}-worker-not-running"
+  namespace           = "AWS/AutoScaling"
+  metric_name         = "GroupInServiceInstances"
+  dimensions          = { AutoScalingGroupName = aws_autoscaling_group.role["worker"].name }
+  statistic           = "Minimum"
+  period              = 300
+  evaluation_periods  = 2
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }

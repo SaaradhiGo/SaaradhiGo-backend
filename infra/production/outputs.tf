@@ -3,8 +3,9 @@ output "dns_records_for_godaddy" {
   description = "Records to add in GoDaddy DNS for saaradhigo.com."
   value = concat(
     [
-      { type = "CNAME", name = "www", value = aws_lb.main.dns_name, why = "the website" },
-      { type = "CNAME", name = "api", value = aws_lb.main.dns_name, why = "the API and the apps" },
+      { type = "CNAME", name = "www${var.host_suffix}", value = aws_lb.main.dns_name, why = "the website" },
+      { type = "CNAME", name = "api${var.host_suffix}", value = aws_lb.main.dns_name, why = "the API and the apps" },
+      { type = "CNAME", name = "admin${var.host_suffix}", value = aws_lb.main.dns_name, why = "the operations console" },
     ],
     [for o in aws_acm_certificate.main.domain_validation_options : {
       type  = o.resource_record_type, name = trimsuffix(o.resource_record_name, ".${var.domain}."),
@@ -14,8 +15,8 @@ output "dns_records_for_godaddy" {
       type = "CNAME", name = "${t}._domainkey", value = "${t}.dkim.amazonses.com", why = "SES DKIM"
     }],
     [
-      { type = "MX", name = "mail", value = "10 feedback-smtp.${var.region}.amazonses.com", why = "SES MAIL FROM (bounces)" },
-      { type = "TXT", name = "mail", value = "v=spf1 include:amazonses.com ~all", why = "SPF for the MAIL FROM domain" },
+      { type = "MX", name = "mail${var.host_suffix}", value = "10 feedback-smtp.${var.region}.amazonses.com", why = "SES MAIL FROM (bounces)" },
+      { type = "TXT", name = "mail${var.host_suffix}", value = "v=spf1 include:amazonses.com ~all", why = "SPF for the MAIL FROM domain" },
     ],
   )
 }
@@ -34,4 +35,8 @@ output "asg_names" {
 
 output "ses_configuration_set" {
   value = aws_sesv2_configuration_set.main.configuration_set_name
+}
+
+output "db_identifier" {
+  value = aws_db_instance.main.identifier
 }

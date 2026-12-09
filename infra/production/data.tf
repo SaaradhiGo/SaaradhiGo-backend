@@ -1,4 +1,4 @@
-# RDS Postgres, Multi-AZ, encrypted; the master password lives in Secrets Manager (RDS-managed).
+# RDS Postgres 16, encrypted, 7-day point-in-time restore, copied to the DR region; the master password lives in Secrets Manager (RDS-managed).
 resource "aws_db_subnet_group" "main" {
   name       = "${local.name}-db"
   subnet_ids = aws_subnet.private[*].id
@@ -9,14 +9,14 @@ resource "aws_db_instance" "main" {
   engine                          = "postgres"
   engine_version                  = "16"
   instance_class                  = var.db_instance_class
-  allocated_storage               = 50
-  max_allocated_storage           = 200
+  allocated_storage               = 20
+  max_allocated_storage           = 100
   storage_type                    = "gp3"
   storage_encrypted               = true
   db_name                         = "saaradhigo"
   username                        = "saaradhigo"
   manage_master_user_password     = true
-  multi_az                        = true
+  multi_az                        = var.db_multi_az
   db_subnet_group_name            = aws_db_subnet_group.main.name
   vpc_security_group_ids          = [aws_security_group.data.id]
   backup_retention_period         = 7
@@ -26,20 +26,45 @@ resource "aws_db_instance" "main" {
   performance_insights_enabled    = true
   enabled_cloudwatch_logs_exports = ["postgresql"]
   auto_minor_version_upgrade      = true
+  copy_tags_to_snapshot           = true
 }
 
-# Redis: one node in Phase 0 (system design: single-AZ is an accepted risk), encrypted in transit.
+# Daily-and-continuous copy of the automated backups (snapshots and transaction logs) to the DR
+# region in the same country, kept 7 days, encrypted with a key there (plan section 7). Replaces
+# the planned CI copy job: no schedule and no second role. Hyderabad is opt-in (Srini, step B).
+resource "aws_kms_key" "dr_backups" {
+  provider                = aws.dr
+  description             = "${local.name} RDS backup copies"
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+}
+
+resource "aws_kms_alias" "dr_backups" {
+  provider      = aws.dr
+  name          = "alias/${local.name}-rds-backups"
+  target_key_id = aws_kms_key.dr_backups.key_id
+}
+
+resource "aws_db_instance_automated_backups_replication" "dr" {
+  provider               = aws.dr
+  source_db_instance_arn = aws_db_instance.main.arn
+  kms_key_id             = aws_kms_key.dr_backups.arn
+  retention_period       = 7
+}
+
+# Valkey 8 (Redis-compatible): one node (single-AZ is an accepted risk), encrypted at rest.
 resource "aws_elasticache_subnet_group" "main" {
-  name       = "${local.name}-redis"
+  name       = "${local.name}-cache"
   subnet_ids = aws_subnet.private[*].id
 }
 
 resource "aws_elasticache_replication_group" "main" {
-  replication_group_id       = "${local.name}-redis"
+  replication_group_id       = "${local.name}-cache"
   description                = "SaaradhiGo channels, cache and Celery broker"
-  engine                     = "redis"
-  engine_version             = "7.1"
-  node_type                  = "cache.t3.micro"
+  engine                     = "valkey"
+  engine_version             = "8.0"
+  parameter_group_name       = "default.valkey8"
+  node_type                  = var.cache_node_type
   num_cache_clusters         = 1
   port                       = 6379
   subnet_group_name          = aws_elasticache_subnet_group.main.name
@@ -92,11 +117,5 @@ resource "aws_s3_bucket_lifecycle_configuration" "media" {
   }
 }
 
-resource "aws_ecr_repository" "repo" {
-  for_each             = toset(["backend", "web"])
-  name                 = "saaradhigo/${each.key}"
-  image_tag_mutability = "IMMUTABLE"
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-}
+# ECR repositories are shared by QA and production (the same digest ships to both), so CI creates
+# them with their lifecycle rule: infra/scripts/ensure-registry.sh.

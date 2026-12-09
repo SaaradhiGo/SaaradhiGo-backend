@@ -395,13 +395,19 @@ def driver_full_detail_admin(request, driver_id):
     # the plan's rule, from the same code as the driver's Earnings screen and statement.
     try:
         from . import earnings_history as eh
-        from servers.pricing.fee_plans import fee_words
+        from zoneinfo import ZoneInfo
+
+        from servers.payments.payout_config import driver_payout_country
+        from servers.pricing.fee_plans import driver_timezone, period_plan_words
 
         month = (eh.months(driver)['months'] or [{}])[0]
         earnings_payload['month_earned'] = month.get('earned')
         earnings_payload['month_after_fees'] = month.get('after_fees')
         earnings_payload['month_platform_fee'] = month.get('platform_fee')
-        earnings_payload['plan_words'] = fee_words(driver)
+        # 8 Dec review: this month's plan(s) as charged, from the fee rows.
+        place = driver_payout_country(driver) or 'IN'
+        now = timezone.now().astimezone(ZoneInfo(driver_timezone(driver, place))).date()
+        earnings_payload['plan_words'] = period_plan_words(driver, now.replace(day=1), now)
     except Exception:  # noqa: BLE001 - the money tab shows without them
         logger.exception('console month figures failed driver=%s', driver.id)
 

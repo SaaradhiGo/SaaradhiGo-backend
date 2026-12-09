@@ -283,13 +283,13 @@ def _strings(summary):
     return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in summary.items()}
 
 
-def fee_note(driver):
-    """How the platform fee is worked out, from the driver's own plan (11 Nov): "No fee until
-    1 Jan, then ₹10.00 a trip, at most ₹149.00 a day"; never fixed text."""
-    from servers.pricing.fee_plans import fee_words
+def fee_note(driver, first=None, last=None):
+    """How the platform fee is worked out (11 Nov): for a period, the plan(s) actually charged in it
+    (8 Dec review); without one, the driver's plan now. Never fixed text."""
+    from servers.pricing.fee_plans import fee_words, period_plan_words
 
     try:
-        return fee_words(driver)
+        return period_plan_words(driver, first, last) if first and last else fee_words(driver)
     except Exception:  # noqa: BLE001 - the card shows without its note
         logger.exception('fee note failed driver=%s', driver.id)
         return ''
@@ -363,7 +363,8 @@ def history(driver, period, anchor=None, start=None, end=None):
         'has_prev': joined is not None and first > joined,
         'has_next': last < today,
         'prev': shift(period, first, last, -1).isoformat(), 'next': shift(period, first, last, 1).isoformat(),
-        'summary': {**_strings(_with_tips(driver, summary, first, last, tz)), 'fee_note': fee_note(driver),
+        'summary': {**_strings(_with_tips(driver, summary, first, last, tz)),
+                    'fee_note': fee_note(driver, first, min(last, today)),
                     'tips_enabled': _tips_enabled(driver), 'cash_allowed': cash_allowed_for(driver)},
         'chart': {'unit': unit, 'bars': [{**b, 'earned': str(b['earned']), 'after_fees': str(b['after_fees']),
                                           'fares': str(b['fares']),
@@ -457,8 +458,8 @@ def statement(driver, year, month):
         # The entity operating the driver's market (13 Nov, base/legal_entity.py).
         'company': _company(country),
         'number': f'SG-{first:%Y%m}-{driver.public_ref or driver.id}', 'produced_on': produced.date().isoformat(),
-        'fee_note': fee_note(driver),
-        'plan': plan_line(driver, min(last, today)),
+        'fee_note': fee_note(driver, first, min(last, today)),
+        'plan': plan_line(driver, first, min(last, today)),
         'tz': getattr(tz, 'key', None) or str(tz),
         'month': first.strftime('%Y-%m'), 'start': first.isoformat(), 'end': last.isoformat(),
         'so_far': first <= today <= last, 'currency': driver_currency(driver),
@@ -495,12 +496,13 @@ def _fee_day(row, tz):
     return row.created_at.astimezone(tz).date().isoformat()
 
 
-def plan_line(driver, day):
-    """The driver's plan for the period, named: "Per-trip plan: ₹10 a trip, at most ₹149 a day"."""
+def plan_line(driver, first, last):
+    """The plan(s) charged in the period, named (8 Dec review: from the fee rows, not the vehicle
+    now): "Per-trip plan: ₹10 a trip, at most ₹149 a day"."""
     from servers.pricing import fee_plans
 
     try:
-        return fee_plans.fee_words(driver, today=day)
+        return fee_plans.period_plan_words(driver, first, last)
     except Exception:  # noqa: BLE001 - the statement prints without its plan line
         logger.exception('plan line failed driver=%s', driver.id)
         return ''

@@ -74,7 +74,8 @@ def test_the_plan_states_its_real_rule_from_its_fields(india):  # noqa: F811
     india.plan.save()
     assert fee_plans.fee_words(india.driver) == ('Fair-share plan: ₹10 a trip on days you earn ₹500 or more, '
                                                 'at most ₹99 a day')
-    assert eh.plan_line(india.driver, fee_plans.local_day('IN')) == fee_plans.fee_words(india.driver)
+    day = fee_plans.local_day("IN")
+    assert eh.plan_line(india.driver, day, day) == fee_plans.fee_words(india.driver)
 
 
 def test_a_daily_pass_and_free_trips_read_from_their_fields(india):  # noqa: F811

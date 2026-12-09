@@ -56,6 +56,30 @@ def has_payout_destination(driver):
     return has_payout_handle(driver)
 
 
+#: Details are on file but money cannot be sent yet (8 Dec): the API refuses, the app hides.
+NOT_ACTIVE_CODE = 'PAYOUTS_NOT_ACTIVE'
+#: What a checker sees on a payout whose driver's account cannot be paid yet.
+NOT_ACTIVE_FOR_OPERATORS = 'Payout account not active yet'
+
+
+def payouts_active(driver, currency):
+    """Could a payout be sent now? The payout run's own rule (`has_payout_handle`): a UPI
+    fund account RazorpayX created or a bank account it verified; in the USA a Stripe account
+    Stripe confirms. A typed UPI ID alone is not enough (8 Dec: a ₹186 request on QA was
+    accepted on a typed UPI ID while SaaradhiGo's payout account was not active)."""
+    from servers.payments.weekly_payout import has_payout_handle
+
+    return has_payout_handle(driver, currency)
+
+
+def not_active_message(driver, country):
+    """The driver's own payout-setup line, e.g. "... payouts start once SaaradhiGo activates
+    your payout account"."""
+    from servers.driver.payout_setup import setup
+
+    return setup(driver, country)['line']
+
+
 def destination_label(driver):
     """Where a payout goes, masked for the confirmation: "HDFC Bank ••1234" or "UPI ••kaxis".
     None when nothing is on file. Never the full account number or UPI ID."""

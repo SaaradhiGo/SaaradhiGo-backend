@@ -105,6 +105,24 @@ def make_driver(geo, node_code, tag, *, currency, calling, city_node=True):
     return driver
 
 
+def activate_payouts(driver):
+    """Payouts on (8 Dec): a bank account RazorpayX verified, the payout run's own rule. The
+    withdrawal still goes out by UPI (`payout_method` defaults to 'upi'). In the USA: a Stripe
+    account Stripe confirms."""
+    from servers.driver.models import DriverBankAccount
+    from servers.payments.payout_config import driver_payout_country
+
+    if driver_payout_country(driver) == 'US':
+        driver.stripe_account_id = f'acct_fake_{driver.id}'
+        driver.stripe_onboarding_status = 'ready'
+        driver.save(update_fields=['stripe_account_id', 'stripe_onboarding_status'])
+        return driver
+    DriverBankAccount.objects.update_or_create(driver=driver, defaults={
+        'bank_name': 'HDFC Bank', 'account_number': f'5010{driver.id:08d}',
+        'ifsc_code': 'HDFC0000001', 'holder_name': 'Test Driver', 'verification_status': 'verified'})
+    return driver
+
+
 def make_rider(tag, calling):
     phone = f'+{calling}8{next(_counter):09d}'
     user = User.objects.create_user(
@@ -180,6 +198,8 @@ def build_world(geo):
     success_webhook('order_US_0001', '30.00', 'USD')
 
     # The real withdrawal endpoint, as the driver: one pending, one rejected.
+    activate_payouts(in_driver)
+    activate_payouts(us_driver)
     driver_client = client_for(in_driver.user_id)
     r1 = driver_client.post('/api/v1/driver/withdrawals/request/', {'amount': '500.00'}, format='json')
     assert r1.status_code == 201, r1.content

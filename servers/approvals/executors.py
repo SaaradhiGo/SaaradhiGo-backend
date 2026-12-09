@@ -71,6 +71,8 @@ def batch_key(withdrawal_ids):
 
 #: `_approve_one`'s answer for a withdrawal whose driver has no payout details.
 NO_DESTINATION = 'no_destination'
+#: Details on file, but the payout account cannot send money yet (8 Dec): nothing is released.
+NOT_ACTIVE = 'payouts_not_active'
 
 
 def _approve_one(withdrawal_id, reason):
@@ -90,6 +92,11 @@ def _approve_one(withdrawal_id, reason):
         # Nowhere to send it: nothing is released (owner, 2026-11-03).
         if not has_payout_destination(withdrawal.driver):
             return NO_DESTINATION
+        from servers.payments.payout_destination import payouts_active
+
+        # A request made before 8 Dec on a typed UPI ID alone: released, it fails at the gateway.
+        if not payouts_active(withdrawal.driver, withdrawal.currency):
+            return NOT_ACTIVE
         from servers.payments.payout_conflict import has_open_conflict
 
         # Another payout to this driver is waiting for a Finance decision (AUDIT 27.75): it stays
@@ -125,11 +132,14 @@ def execute_payout(request):
         ids = [payload.get('withdrawal_id')]
     reason = request.decision_reason or request.request_reason or 'maker-checker approval'
 
-    approved, skipped, no_destination = [], [], []
+    approved, skipped, no_destination, not_active = [], [], [], []
     for wid in ids:
         row = _approve_one(wid, reason)
         if row == NO_DESTINATION:
             no_destination.append(wid)
+            skipped.append(wid)
+        elif row == NOT_ACTIVE:
+            not_active.append(wid)
             skipped.append(wid)
         elif row is None:
             skipped.append(wid)
@@ -142,6 +152,13 @@ def execute_payout(request):
         raise ExecutionRefused(
             MISSING_CODE,
             f'{MISSING_FOR_OPERATORS}: withdrawal {ids[0]} was not released. Reject the request.',
+        )
+    if single and not_active:
+        from servers.payments.payout_destination import NOT_ACTIVE_CODE, NOT_ACTIVE_FOR_OPERATORS
+
+        raise ExecutionRefused(
+            NOT_ACTIVE_CODE,
+            f'{NOT_ACTIVE_FOR_OPERATORS}: withdrawal {ids[0]} was not released. Reject the request.',
         )
     if single and not approved:
         raise ExecutionRefused(

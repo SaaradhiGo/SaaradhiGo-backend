@@ -40,6 +40,8 @@ WHAT IS COVERED
 from decimal import Decimal
 
 import pytest
+
+from finance_world import activate_payouts
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -278,8 +280,9 @@ def test_the_withdrawal_endpoint_uses_the_us_minimum_not_indias(vehicle_type):
     """
     from test_multi_country import _configure_payouts
     _configure_payouts('US')
-    client, _ = _driver_client(vehicle_type, calling_code='1', currency='USD',
+    client, driver = _driver_client(vehicle_type, calling_code='1', currency='USD',
                                balance='500.00')
+    activate_payouts(driver)
     resp = client.post(WITHDRAW_URL, {'amount': '25.00'}, format='json')
 
     assert resp.status_code == 201, resp.content
@@ -292,8 +295,9 @@ def test_the_withdrawal_endpoint_still_enforces_indias_minimum(vehicle_type):
     still be refused, in rupees."""
     from test_multi_country import _configure_payouts
     _configure_payouts('IN')
-    client, _ = _driver_client(vehicle_type, calling_code='91', currency='INR',
+    client, driver = _driver_client(vehicle_type, calling_code='91', currency='INR',
                                balance='5000.00')
+    activate_payouts(driver)
     resp = client.post(WITHDRAW_URL, {'amount': '50.00'}, format='json')
 
     assert resp.status_code == 400, resp.content

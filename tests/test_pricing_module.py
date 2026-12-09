@@ -43,7 +43,7 @@ from django.utils import timezone
 
 from conftest import seed_actor
 from finance_world import (
-    client_for, make_driver, make_rider, make_trip, operator, settle, zone,
+    activate_payouts, client_for, make_driver, make_rider, make_trip, operator, settle, zone,
 )
 from servers.admin_access.models import AdminAssignment, AdminRole, GeoNode
 from servers.admin_audit.models import AdminAuditLog
@@ -1315,7 +1315,7 @@ class TestSkippedDriverNoticeAndOverview(TestWeeklyRunSkipsDriversWithNoHandle):
 
 class TestNoPayoutRailHoldsTheApproval:
     def us_withdrawal(self, world, *, amount=5_000):
-        us_driver = make_driver(world.geo, 'US-TX-AUS', 'R1', currency='USD', calling='1')
+        us_driver = activate_payouts(make_driver(world.geo, 'US-TX-AUS', 'R1', currency='USD', calling='1'))
         return WithdrawalRequest.objects.create(
             driver=us_driver, amount_minor=amount, currency='USD', status='pending')
 

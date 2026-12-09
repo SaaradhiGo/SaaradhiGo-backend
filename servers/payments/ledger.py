@@ -140,6 +140,21 @@ def platform_fee_label(reference, currency):
     return f"Platform fee for {day_month(day, 'US' if currency == 'USD' else 'IN')}"
 
 
+def zero_fee_label(trip_ref, plan_type):
+    """A cash trip with no commission (8 Dec): the trip's own reference and why there is no fee,
+    as the statement shows it. "HYD-7K2M: no per-trip fee (daily plan)"."""
+    from servers.pricing.fee_plans import DAILY_PASS, PLAN_NAMES
+
+    name = PLAN_NAMES.get(plan_type)
+    if plan_type == DAILY_PASS:
+        why = 'no per-trip fee (daily plan)'
+    elif name:
+        why = f"fee taken with the day's platform fee ({name[0].lower()}{name[1:]})"
+    else:
+        why = 'no fee on this trip'
+    return f'{trip_ref}: {why}' if trip_ref else why[0].upper() + why[1:]
+
+
 ENTRY_LABELS = {
     'trip_earnings': 'Trip earnings (online trip)',
     'trip_commission': 'Commission on a cash trip',
@@ -246,8 +261,12 @@ def entry_dicts(driver, in_range_rows, opening_minor, offset, limit):
             trip_ids.append(int(ref[5:]))
     settlements = {}
     fee_names = {}
+    trip_facts = {}
     if trip_ids:
         from servers.ride.models import Trip
+
+        trip_facts = {tid: (ref, plan) for tid, ref, plan in Trip.objects.filter(id__in=trip_ids)
+                      .values_list('id', 'public_ref', 'fee_plan_type')}
 
         for tid, name in (Trip.objects.filter(id__in=trip_ids, zone__isnull=False)
                           .values_list('id', 'zone__per_trip_fee_label')):
@@ -299,6 +318,11 @@ def entry_dicts(driver, in_range_rows, opening_minor, offset, limit):
                     entry['settlement']['tax_collected_minor'] = s.tax_collected_minor
                     entry['settlement']['regulatory_fee_collected_minor'] = (
                         s.regulatory_fee_collected_minor)
+        if entry['trip_id'] is not None:
+            ref_text, plan_type = trip_facts.get(entry['trip_id'], (None, ''))
+            entry['trip_ref'] = ref_text
+            if txn.purpose == 'trip_commission' and not txn.amount_minor:
+                entry['label'] = zero_fee_label(ref_text, plan_type)
         if txn.purpose == 'regulatory_fee_collected':
             entry['label'] = fee_collected_label(fee_names.get(entry['trip_id']))
         if txn.purpose == 'platform_fee' and re.fullmatch(r'DAY_\d{8}', ref):

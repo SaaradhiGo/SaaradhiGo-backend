@@ -116,6 +116,9 @@ def _driver(phone, city, upi='qa@upi'):
     w = get_wallet(u, Wallet.SCOPE_DRIVER)
     w.balance = Decimal('5000.00')
     w.save(update_fields=['balance_minor'])
+    if upi:   # payouts active (8 Dec): an account that can be paid, not only a typed UPI ID
+        from finance_world import activate_payouts
+        activate_payouts(d)
     return d
 
 

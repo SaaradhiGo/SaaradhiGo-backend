@@ -6,6 +6,8 @@ duration (14 days, per country) after which it lapses unless renewed (another ch
 from datetime import datetime, timedelta, timezone as dt_tz
 
 import pytest
+
+from finance_world import activate_payouts
 from django.utils import timezone
 
 from fraud_money_support import (  # noqa: F401
@@ -72,6 +74,7 @@ class TestNoAutomaticHold:
         assert not PayoutHold.objects.exists()
         assert money.active_payout_hold(drv) is None
         # The driver can still withdraw (a suspension is the module 3 decision, not a hold).
+        activate_payouts(drv)
         r = client_for(drv.user_id).post('/api/v1/driver/withdrawals/request/',
                                          {'amount': '600.00'}, format='json')
         assert r.status_code == 201, r.content
@@ -194,6 +197,7 @@ class TestTheHold:
         suspend(drv, w.ops[1])
         flag = fake_trips_flag(w, drv)
         place(w, flag)
+        activate_payouts(drv)
         r = client_for(drv.user_id).post('/api/v1/driver/withdrawals/request/',
                                          {'amount': '600.00'}, format='json')
         assert r.status_code == 400 and r.json()['error']['code'] == 'PAYOUT_ON_HOLD'

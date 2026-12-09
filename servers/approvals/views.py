@@ -81,7 +81,7 @@ def _withdrawal_facts(row):
     """The payout a `finance.payout` request would release, and what stops it."""
     from servers.driver.models import WithdrawalRequest
     from servers.payments.payout_destination import (
-        MISSING_FOR_OPERATORS, has_payout_destination,
+        MISSING_FOR_OPERATORS, NOT_ACTIVE_FOR_OPERATORS, has_payout_destination, payouts_active,
     )
 
     payload = row.payload or {}
@@ -100,6 +100,8 @@ def _withdrawal_facts(row):
         })
         if not has_payout_destination(w.driver):
             blockers.append(f'{MISSING_FOR_OPERATORS} for {refs.driver_ref(w.driver)}')
+        elif not payouts_active(w.driver, w.currency):
+            blockers.append(f'{NOT_ACTIVE_FOR_OPERATORS} for {refs.driver_ref(w.driver)}')
     return subjects, blockers
 
 

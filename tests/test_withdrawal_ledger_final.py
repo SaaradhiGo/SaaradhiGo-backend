@@ -12,7 +12,7 @@ import pytest
 from django.apps import apps as django_apps
 from django.utils import timezone
 
-from finance_world import client_for
+from finance_world import activate_payouts, client_for
 from servers.driver.models import DriverUPIContact, WithdrawalRequest
 from servers.payments import ledger
 from servers.payments import views as payment_views
@@ -34,6 +34,7 @@ def driver(hyd, settings):  # noqa: F811
     d.upi_id = fake.SUCCESS_VPA
     d.save(update_fields=['upi_id'])
     DriverUPIContact.objects.create(driver=d, upi_id=fake.SUCCESS_VPA, is_active=True)
+    activate_payouts(d)
     # An opening balance with its own ledger row, so balance == rows from the start.
     Wallet.objects.filter(user_id=d.user_id, scope='driver').update(balance_minor=50000)
     WalletTransaction.objects.create(user_id=d.user_id, amount_minor=50000, txn_type='credit',
@@ -44,6 +45,7 @@ def driver(hyd, settings):  # noqa: F811
 
 
 def withdraw(d):
+    activate_payouts(d)
     scheduled = []
     with mock.patch('servers.payments.tasks.fake_payout_settle.apply_async',
                     side_effect=lambda args, countdown: scheduled.append(args)):

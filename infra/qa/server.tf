@@ -28,6 +28,14 @@ resource "aws_ssm_parameter" "backend" {
   value = each.value
 }
 
+# QA keeps its database password in SSM (SecureString), not Secrets Manager: the QA deploy role is
+# denied Secrets Manager entirely, so it can never read production's RDS-managed secret.
+resource "aws_ssm_parameter" "db_password" {
+  name  = "${local.ssm_prefix}/backend/DB_PASSWORD"
+  type  = "SecureString"
+  value = random_password.db.result
+}
+
 resource "aws_ssm_parameter" "web" {
   for_each = {
     NEXT_PUBLIC_SITE_URL     = "https://${local.www_host}"
@@ -41,6 +49,8 @@ resource "aws_ssm_parameter" "web" {
 
 resource "aws_iam_role" "server" {
   name = "${local.name}-server"
+  # Required by the QA deploy role (infra/bootstrap/github-oidc.yml): the ceiling for this role.
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.me.account_id}:policy/saaradhigo-qa-boundary"
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ec2.amazonaws.com" }, Action = "sts:AssumeRole" }]
@@ -61,11 +71,9 @@ resource "aws_iam_role_policy" "server" {
     Statement = [
       { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
       { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
-      Resource = "arn:aws:ecr:${var.region}:${data.aws_caller_identity.me.account_id}:repository/saaradhigo/*" },
+      Resource = "arn:aws:ecr:${var.region}:${data.aws_caller_identity.me.account_id}:repository/saaradhigo-qa/*" },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath", "ssm:GetParameter"],
       Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.me.account_id}:parameter${local.ssm_prefix}/*" },
-      { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"],
-      Resource = aws_db_instance.main.master_user_secret[0].secret_arn },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
       Resource = [aws_s3_bucket.media.arn, "${aws_s3_bucket.media.arn}/*"] },
       { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], Resource = "*" },
@@ -95,9 +103,9 @@ resource "aws_instance" "server" {
   }
   user_data = templatefile("${path.module}/files/user_data.sh.tftpl", {
     compose_version = "v2.29.7"
+    compose_sha256  = "6e9fbd5daa20dca5d7d89145081ae8155d68ef2928b497d9f85b54fe0f9dbb2c" # docker-compose-linux-aarch64
     region          = var.region
     ssm_prefix      = local.ssm_prefix
-    db_secret       = aws_db_instance.main.master_user_secret[0].secret_arn
     compose_b64     = filebase64("${path.module}/files/compose.yml")
     deploy_b64      = filebase64("${path.module}/files/deploy.sh")
     cwagent_b64     = filebase64("${path.module}/files/cloudwatch-agent.json")

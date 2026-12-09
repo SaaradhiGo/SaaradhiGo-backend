@@ -3,15 +3,13 @@
 # configuration from SSM, migrate with the new backend image, then (re)start the stack.
 set -euo pipefail
 # shellcheck source=/dev/null
-source /opt/saaradhigo/qa.conf # REGION, PREFIX, DB_SECRET (written by user data)
+source /opt/saaradhigo/qa.conf # REGION, PREFIX (written by user data)
 umask 077
 for kind in backend web; do
   aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX/$kind/" --with-decryption --recursive \
     --query 'Parameters[*].[Name,Value]' --output text \
     | while IFS=$'\t' read -r name value; do echo "${name##*/}=$value"; done > "/etc/saaradhigo/$kind.env"
 done
-aws secretsmanager get-secret-value --region "$REGION" --secret-id "$DB_SECRET" \
-  --query SecretString --output text | jq -r '"DB_PASSWORD=" + .password' >> /etc/saaradhigo/backend.env
 
 param() { aws ssm get-parameter --region "$REGION" --name "$PREFIX/deploy/$1" --query Parameter.Value --output text 2>/dev/null || true; }
 BACKEND_IMAGE=$(param backend_image)

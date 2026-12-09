@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Create (once) the ECR repositories QA and production share in ap-south-1, and (always) apply the
-# lifecycle rule. Tags: qa-<tree> (built for QA), prod-<tree> (promoted to production).
-#   usage: ensure-registry.sh <region>
+# Create (once) one environment's ECR repositories and (always) apply the lifecycle rule (keep the
+# last 10 qa- and prod- images). QA: saaradhigo-qa/*; production: saaradhigo/* (QA cannot touch).
+#   usage: ensure-registry.sh <region> <saaradhigo|saaradhigo-qa>
 set -euo pipefail
 REGION="$1"
+NAMESPACE="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-for repo in saaradhigo/backend saaradhigo/web; do
+for repo in "$NAMESPACE/backend" "$NAMESPACE/web"; do
   aws ecr describe-repositories --region "$REGION" --repository-names "$repo" >/dev/null 2>&1 || \
     aws ecr create-repository --region "$REGION" --repository-name "$repo" \
       --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true \

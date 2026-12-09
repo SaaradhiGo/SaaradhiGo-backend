@@ -7,6 +7,7 @@ systemctl enable --now docker
 mkdir -p /usr/libexec/docker/cli-plugins
 curl -fsSL -o /usr/libexec/docker/cli-plugins/docker-compose \
   https://github.com/docker/compose/releases/download/${compose_version}/docker-compose-linux-aarch64
+echo "${compose_sha256}  /usr/libexec/docker/cli-plugins/docker-compose" | sha256sum -c -
 chmod +x /usr/libexec/docker/cli-plugins/docker-compose
 
 mkdir -p /opt/saaradhigo /etc/saaradhigo
@@ -14,7 +15,7 @@ echo '${compose_b64}' | base64 -d > /opt/saaradhigo/compose.yml
 echo '${caddyfile_b64}' | base64 -d > /opt/saaradhigo/Caddyfile
 echo '${deploy_b64}' | base64 -d > /opt/saaradhigo/deploy.sh
 chmod 700 /opt/saaradhigo/deploy.sh
-printf 'REGION=%s\nPREFIX=%s\nDB_SECRET=%s\n' '${region}' '${ssm_prefix}' '${db_secret}' > /opt/saaradhigo/qa.conf
+printf 'REGION=%s\nPREFIX=%s\n' '${region}' '${ssm_prefix}' > /opt/saaradhigo/qa.conf
 
 echo '${cwagent_b64}' | base64 -d > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \

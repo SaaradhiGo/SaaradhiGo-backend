@@ -56,6 +56,10 @@ run "india_ap_south_1" {
     error_message = "Backups are copied to the DR region and kept 7 days"
   }
   assert {
+    condition     = aws_iam_role.instance.permissions_boundary == "arn:aws:iam::123456789012:policy/saaradhigo-prod-boundary"
+    error_message = "The instance role carries the production permissions boundary"
+  }
+  assert {
     condition     = aws_elasticache_replication_group.main.engine == "valkey" && startswith(aws_elasticache_replication_group.main.engine_version, "8")
     error_message = "Cache is Valkey 8"
   }

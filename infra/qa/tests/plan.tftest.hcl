@@ -10,11 +10,6 @@ mock_provider "aws" {
   mock_data "aws_ssm_parameter" {
     defaults = { value = "ami-0123456789abcdef0" }
   }
-  mock_resource "aws_db_instance" {
-    defaults = {
-      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:rds!db-mock", kms_key_id = "", secret_status = "active" }]
-    }
-  }
 }
 
 run "qa_single_server" {
@@ -38,6 +33,14 @@ run "qa_single_server" {
   assert {
     condition     = strcontains(templatefile("files/Caddyfile.tftpl", { api_host = local.api_host, www_host = local.www_host, admin_host = local.admin_host }), "admin.qa.saaradhigo.com")
     error_message = "Caddy serves admin.qa."
+  }
+  assert {
+    condition     = aws_iam_role.server.permissions_boundary == "arn:aws:iam::123456789012:policy/saaradhigo-qa-boundary"
+    error_message = "The QA server role carries the QA permissions boundary"
+  }
+  assert {
+    condition     = aws_ssm_parameter.db_password.type == "SecureString" && aws_db_instance.main.manage_master_user_password != true
+    error_message = "QA's database password is in SSM, not Secrets Manager"
   }
   assert {
     condition     = aws_ssm_parameter.backend["REDIS_URL"].value == "redis://valkey:6379"

@@ -78,6 +78,8 @@ resource "aws_ssm_parameter" "web" {
 
 resource "aws_iam_role" "instance" {
   name = "${local.name}-instance"
+  # Required by the deploy role (infra/bootstrap/github-oidc.yml): the ceiling for this role.
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.me.account_id}:policy/saaradhigo-prod-boundary"
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ec2.amazonaws.com" }, Action = "sts:AssumeRole" }]
@@ -101,7 +103,7 @@ resource "aws_iam_role_policy" "instance" {
     Version = "2012-10-17"
     Statement = [
       { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
-      # The registries are shared with QA and created by CI (infra/scripts/ensure-registry.sh).
+      # Production's own registries (QA has saaradhigo-qa/*), created by infra/scripts/ensure-registry.sh.
       { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
       Resource = "arn:aws:ecr:${var.region}:${data.aws_caller_identity.me.account_id}:repository/saaradhigo/*" },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath", "ssm:GetParameter"],

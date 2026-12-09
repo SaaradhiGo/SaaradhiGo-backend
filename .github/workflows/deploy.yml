@@ -405,7 +405,7 @@ jobs:
         if: steps.preflight.outputs.configured == 'true'
         run: |
           set -euo pipefail
-          infra/scripts/ensure-registry.sh "$AWS_REGION"
+          infra/scripts/ensure-registry.sh "$AWS_REGION" saaradhigo-qa
           read -r -a BACKEND < <(infra/scripts/ensure-state.sh qa "$AWS_REGION")
           cd infra/qa
           terraform init -input=false "${BACKEND[@]}"
@@ -486,12 +486,12 @@ jobs:
       - uses: docker/setup-buildx-action@v3
         if: steps.preflight.outputs.configured == 'true'
 
-      - name: Backend image (QA's digest for this tree, else a fresh multi-arch build)
+      - name: Backend image (built from main into production's own registry; QA cannot write it)
         id: image
         if: steps.preflight.outputs.configured == 'true'
         run: |
           set -euo pipefail
-          infra/scripts/ensure-registry.sh "$AWS_REGION"
+          infra/scripts/ensure-registry.sh "$AWS_REGION" saaradhigo
           IMAGE=$(infra/scripts/backend-image.sh prod "$AWS_REGION")
           PREVIOUS=$(aws ssm get-parameter --name "$SSM/deploy/backend_image" --query Parameter.Value --output text 2>/dev/null || echo "")
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"

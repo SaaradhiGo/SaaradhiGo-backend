@@ -1,36 +1,41 @@
-# Three auto-scaling groups in the private subnets, all pulling images from ECR by commit SHA:
-#   app     the Django app (HTTP and websockets on uvicorn), behind api.saaradhigo.com
+# Two auto-scaling groups in the public subnets (no NAT; plan section 4), Graviton (arm64) AL2023:
+#   app     backend (HTTP and websockets on uvicorn, :8000) AND web (Next.js, :3000) on every
+#           instance; the ALB routes api. to :8000 and www./admin. to :3000 (edge.tf)
 #   worker  Celery with beat embedded: exactly ONE instance, or every scheduled task double-fires
-#   web     the Next.js site, behind www.saaradhigo.com
-# Configuration comes from SSM Parameter Store at boot: <ssm_prefix>/<role>/<NAME>
-# (/saaradhigo/production for India, /saaradhigo/production-us for the USA)
-# (secrets are SecureString; Srini or CI puts the vendor keys there, docs/config-required.md).
-# A deploy pushes new images and starts an instance refresh; nothing is changed on a host by hand.
+# Configuration comes from SSM Parameter Store at boot: <ssm_prefix>/<backend|web>/<NAME>; the
+# images are the digests CI records in <ssm_prefix>/deploy/<backend|web>_image. A deploy records a
+# new digest and starts an instance refresh; nothing is changed on a host by hand.
 
-data "aws_ssm_parameter" "al2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+data "aws_ssm_parameter" "al2023_arm64" {
+  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
 }
 
 data "aws_caller_identity" "me" {}
 
 locals {
   registry = "${data.aws_caller_identity.me.account_id}.dkr.ecr.${var.region}.amazonaws.com"
+  log_root = "/saaradhigo/${var.market == "in" ? "production" : "production-${var.market}"}"
+  backend_cmd = join(" ", [
+    "sh -c 'python manage.py collectstatic --noinput &&",
+    # 3 workers, not 4: the instance (2 GiB) also runs the web container.
+    "uvicorn base.asgi:application --host 0.0.0.0 --port 8000 --workers 3",
+    "--proxy-headers --forwarded-allow-ips=* --ws-ping-interval 20'",
+  ])
   roles = {
     app = {
-      image   = "backend", instance_type = var.app_instance_type, min = 2, max = 4, desired = 2,
-      port    = 8000, target_groups = [aws_lb_target_group.app.arn],
-      command = "sh -c 'python manage.py collectstatic --noinput && uvicorn base.asgi:application --host 0.0.0.0 --port 8000 --workers 4 --proxy-headers --forwarded-allow-ips=* --ws-ping-interval 20'"
+      instance_type = var.app_instance_type, min = var.web_ready ? 2 : 0, max = 4,
+      target_groups = [aws_lb_target_group.app.arn, aws_lb_target_group.web.arn],
+      containers = [
+        { name = "backend", image = "backend", ports = "-p 8000:8000", command = local.backend_cmd },
+        { name = "web", image = "web", ports = "-p 3000:3000", command = "" },
+      ]
     }
     worker = {
-      image   = "backend", instance_type = var.worker_instance_type, min = 1, max = 1, desired = 1,
-      port    = 0, target_groups = [],
-      command = "celery -A base worker -B -l INFO --concurrency 8"
-    }
-    web = {
-      image   = "web", instance_type = var.web_instance_type,
-      min     = var.web_image_tag == "none" ? 0 : 2, max = 4, desired = var.web_image_tag == "none" ? 0 : 2,
-      port    = 3000, target_groups = [aws_lb_target_group.web.arn],
-      command = ""
+      instance_type = var.worker_instance_type, min = 1, max = 1, target_groups = [],
+      # 4, not 8: eight prefork processes are about 1.2 GB on a 2 GiB instance (plan section 10).
+      containers = [
+        { name = "worker", image = "backend", ports = "", command = "celery -A base worker -B -l INFO --concurrency 4" },
+      ]
     }
   }
 }
@@ -48,8 +53,8 @@ resource "aws_ssm_parameter" "backend" {
     AWS_S3_REGION           = var.region
     AWS_REGION              = var.region
     ALLOWED_HOSTS           = local.api_host
-    CSRF_TRUSTED_ORIGINS    = "https://${local.www_host},https://${local.api_host}"
-    CORS_ALLOWED_ORIGINS    = "https://${local.www_host}"
+    CSRF_TRUSTED_ORIGINS    = "https://${local.www_host},https://${local.admin_host},https://${local.api_host}"
+    CORS_ALLOWED_ORIGINS    = "https://${local.www_host},https://${local.admin_host}"
     FRONTEND_URL            = "https://${local.www_host}"
     NOTIFY_WEBHOOK_BASE_URL = "https://${local.api_host}"
     # 14 Nov: which market this regional deployment serves (riders and drivers are routed by it).
@@ -96,8 +101,9 @@ resource "aws_iam_role_policy" "instance" {
     Version = "2012-10-17"
     Statement = [
       { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
+      # The registries are shared with QA and created by CI (infra/scripts/ensure-registry.sh).
       { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
-      Resource = [for r in aws_ecr_repository.repo : r.arn] },
+      Resource = "arn:aws:ecr:${var.region}:${data.aws_caller_identity.me.account_id}:repository/saaradhigo/*" },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath", "ssm:GetParameter"],
       Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.me.account_id}:parameter${local.ssm_prefix}/*" },
       { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"],
@@ -118,19 +124,23 @@ resource "aws_iam_instance_profile" "instance" {
 resource "aws_launch_template" "role" {
   for_each      = local.roles
   name          = "${local.name}-${each.key}"
-  image_id      = data.aws_ssm_parameter.al2023.value
+  image_id      = data.aws_ssm_parameter.al2023_arm64.value
   instance_type = each.value.instance_type
   iam_instance_profile {
     arn = aws_iam_instance_profile.instance.arn
   }
-  vpc_security_group_ids = [aws_security_group.app.id]
+  network_interfaces {
+    associate_public_ip_address = true # outbound to ECR, SSM and vendors; inbound only from the ALB
+    security_groups             = [aws_security_group.app.id]
+    delete_on_termination       = true
+  }
   metadata_options {
     http_tokens = "required" # IMDSv2 only
   }
   block_device_mappings {
     device_name = "/dev/xvda"
     ebs {
-      volume_size = 30
+      volume_size = 20 # AL2023 plus two images (plan section 10)
       volume_type = "gp3"
       encrypted   = true
     }
@@ -138,15 +148,10 @@ resource "aws_launch_template" "role" {
   user_data = base64encode(templatefile("${path.module}/user_data.sh.tftpl", {
     region     = var.region
     registry   = local.registry
-    image_repo = "${local.registry}/saaradhigo/${each.value.image}"
-    # The backend runs this deploy's commit; the web reads its tag from SSM at boot, which the web
-    # repo's production workflow sets before it refreshes the web instances.
-    image_tag  = each.value.image == "web" ? "" : var.image_tag
-    role       = each.key
-    param_path = each.value.image == "web" ? "${local.ssm_prefix}/web/" : "${local.ssm_prefix}/backend/"
-    db_secret  = each.value.image == "web" ? "" : aws_db_instance.main.master_user_secret[0].secret_arn
-    port       = each.value.port
-    command    = each.value.command
+    ssm_prefix = local.ssm_prefix
+    log_root   = local.log_root
+    db_secret  = aws_db_instance.main.master_user_secret[0].secret_arn
+    containers = each.value.containers
   }))
   tag_specifications {
     resource_type = "instance"
@@ -159,21 +164,25 @@ resource "aws_autoscaling_group" "role" {
   name                      = "${local.name}-${each.key}"
   min_size                  = each.value.min
   max_size                  = each.value.max
-  desired_capacity          = each.value.desired
-  vpc_zone_identifier       = aws_subnet.private[*].id
+  vpc_zone_identifier       = aws_subnet.public[*].id
   target_group_arns         = each.value.target_groups
   health_check_type         = length(each.value.target_groups) > 0 ? "ELB" : "EC2"
-  health_check_grace_period = 180
+  health_check_grace_period = 240
+  enabled_metrics           = ["GroupInServiceInstances"]
   launch_template {
     id      = aws_launch_template.role[each.key].id
     version = aws_launch_template.role[each.key].latest_version
   }
-  # A new image tag changes the launch template; the refresh replaces instances one at a time.
+  # A launch template change rolls the group; a deploy (new digest in SSM) starts its own refresh.
   instance_refresh {
     strategy = "Rolling"
     preferences {
       min_healthy_percentage = each.key == "worker" ? 0 : 50
     }
+  }
+  # Raising min_size raises the group to it; scaling decides the rest, so applies don't fight it.
+  lifecycle {
+    ignore_changes = [desired_capacity]
   }
   tag {
     key                 = "Name"

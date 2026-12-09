@@ -1,0 +1,59 @@
+# The QA server's stack (infra/qa). deploy.sh exports BACKEND_IMAGE, WEB_IMAGE (digests CI recorded
+# in SSM) and AWS_REGION. Only Caddy publishes ports; Valkey and the app talk on the compose network.
+name: saaradhigo
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: /saaradhigo/qa
+    awslogs-create-group: "true"
+
+services:
+  valkey:
+    # Cache, channel layer and Celery broker; nothing is kept across restarts (QA only).
+    image: valkey/valkey:8.0-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    logging: *logging
+
+  backend:
+    image: ${BACKEND_IMAGE}
+    restart: unless-stopped
+    env_file: /etc/saaradhigo/backend.env
+    command: >-
+      sh -c "python manage.py collectstatic --noinput &&
+      uvicorn base.asgi:application --host 0.0.0.0 --port 8000 --workers 2
+      --proxy-headers --forwarded-allow-ips=* --ws-ping-interval 20"
+    depends_on: [valkey]
+    logging: *logging
+
+  worker:
+    # Celery with beat embedded: exactly one, or scheduled tasks double-fire.
+    image: ${BACKEND_IMAGE}
+    restart: unless-stopped
+    env_file: /etc/saaradhigo/backend.env
+    command: ["celery", "-A", "base", "worker", "-B", "-l", "INFO", "--concurrency", "2"]
+    depends_on: [valkey]
+    logging: *logging
+
+  web:
+    # Started only once the web repo has recorded an image (deploy.sh).
+    image: ${WEB_IMAGE:-busybox}
+    restart: unless-stopped
+    env_file: /etc/saaradhigo/web.env
+    logging: *logging
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,8 @@
+# Let's Encrypt certificates and host routing, as the production ALB host rules do.
+${api_host} {
+	reverse_proxy backend:8000
+}
+
+${www_host}, ${admin_host} {
+	reverse_proxy web:3000
+}

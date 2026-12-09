@@ -3,12 +3,17 @@ variable "region" {
   default = "ap-south-1"
 }
 
+variable "dr_region" {
+  description = "Where RDS automated backups are replicated, in the same country (ap-south-2 for India, us-east-2 for the USA)."
+  type        = string
+  default     = "ap-south-2"
+}
+
 # 14 Nov (owner ruling): one codebase, two regional deployments, each with its own database and
 # storage so each country's data stays in its region and with its own company:
 #   in  AWS Mumbai (ap-south-1)  DeepTrics Software Solutions Pvt Ltd, Razorpay
-#   us  AWS Oregon (us-west-2)   DeepTrics LLC, Stripe
-# India keeps every name it had (`saaradhigo-prod`, /saaradhigo/production/...), so nothing there
-# is recreated. Select with -var-file=regions/<market>.tfvars and the state key in deploy.yml.
+#   us  AWS Oregon (us-west-2)   DeepTrics LLC, Stripe (built at the US launch)
+# Select with -var-file=regions/<market>.tfvars and the state backend in deploy.yml.
 variable "market" {
   description = "in | us: which regional deployment this state describes."
   type        = string
@@ -20,7 +25,7 @@ variable "market" {
 }
 
 variable "host_suffix" {
-  description = "Appended to the www and api host names: '' for India (www, api), '-us' for the USA (www-us, api-us). The owner confirms the US host names (docs/config-required.md)."
+  description = "Appended to the www, api and admin host names: '' for India, '-us' for the USA (the owner confirms the US names)."
   type        = string
   default     = ""
 }
@@ -35,20 +40,14 @@ variable "domain" {
   default = "saaradhigo.com"
 }
 
-variable "image_tag" {
-  description = "The commit SHA CI built and pushed to ECR for this deploy."
-  type        = string
-  default     = "latest"
-}
-
-variable "web_image_tag" {
-  description = "The web image the web repo last pushed ('none' before its first production push: no web instances)."
-  type        = string
-  default     = "none"
+variable "web_ready" {
+  description = "True once the web repo has recorded a web image in SSM (<ssm_prefix>/deploy/web_image). Until then the app group stays at 0 instances, because every app instance must pass both the api and the web health checks."
+  type        = bool
+  default     = false
 }
 
 variable "certificate_validated" {
-  description = "False until Srini has added the ACM validation CNAMEs at GoDaddy (docs/config-required.md). While false, the ALB serves HTTP only and HTTPS is not created."
+  description = "False until Srini has added the ACM validation CNAMEs at GoDaddy. While false, the ALB serves HTTP only and HTTPS is not created."
   type        = bool
   default     = false
 }
@@ -60,21 +59,28 @@ variable "alert_email" {
 }
 
 variable "app_instance_type" {
-  type    = string
-  default = "t3.medium"
+  description = "Graviton (arm64). Each app instance runs the backend and the web containers."
+  type        = string
+  default     = "t4g.small"
 }
 
 variable "worker_instance_type" {
   type    = string
-  default = "t3.small"
-}
-
-variable "web_instance_type" {
-  type    = string
-  default = "t3.small"
+  default = "t4g.small"
 }
 
 variable "db_instance_class" {
   type    = string
-  default = "db.t3.medium"
+  default = "db.t4g.small"
+}
+
+variable "db_multi_az" {
+  description = "Single-AZ at launch (plan section 2); Multi-AZ is the first upgrade (section 6)."
+  type        = bool
+  default     = false
+}
+
+variable "cache_node_type" {
+  type    = string
+  default = "cache.t4g.micro"
 }

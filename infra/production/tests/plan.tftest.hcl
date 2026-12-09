@@ -23,6 +23,9 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "dr"
+}
 
 run "india_ap_south_1" {
   command = plan
@@ -45,8 +48,40 @@ run "india_ap_south_1" {
     error_message = "India's certificate covers the apex domain"
   }
   assert {
-    condition     = aws_db_instance.main.identifier == "saaradhigo-prod-db" && aws_db_instance.main.multi_az && aws_db_instance.main.storage_encrypted && aws_db_instance.main.deletion_protection
-    error_message = "India database: original name, Multi-AZ, encrypted, deletion protected"
+    condition     = aws_db_instance.main.identifier == "saaradhigo-prod-db" && !aws_db_instance.main.multi_az && aws_db_instance.main.storage_encrypted && aws_db_instance.main.deletion_protection && aws_db_instance.main.backup_retention_period == 7 && aws_db_instance.main.instance_class == "db.t4g.small" && aws_db_instance.main.engine_version == "16"
+    error_message = "India database: PG16 db.t4g.small Single-AZ, encrypted, 7-day PITR, deletion protected"
+  }
+  assert {
+    condition     = aws_db_instance_automated_backups_replication.dr.retention_period == 7
+    error_message = "Backups are copied to the DR region and kept 7 days"
+  }
+  assert {
+    condition     = aws_elasticache_replication_group.main.engine == "valkey" && startswith(aws_elasticache_replication_group.main.engine_version, "8")
+    error_message = "Cache is Valkey 8"
+  }
+  assert {
+    condition     = alltrue([for k, lt in aws_launch_template.role : startswith(lt.instance_type, "t4g.") && lt.block_device_mappings[0].ebs[0].volume_size == 20])
+    error_message = "Every launch template is Graviton t4g with a 20 GB disk"
+  }
+  assert {
+    condition     = length(aws_autoscaling_group.role) == 2 && length(local.roles["app"].target_groups) == 2 && length(local.roles["app"].containers) == 2
+    error_message = "One app group (backend + web, two target groups) and one worker group; no separate web group"
+  }
+  assert {
+    condition     = strcontains(local.roles["worker"].containers[0].command, "-B") && strcontains(local.roles["worker"].containers[0].command, "--concurrency 4")
+    error_message = "Celery runs with --concurrency 4 on the 2 GiB worker"
+  }
+  assert {
+    condition     = aws_autoscaling_group.role["app"].min_size == 0
+    error_message = "No app instances until the web image exists (both health checks must pass)"
+  }
+  assert {
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "admin.saaradhigo.com")
+    error_message = "The certificate covers admin."
+  }
+  assert {
+    condition     = aws_s3_bucket_public_access_block.media.block_public_acls && aws_s3_bucket_public_access_block.media.restrict_public_buckets
+    error_message = "Documents bucket is private"
   }
   assert {
     condition     = aws_autoscaling_group.role["worker"].max_size == 1
@@ -65,6 +100,7 @@ run "usa_us_west_2" {
     region      = "us-west-2"
     host_suffix = "-us"
     vpc_cidr    = "10.41.0.0/16"
+    dr_region   = "us-east-2"
   }
   assert {
     condition     = aws_vpc.main.cidr_block == "10.41.0.0/16"
@@ -82,15 +118,28 @@ run "usa_us_west_2" {
     condition     = aws_ssm_parameter.backend["DEPLOY_MARKET"].value == "US"
     error_message = "USA instances are told they serve the US market"
   }
+  assert {
+    condition     = aws_sesv2_email_identity_mail_from_attributes.domain.mail_from_domain == "mail-us.saaradhigo.com"
+    error_message = "USA has its own MAIL FROM host for its own SES identity in us-west-2"
+  }
 }
 
 run "https_after_certificate_validation" {
   command = plan
   variables {
     certificate_validated = true
+    web_ready             = true
   }
   assert {
-    condition     = length(aws_lb_listener.https) == 1 && length(aws_lb_listener_rule.api) == 1
-    error_message = "HTTPS and the api host rule come up once the certificate is validated"
+    condition     = length(aws_lb_listener.https) == 1 && length(aws_lb_listener_rule.api) == 1 && length(aws_lb_listener_rule.web) == 1
+    error_message = "HTTPS and the api and www/admin host rules come up once the certificate is validated"
+  }
+  assert {
+    condition     = anytrue([for c in aws_lb_listener_rule.web[0].condition : contains(flatten([for h in c.host_header : h.values]), "admin.saaradhigo.com")])
+    error_message = "admin. goes to the web target group"
+  }
+  assert {
+    condition     = aws_autoscaling_group.role["app"].min_size == 2
+    error_message = "Two app instances once the web image exists"
   }
 }

@@ -1,14 +1,16 @@
 # One-time, by Srini, in the AWS console (CloudFormation > Create stack > Upload this file),
-# region ap-south-1. It lets GitHub Actions deploy production WITHOUT any stored AWS key:
+# region ap-south-1. It lets GitHub Actions deploy WITHOUT any stored AWS key:
 #   - the GitHub OIDC identity provider;
-#   - the role `saaradhigo-github-deploy`, which ONLY the `production` environment of the two
-#     SaaradhiGo repos can assume (and that environment runs only on main, after CI);
-#   - its permissions, inline below (Policies): the services this stack uses, in ap-south-1 only,
-#     and IAM only for roles named saaradhigo-prod-*.
-# After the stack is created, copy the RoleArn output into the GitHub repository variable
-# AWS_DEPLOY_ROLE_ARN in both repos (docs/config-required.md has the exact steps).
+#   - role `saaradhigo-github-deploy` (output RoleArn): ONLY the GitHub environment
+#     `production-in` of the two repos (main only, Srini as required reviewer) can assume it;
+#     ap-south-1, plus ap-south-2 (Hyderabad) for the RDS backup copies and their KMS key only;
+#   - role `saaradhigo-github-deploy-qa` (output QaRoleArn): ONLY the environment `qa`;
+#     ap-south-1 only, and denied anything named or tagged as production.
+# IAM rights are limited to each stack's own roles (saaradhigo-prod-* / saaradhigo-qa-*).
+# US launch (not now): add `environment:production-us` to the trust list, and us-west-2 plus
+# us-east-2 (Ohio, backup copies) to the region lists marked "US launch" below.
 AWSTemplateFormatVersion: '2010-09-09'
-Description: SaaradhiGo production - GitHub Actions OIDC deploy role
+Description: SaaradhiGo - GitHub Actions OIDC deploy roles (production-in and qa)
 Parameters:
   GitHubOrg:
     Type: String
@@ -20,6 +22,7 @@ Resources:
       Url: https://token.actions.githubusercontent.com
       ClientIdList: [sts.amazonaws.com]
       ThumbprintList: [6938fd4d98bab03faadb97b34396831e3780aea1]
+
   DeployRole:
     Type: AWS::IAM::Role
     Properties:
@@ -35,9 +38,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # US launch: add repo:<org>/<repo>:environment:production-us for both repos.
                 token.actions.githubusercontent.com:sub:
-                  - !Sub repo:${GitHubOrg}/SaaradhiGo-backend:environment:production
-                  - !Sub repo:${GitHubOrg}/SaaradhiGo-web:environment:production
+                  - !Sub repo:${GitHubOrg}/SaaradhiGo-backend:environment:production-in
+                  - !Sub repo:${GitHubOrg}/SaaradhiGo-web:environment:production-in
       Policies:
         - PolicyName: saaradhigo-production-deploy
           PolicyDocument:
@@ -61,13 +65,42 @@ Resources:
                   - sns:*
                   - cloudwatch:*
                   - logs:*
-                  - dynamodb:*
                   - kms:Describe*
                   - kms:List*
                 Resource: '*'
                 Condition:
                   StringEquals:
-                    aws:RequestedRegion: ap-south-1
+                    # US launch: add us-west-2.
+                    aws:RequestedRegion: [ap-south-1]
+              - Sid: BackupCopiesInHyderabadOnly
+                # RDS automated-backup replication (infra/production/data.tf) and its KMS key:
+                # India's copies stay in India. US launch: add us-east-2.
+                Effect: Allow
+                Action:
+                  - rds:StartDBInstanceAutomatedBackupsReplication
+                  - rds:StopDBInstanceAutomatedBackupsReplication
+                  - rds:DescribeDBInstanceAutomatedBackups
+                  - rds:DeleteDBInstanceAutomatedBackup
+                  - rds:DescribeDBInstances
+                  - kms:CreateKey
+                  - kms:CreateAlias
+                  - kms:DeleteAlias
+                  - kms:UpdateAlias
+                  - kms:DescribeKey
+                  - kms:GetKeyPolicy
+                  - kms:PutKeyPolicy
+                  - kms:GetKeyRotationStatus
+                  - kms:EnableKeyRotation
+                  - kms:ListAliases
+                  - kms:ListResourceTags
+                  - kms:TagResource
+                  - kms:UntagResource
+                  - kms:ScheduleKeyDeletion
+                  - kms:CreateGrant
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: [ap-south-2]
               - Sid: OnlyTheStacksOwnRoles
                 Effect: Allow
                 Action:
@@ -98,10 +131,120 @@ Resources:
                 Effect: Allow
                 Action: iam:CreateServiceLinkedRole
                 Resource: '*'
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName:
+                      - autoscaling.amazonaws.com
+                      - elasticloadbalancing.amazonaws.com
+                      - rds.amazonaws.com
+                      - elasticache.amazonaws.com
+                      - ses.amazonaws.com
               - Sid: WhoAmI
                 Effect: Allow
                 Action: sts:GetCallerIdentity
                 Resource: '*'
+
+  QaDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: saaradhigo-github-deploy-qa
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidc
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubOrg}/SaaradhiGo-backend:environment:qa
+                  - !Sub repo:${GitHubOrg}/SaaradhiGo-web:environment:qa
+      Policies:
+        - PolicyName: saaradhigo-qa-deploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: BuildAndRunTheQaServer
+                Effect: Allow
+                Action:
+                  - ec2:*
+                  - rds:*
+                  - s3:*
+                  - ecr:*
+                  - ssm:*
+                  - secretsmanager:*
+                  - sns:*
+                  - cloudwatch:*
+                  - logs:*
+                  - kms:Describe*
+                  - kms:List*
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: [ap-south-1]
+              - Sid: NeverTouchProductionByTag
+                # Terraform tags every production resource environment=production (default_tags).
+                Effect: Deny
+                Action: '*'
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/environment: [production, production-in, production-us]
+              - Sid: NeverTouchProductionByName
+                Effect: Deny
+                Action: '*'
+                Resource:
+                  - arn:aws:s3:::saaradhigo-prod*
+                  - arn:aws:s3:::saaradhigo-tfstate-production*
+                  - !Sub arn:aws:ssm:*:${AWS::AccountId}:parameter/saaradhigo/production*
+                  - !Sub arn:aws:rds:*:${AWS::AccountId}:db:saaradhigo-prod*
+                  - !Sub arn:aws:rds:*:${AWS::AccountId}:snapshot:saaradhigo-prod*
+              - Sid: OnlyTheQaStacksOwnRoles
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:TagRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListInstanceProfilesForRole
+                  - iam:CreateInstanceProfile
+                  - iam:DeleteInstanceProfile
+                  - iam:GetInstanceProfile
+                  - iam:AddRoleToInstanceProfile
+                  - iam:RemoveRoleFromInstanceProfile
+                  - iam:TagInstanceProfile
+                  - iam:PassRole
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/saaradhigo-qa-*
+                  - !Sub arn:aws:iam::${AWS::AccountId}:instance-profile/saaradhigo-qa-*
+              - Sid: ServiceLinkedRoles
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName:
+                      - rds.amazonaws.com
+              - Sid: WhoAmI
+                Effect: Allow
+                Action: sts:GetCallerIdentity
+                Resource: '*'
+
 Outputs:
   RoleArn:
+    Description: production-in deploy role; variable AWS_DEPLOY_ROLE_ARN of GitHub environment production-in.
     Value: !GetAtt DeployRole.Arn
+  QaRoleArn:
+    Description: qa deploy role; variable AWS_DEPLOY_ROLE_ARN of GitHub environment qa.
+    Value: !GetAtt QaDeployRole.Arn

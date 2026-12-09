@@ -54,7 +54,7 @@ from servers.approvals.models import (
     APPROVED, CANCELLED, EXECUTED, EXPIRED, FAILED, REJECTED, REQUESTED,
     ApprovalPolicy, ApprovalRequest,
 )
-from servers.driver.models import Driver, WithdrawalRequest
+from servers.driver.models import Driver, DriverBankAccount, WithdrawalRequest
 from servers.rider.models import Wallet, get_wallet
 
 pytestmark = pytest.mark.django_db
@@ -932,7 +932,9 @@ def _driver(phone, city, balance='5000.00'):
     w = get_wallet(u, Wallet.SCOPE_DRIVER)
     w.balance = Decimal(balance)
     w.save(update_fields=['balance_minor'])
-    return d
+    from finance_world import activate_payouts
+
+    return activate_payouts(d)
 
 
 def _withdrawal(driver, amount='1000.00'):
@@ -1073,6 +1075,7 @@ class TestPayoutNeedsPayoutDetails:
             req = client(hyd_finance).post(f'{PAYOUT}/{w.id}/approve/', {}, format='json'
                                            ).json()['data']['approval_request']
         Driver.objects.filter(pk=d.pk).update(upi_id='')
+        DriverBankAccount.objects.filter(driver=d).delete()
 
         mine = client(hyd_finance).get(f"{API}/requests/{req['id']}/").json()['data']
         assert mine['ref'].startswith('APR-') and not mine['ref'].endswith(f"-{req['id']}")
@@ -1111,6 +1114,7 @@ def test_a_driver_with_no_payout_details_cannot_withdraw(geo):
     call_command('seed_payout_config', country=['IN'], actor_email=seed_actor().email,
                  stdout=StringIO())
     d = _driver('+919800000953', geo['IN-TG-HYD'], balance='900.00')
+    DriverBankAccount.objects.filter(driver=d).delete()
     d.upi_id = ''
     d.save(update_fields=['upi_id'])
     c = APIClient()

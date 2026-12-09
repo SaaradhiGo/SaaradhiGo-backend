@@ -199,6 +199,7 @@ def build_world(geo):
 
     # The real withdrawal endpoint, as the driver: one pending, one rejected.
     activate_payouts(in_driver)
+    activate_payouts(us_driver)
     driver_client = client_for(in_driver.user_id)
     r1 = driver_client.post('/api/v1/driver/withdrawals/request/', {'amount': '500.00'}, format='json')
     assert r1.status_code == 201, r1.content

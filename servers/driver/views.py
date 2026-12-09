@@ -484,8 +484,16 @@ def _period_fee(driver, start, last, today, commission):
     from servers.pricing.fee_plans import NON_COMMISSION, period_plan_words
     from servers.ride.models import Trip
 
+    from servers.pricing.fee_plans import REFUND_PURPOSE
+    from servers.rider.models import WalletTransaction
+
     fees = list(DriverDailyFee.objects.filter(driver=driver, day__gte=start.date(), day__lte=last))
-    daily_fee = sum((from_minor(f.fee_minor, f.currency) for f in fees), Decimal('0.00'))
+    # A refunded day's fee (`refund_day`: a credit against DAY_yyyymmdd) is not charged.
+    refunds = dict(WalletTransaction.objects.filter(
+        user_id=driver.user_id_id, purpose=REFUND_PURPOSE, txn_type='credit',
+        reference_id__in=[f'DAY_{f.day:%Y%m%d}' for f in fees]).values_list('reference_id', 'amount_minor'))
+    daily_fee = sum((from_minor(f.fee_minor - refunds.get(f'DAY_{f.day:%Y%m%d}', 0), f.currency) for f in fees),
+                    Decimal('0.00'))
     daily = bool(fees) or Trip.objects.filter(
         driver_id=driver, status_id__status_code='completed', completed_at__gte=start,
         fee_plan_type__in=NON_COMMISSION).exists()
@@ -675,6 +683,7 @@ def driver_withdrawal_balance(request):
     elif config is not None:
         from servers.payments.payout_destination import not_active_message, payouts_active
         if not payouts_active(driver, config.currency):
+            response_data['instant']['available'] = False
             response_data['withdrawals_available'] = False
             response_data['message'] = not_active_message(driver, _country)
     if config is None:

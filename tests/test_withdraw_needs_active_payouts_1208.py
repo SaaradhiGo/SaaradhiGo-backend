@@ -87,3 +87,23 @@ def test_a_verified_bank_account_is_active_too(typed_upi_driver):
     d = activate_payouts(typed_upi_driver)
     r = client_for(d.user_id).post(URL, {'amount': '186.00'}, format='json')
     assert r.status_code == 201, r.content
+
+
+def test_a_request_made_before_the_rule_is_not_released_by_a_checker(typed_upi_driver):
+    """A withdrawal already pending on a typed UPI ID (the QA ₹186 case) is not sent to the gateway."""
+    from servers.approvals import executors
+
+    d = typed_upi_driver
+    w = WithdrawalRequest.objects.create(driver=d, amount_minor=18_600, currency='INR', status='pending')
+    assert executors._approve_one(w.id, 'test') == executors.NOT_ACTIVE
+    w.refresh_from_db()
+    assert w.status == 'pending'
+    activate_payouts(d)
+    assert executors._approve_one(w.id, 'test') is not None
+    w.refresh_from_db()
+    assert w.status != 'pending'
+
+
+def test_the_balance_offers_no_withdraw_now_either(typed_upi_driver):
+    body = client_for(typed_upi_driver.user_id).get(BALANCE).json()['data']
+    assert body['instant']['available'] is False

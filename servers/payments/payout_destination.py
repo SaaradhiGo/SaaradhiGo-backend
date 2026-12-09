@@ -58,6 +58,8 @@ def has_payout_destination(driver):
 
 #: Details are on file but money cannot be sent yet (8 Dec): the API refuses, the app hides.
 NOT_ACTIVE_CODE = 'PAYOUTS_NOT_ACTIVE'
+#: What a checker sees on a payout whose driver's account cannot be paid yet.
+NOT_ACTIVE_FOR_OPERATORS = 'Payout account not active yet'
 
 
 def payouts_active(driver, currency):

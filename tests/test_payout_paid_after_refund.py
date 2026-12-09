@@ -33,7 +33,9 @@ def driver(geo):  # noqa: F811
     wallet.balance = D('5000.00')
     wallet.currency = 'INR'
     wallet.save(update_fields=['balance_minor', 'currency'])
-    return d
+    from finance_world import activate_payouts
+
+    return activate_payouts(d)
 
 
 def _balance(driver):

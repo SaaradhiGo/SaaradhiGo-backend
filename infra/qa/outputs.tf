@@ -9,6 +9,6 @@ output "server_instance_id" {
   value = aws_instance.server.id
 }
 
-output "db_identifier" {
-  value = aws_db_instance.main.identifier
+output "db_backup_bucket" {
+  value = aws_s3_bucket.backups.bucket
 }

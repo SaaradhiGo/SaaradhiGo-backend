@@ -8,6 +8,8 @@
 #     ap-south-1 only, allowed only QA-named resources for data and images, denied production;
 #   - one permissions boundary per stack: every role a deploy role creates must carry its
 #     stack's boundary, so a deploy role can never mint a role stronger than its instances need.
+# Updating it (10 Dec, size caps and the budget stop): CloudFormation > saaradhigo-github-deploy >
+# Update > Replace existing template > Upload this file > Next to the end > tick the IAM box > Submit.
 # US launch (not now): add `environment:production-us` to the trust list, and us-west-2 plus
 # us-east-2 (Ohio, backup copies) to the region lists marked "US launch" below.
 AWSTemplateFormatVersion: '2010-09-09'
@@ -134,6 +136,22 @@ Resources:
             Resource:
               - arn:aws:s3:::saaradhigo-qa-*
               - arn:aws:s3:::saaradhigo-qa-*/*
+          - Sid: BudgetStopOfQaServersOnly
+            # The monthly budget's 100% action (infra/qa/server.tf) stops QA-tagged servers only.
+            Effect: Allow
+            Action: ec2:StopInstances
+            Resource: !Sub arn:aws:ec2:ap-south-1:${AWS::AccountId}:instance/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/environment: qa
+          - Sid: BudgetStopLookups
+            Effect: Allow
+            Action: [ec2:DescribeInstances, ssm:GetAutomationExecution]
+            Resource: '*'
+          - Sid: BudgetStopAutomationOnly
+            Effect: Allow
+            Action: ssm:StartAutomationExecution
+            Resource: arn:aws:ssm:ap-south-1:*:automation-definition/AWS-StopEC2Instance:*
 
   # ---- production-in ----------------------------------------------------------------------
   DeployRole:
@@ -291,6 +309,66 @@ Resources:
                       - rds.amazonaws.com
                       - elasticache.amazonaws.com
                       - ses.amazonaws.com
+              # Size caps (Srini, 10 Dec): a mistake can't start anything large. Auto Scaling
+              # launches with its own service role, so app servers are capped by group size here
+              # and by the plan tests and Srini's approval of every production deploy.
+              - Sid: SmallServersOnly
+                Effect: Deny
+                Action: ec2:RunInstances
+                Resource: arn:aws:ec2:*:*:instance/*
+                Condition:
+                  StringNotEquals:
+                    ec2:InstanceType: [t4g.micro, t4g.small, t4g.medium]
+              - Sid: NoResizeToLargeServers
+                # A stopped server can be resized: the same cap applies to the new type.
+                Effect: Deny
+                Action: ec2:ModifyInstanceAttribute
+                Resource: '*'
+                Condition:
+                  StringNotEquals:
+                    ec2:Attribute/InstanceType: [t4g.micro, t4g.small, t4g.medium]
+                  'Null':
+                    ec2:Attribute/InstanceType: 'false'
+              - Sid: NoSpotRequests
+                Effect: Deny
+                Action: [ec2:RequestSpotInstances, ec2:RequestSpotFleet, ec2:CreateFleet]
+                Resource: '*'
+              - Sid: SmallDatabasesOnly
+                Effect: Deny
+                Action:
+                  - rds:CreateDBInstance
+                  - rds:ModifyDBInstance
+                  - rds:CreateDBInstanceReadReplica
+                  - rds:RestoreDBInstanceFromDBSnapshot
+                  - rds:RestoreDBInstanceToPointInTime
+                Resource: '*'
+                Condition:
+                  StringNotEquals:
+                    rds:DatabaseClass: [db.t4g.micro, db.t4g.small, db.t4g.medium]
+                  'Null':
+                    rds:DatabaseClass: 'false'
+              - Sid: SmallCachesOnly
+                Effect: Deny
+                Action:
+                  - elasticache:CreateReplicationGroup
+                  - elasticache:CreateCacheCluster
+                  - elasticache:ModifyReplicationGroup
+                  - elasticache:ModifyCacheCluster
+                Resource: '*'
+                Condition:
+                  StringNotEquals:
+                    elasticache:CacheNodeType: [cache.t4g.micro, cache.t4g.small]
+                  'Null':
+                    elasticache:CacheNodeType: 'false'
+              - Sid: AtMostEightServersPerGroup
+                Effect: Deny
+                Action:
+                  - autoscaling:CreateAutoScalingGroup
+                  - autoscaling:UpdateAutoScalingGroup
+                Resource: '*'
+                Condition:
+                  NumericGreaterThan:
+                    autoscaling:MaxSize: 8
               - Sid: WhoAmI
                 Effect: Allow
                 Action: sts:GetCallerIdentity
@@ -331,8 +409,6 @@ Resources:
                   - logs:*
                   - kms:Describe*
                   - kms:List*
-                  - rds:Describe*
-                  - rds:ListTagsForResource
                   - ssm:DescribeParameters
                   - ssm:GetCommandInvocation
                   - ssm:ListCommandInvocations
@@ -343,16 +419,6 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: [ap-south-1]
-              - Sid: QaDatabaseOnly
-                Effect: Allow
-                Action: rds:*
-                Resource:
-                  - !Sub arn:aws:rds:ap-south-1:${AWS::AccountId}:db:saaradhigo-qa-*
-                  - !Sub arn:aws:rds:ap-south-1:${AWS::AccountId}:subgrp:saaradhigo-qa-*
-                  - !Sub arn:aws:rds:ap-south-1:${AWS::AccountId}:snapshot:saaradhigo-qa-*
-                  # The shared default option and parameter groups CreateDBInstance refers to.
-                  - !Sub arn:aws:rds:ap-south-1:${AWS::AccountId}:og:default*
-                  - !Sub arn:aws:rds:ap-south-1:${AWS::AccountId}:pg:default*
               - Sid: QaBucketsOnly
                 Effect: Allow
                 Action: s3:*
@@ -492,14 +558,62 @@ Resources:
                 Effect: Deny
                 Action: secretsmanager:*
                 Resource: '*'
-              - Sid: ServiceLinkedRoles
-                Effect: Allow
-                Action: iam:CreateServiceLinkedRole
+              # Lean QA (Srini, 10 Dec): small servers only, and none of the paid extras; the
+              # database is a container on the server.
+              - Sid: SmallServersOnly
+                Effect: Deny
+                Action: ec2:RunInstances
+                Resource: arn:aws:ec2:*:*:instance/*
+                Condition:
+                  StringNotEquals:
+                    ec2:InstanceType: [t4g.micro, t4g.small, t4g.medium]
+              - Sid: NoResizeToLargeServers
+                # A stopped server can be resized: the same cap applies to the new type.
+                Effect: Deny
+                Action: ec2:ModifyInstanceAttribute
                 Resource: '*'
                 Condition:
+                  StringNotEquals:
+                    ec2:Attribute/InstanceType: [t4g.micro, t4g.small, t4g.medium]
+                  'Null':
+                    ec2:Attribute/InstanceType: 'false'
+              - Sid: NoSpotRequests
+                Effect: Deny
+                Action: [ec2:RequestSpotInstances, ec2:RequestSpotFleet, ec2:CreateFleet]
+                Resource: '*'
+              - Sid: NoPaidExtrasInQa
+                Effect: Deny
+                Action:
+                  - rds:Create*
+                  - rds:Restore*
+                  - elasticache:Create*
+                  - elasticloadbalancing:CreateLoadBalancer
+                  - wafv2:CreateWebACL
+                  - ec2:CreateNatGateway
+                Resource: '*'
+              # The money brake: a stop action on Srini's monthly budget, run by a QA role.
+              - Sid: StopActionOnTheMonthlyBudget
+                Effect: Allow
+                Action:
+                  - budgets:ViewBudget
+                  - budgets:CreateBudgetAction
+                  - budgets:DescribeBudgetAction
+                  - budgets:DescribeBudgetActionsForBudget
+                  - budgets:UpdateBudgetAction
+                  - budgets:DeleteBudgetAction
+                  - budgets:ListTagsForResource
+                  - budgets:TagResource
+                  - budgets:UntagResource
+                Resource:
+                  - !Sub arn:aws:budgets::${AWS::AccountId}:budget/saaradhigo-monthly
+                  - !Sub arn:aws:budgets::${AWS::AccountId}:budget/saaradhigo-monthly/action/*
+              - Sid: PassTheBudgetStopRoleToBudgets
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/saaradhigo-qa-budget-stop
+                Condition:
                   StringEquals:
-                    iam:AWSServiceName:
-                      - rds.amazonaws.com
+                    iam:PassedToService: budgets.amazonaws.com
               - Sid: WhoAmI
                 Effect: Allow
                 Action: sts:GetCallerIdentity

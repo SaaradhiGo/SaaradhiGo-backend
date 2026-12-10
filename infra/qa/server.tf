@@ -7,21 +7,41 @@ data "aws_caller_identity" "me" {}
 # Non-secret values Terraform knows; QA secrets are added beside them as SecureString (Phase 2).
 resource "aws_ssm_parameter" "backend" {
   for_each = {
-    ENVIRONMENT             = "qa"
-    DB_HOST                 = aws_db_instance.main.address
-    DB_NAME                 = aws_db_instance.main.db_name
-    DB_USER                 = aws_db_instance.main.username
-    DB_SSLMODE              = "require"
-    REDIS_URL               = "redis://valkey:6379"
-    AWS_S3_BUCKET_NAME      = aws_s3_bucket.media.bucket
-    AWS_S3_REGION           = var.region
-    AWS_REGION              = var.region
-    ALLOWED_HOSTS           = local.api_host
-    CSRF_TRUSTED_ORIGINS    = "https://${local.www_host},https://${local.admin_host},https://${local.api_host}"
-    CORS_ALLOWED_ORIGINS    = "https://${local.www_host},https://${local.admin_host}"
-    FRONTEND_URL            = "https://${local.www_host}"
-    NOTIFY_WEBHOOK_BASE_URL = "https://${local.api_host}"
-    DEPLOY_MARKET           = "IN"
+    ENVIRONMENT                = "qa"
+    DB_HOST                    = "postgres" # the container on the compose network (files/compose.yml)
+    DB_NAME                    = "saaradhigo"
+    DB_USER                    = "saaradhigo"
+    DB_SSLMODE                 = "disable" # never leaves the server
+    REDIS_URL                  = "redis://valkey:6379"
+    AWS_S3_BUCKET_NAME         = aws_s3_bucket.media.bucket
+    AWS_S3_PRIVATE_BUCKET_NAME = aws_s3_bucket.media.bucket
+    BACKEND_URL                = "https://${local.api_host}"
+    AWS_S3_REGION              = var.region
+    AWS_REGION                 = var.region
+    ALLOWED_HOSTS              = "${local.api_host},localhost"
+    CSRF_TRUSTED_ORIGINS       = "https://${local.www_host},https://${local.admin_host},https://${local.api_host}"
+    CORS_ALLOWED_ORIGINS       = "https://${local.www_host},https://${local.admin_host}"
+    FRONTEND_URL               = "https://${local.www_host}"
+    NOTIFY_WEBHOOK_BASE_URL    = "https://${local.api_host}"
+    DEPLOY_MARKET              = "IN"
+    # The rest as on Railway QA (10 Dec); keys and passwords are SecureStrings added by Srini.
+    ADMIN_ACCESS_STRICT             = "true"
+    ADMIN_MFA_REQUIRED              = "false"
+    APPROVALS_SOLO_SUPER_ADMIN      = "True"
+    BACKGROUND_CHECK_PROVIDERS_JSON = jsonencode({ US = "fake" })
+    CARD_FAKE_ALLOWED               = "1"
+    CASHFREE_ENVIRONMENT            = "sandbox"
+    DEBUG_ENV                       = "False"
+    DJANGO_HSTS_SECONDS             = "0"
+    DJANGO_LOG_FORMAT               = "text"
+    DJANGO_SECURE_SSL_REDIRECT      = "False" # Caddy redirects to HTTPS
+    FARE_SHADOW_ENABLED             = "True"
+    GPS_TRAIL_ENABLED               = "True"
+    LOG_LEVEL                       = "INFO"
+    ONLINE_PAYMENT_ZONES            = "IN-TG-HYD,US-ID-TV"
+    PAYMENT_PROVIDERS_JSON          = jsonencode({ IN = "razorpay", US = "stripe" })
+    PAYOUT_FAKE_ALLOWED             = "1"
+    PAYOUT_PROVIDERS_JSON           = jsonencode({ IN = "razorpay", US = "stripe_connect" })
   }
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"
@@ -29,11 +49,23 @@ resource "aws_ssm_parameter" "backend" {
 }
 
 # QA keeps its database password in SSM (SecureString), not Secrets Manager: the QA deploy role is
-# denied Secrets Manager entirely, so it can never read production's RDS-managed secret.
+# denied Secrets Manager entirely. deploy.sh also hands it to the Postgres container.
 resource "aws_ssm_parameter" "db_password" {
   name  = "${local.ssm_prefix}/backend/DB_PASSWORD"
   type  = "SecureString"
   value = random_password.db.result
+}
+
+# Signs the web session cookie; without it every web deploy signs everyone out.
+resource "random_password" "web_session" {
+  length  = 48
+  special = false
+}
+
+resource "aws_ssm_parameter" "web_session_secret" {
+  name  = "${local.ssm_prefix}/web/WEB_SESSION_SECRET"
+  type  = "SecureString"
+  value = random_password.web_session.result
 }
 
 resource "aws_ssm_parameter" "web" {
@@ -41,6 +73,13 @@ resource "aws_ssm_parameter" "web" {
     NEXT_PUBLIC_SITE_URL     = "https://${local.www_host}"
     NEXT_PUBLIC_API_BASE_URL = "https://${local.api_host}/api/v1"
     NEXT_PUBLIC_WS_BASE_URL  = "wss://${local.api_host}"
+    NODE_ENV                 = "production"
+    # Feature flags as on Railway QA (10 Dec).
+    NEXT_PUBLIC_FLAG_AUTO_SHARE       = "on"
+    NEXT_PUBLIC_FLAG_CALL_DRIVER      = "on"
+    NEXT_PUBLIC_FLAG_PICKUP_ETA       = "on"
+    NEXT_PUBLIC_FLAG_SHARE_LINK       = "on"
+    NEXT_PUBLIC_FLAG_TRUSTED_CONTACTS = "on"
   }
   name  = "${local.ssm_prefix}/web/${each.key}"
   type  = "String"
@@ -76,6 +115,9 @@ resource "aws_iam_role_policy" "server" {
       Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.me.account_id}:parameter${local.ssm_prefix}/*" },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
       Resource = [aws_s3_bucket.media.arn, "${aws_s3_bucket.media.arn}/*"] },
+      # Dumps: write and read for restores; no delete (the bucket's 7-day rule expires them).
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
+      Resource = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"] },
       { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], Resource = "*" },
     ]
   })
@@ -97,7 +139,7 @@ resource "aws_instance" "server" {
     http_tokens = "required" # IMDSv2 only
   }
   root_block_device {
-    volume_size = 30 # four containers and Valkey (plan section 10)
+    volume_size = 20 # OS and images; the database has its own volume (data.tf)
     volume_type = "gp3"
     encrypted   = true
   }
@@ -106,8 +148,12 @@ resource "aws_instance" "server" {
     compose_sha256  = "6e9fbd5daa20dca5d7d89145081ae8155d68ef2928b497d9f85b54fe0f9dbb2c" # docker-compose-linux-aarch64
     region          = var.region
     ssm_prefix      = local.ssm_prefix
+    backup_bucket   = aws_s3_bucket.backups.bucket
+    db_volume       = replace(aws_ebs_volume.db.id, "-", "") # its NVMe serial
     compose_b64     = filebase64("${path.module}/files/compose.yml")
     deploy_b64      = filebase64("${path.module}/files/deploy.sh")
+    backup_b64      = filebase64("${path.module}/files/db-backup.sh")
+    restore_b64     = filebase64("${path.module}/files/db-restore.sh")
     cwagent_b64     = filebase64("${path.module}/files/cloudwatch-agent.json")
     caddyfile_b64 = base64encode(templatefile("${path.module}/files/Caddyfile.tftpl", {
       api_host = local.api_host, www_host = local.www_host, admin_host = local.admin_host
@@ -126,7 +172,7 @@ resource "aws_eip" "server" {
   instance = aws_instance.server.id
 }
 
-# Five alarms (plan section 2), emailed to alert_email when set.
+# Five alarms, emailed to alert_email when set. The budget action below posts here too.
 resource "aws_sns_topic" "alerts" {
   name = "${local.name}-alerts"
 }
@@ -143,8 +189,8 @@ locals {
     instance-status = { ns = "AWS/EC2", metric = "StatusCheckFailed", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanThreshold", threshold = 0 }
     cpu             = { ns = "AWS/EC2", metric = "CPUUtilization", dims = { InstanceId = aws_instance.server.id }, stat = "Average", op = "GreaterThanThreshold", threshold = 85 }
     disk            = { ns = "CWAgent", metric = "disk_used_percent", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanThreshold", threshold = 85 }
-    db-cpu          = { ns = "AWS/RDS", metric = "CPUUtilization", dims = { DBInstanceIdentifier = aws_db_instance.main.identifier }, stat = "Average", op = "GreaterThanThreshold", threshold = 80 }
-    db-free-storage = { ns = "AWS/RDS", metric = "FreeStorageSpace", dims = { DBInstanceIdentifier = aws_db_instance.main.identifier }, stat = "Minimum", op = "LessThanThreshold", threshold = 2147483648 } # 2 GB
+    memory          = { ns = "CWAgent", metric = "mem_used_percent", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanThreshold", threshold = 90 }
+    db-backup       = { ns = "SaaradhiGo/QA", metric = "DbBackupSucceeded", dims = {}, stat = "Sum", op = "LessThanThreshold", threshold = 1, period = 86400, evaluations = 1, missing = "breaching" }
   }
 }
 
@@ -155,9 +201,86 @@ resource "aws_cloudwatch_metric_alarm" "qa" {
   metric_name         = each.value.metric
   dimensions          = each.value.dims
   statistic           = each.value.stat
-  period              = 300
-  evaluation_periods  = 2
+  period              = lookup(each.value, "period", 300)
+  evaluation_periods  = lookup(each.value, "evaluations", 2)
   threshold           = each.value.threshold
   comparison_operator = each.value.op
+  treat_missing_data  = lookup(each.value, "missing", "missing")
   alarm_actions       = [aws_sns_topic.alerts.arn]
+}
+
+# The money brake (Srini, 10 Dec): when the account's actual spend reaches 100% of the monthly
+# budget, AWS Budgets stops the QA server on its own. Start it again from the EC2 console.
+resource "aws_sns_topic_policy" "alerts" {
+  arn = aws_sns_topic.alerts.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    # This replaces the topic's whole policy: keep the owner's default rights and CloudWatch's
+    # publishing (the alarms), and add Budgets.
+    Statement = [
+      {
+        Sid       = "Owner", Effect = "Allow", Principal = { AWS = "*" }, Resource = aws_sns_topic.alerts.arn,
+        Action    = ["SNS:GetTopicAttributes", "SNS:SetTopicAttributes", "SNS:AddPermission", "SNS:RemovePermission", "SNS:DeleteTopic", "SNS:Subscribe", "SNS:ListSubscriptionsByTopic", "SNS:Publish"],
+        Condition = { StringEquals = { "AWS:SourceOwner" = data.aws_caller_identity.me.account_id } }
+      },
+      {
+        Sid       = "Alarms", Effect = "Allow", Principal = { Service = "cloudwatch.amazonaws.com" }, Action = "SNS:Publish",
+        Resource  = aws_sns_topic.alerts.arn,
+        Condition = { ArnLike = { "aws:SourceArn" = "arn:aws:cloudwatch:${var.region}:${data.aws_caller_identity.me.account_id}:alarm:*" } }
+      },
+      {
+        Sid       = "Budgets", Effect = "Allow", Principal = { Service = "budgets.amazonaws.com" }, Action = "SNS:Publish",
+        Resource  = aws_sns_topic.alerts.arn,
+        Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.me.account_id } }
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role" "budget_stop" {
+  name                 = "${local.name}-budget-stop"
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.me.account_id}:policy/saaradhigo-qa-boundary"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow", Principal = { Service = "budgets.amazonaws.com" }, Action = "sts:AssumeRole",
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.me.account_id } }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "budget_stop" {
+  name = "${local.name}-budget-stop"
+  role = aws_iam_role.budget_stop.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = "ec2:StopInstances", Resource = aws_instance.server.arn },
+      { Effect = "Allow", Action = ["ec2:DescribeInstances", "ec2:DescribeInstanceStatus", "ssm:StartAutomationExecution", "ssm:GetAutomationExecution"], Resource = "*" },
+    ]
+  })
+}
+
+resource "aws_budgets_budget_action" "stop_qa" {
+  budget_name        = var.budget_name
+  action_type        = "RUN_SSM_DOCUMENTS"
+  approval_model     = "AUTOMATIC"
+  notification_type  = "ACTUAL"
+  execution_role_arn = aws_iam_role.budget_stop.arn
+  action_threshold {
+    action_threshold_type  = "PERCENTAGE"
+    action_threshold_value = 100
+  }
+  definition {
+    ssm_action_definition {
+      action_sub_type = "STOP_EC2_INSTANCES"
+      region          = var.region
+      instance_ids    = [aws_instance.server.id]
+    }
+  }
+  subscriber {
+    subscription_type = "SNS"
+    address           = aws_sns_topic.alerts.arn
+  }
+  depends_on = [aws_sns_topic_policy.alerts, aws_iam_role_policy.budget_stop]
 }

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Boot the QA server (arm64 AL2023): Docker with compose, the stack's files, the CloudWatch agent
-# (disk and memory), then deploy.sh. Changing this file replaces the server (immutable host).
+# Boot the QA server (arm64 AL2023): Docker with compose, the database volume, the stack's files,
+# the nightly dump timer, the CloudWatch agent, then deploy.sh. Changing this file replaces the
+# server (immutable host); the database volume is re-attached to the new one.
 set -euo pipefail
 dnf install -y docker jq amazon-cloudwatch-agent
 systemctl enable --now docker
@@ -10,12 +11,50 @@ curl -fsSL -o /usr/libexec/docker/cli-plugins/docker-compose \
 echo "${compose_sha256}  /usr/libexec/docker/cli-plugins/docker-compose" | sha256sum -c -
 chmod +x /usr/libexec/docker/cli-plugins/docker-compose
 
+# The database volume: wait for the attachment, format it only if it is blank (exit code 2 = no
+# filesystem found), never otherwise.
+DEV=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${db_volume}
+for _ in $(seq 1 60); do [ -e "$DEV" ] && break; sleep 5; done
+[ -e "$DEV" ] || { echo "database volume $DEV not attached"; exit 1; }
+rc=0; blkid -p "$DEV" >/dev/null || rc=$?
+if [ "$rc" -eq 2 ]; then mkfs.xfs "$DEV"; elif [ "$rc" -ne 0 ]; then echo "blkid failed ($rc)"; exit 1; fi
+mkdir -p /var/lib/saaradhigo
+echo "$DEV /var/lib/saaradhigo xfs defaults,nofail 0 2" >> /etc/fstab
+mount /var/lib/saaradhigo
+# Docker (so Postgres) never starts without the database volume: otherwise an empty database on
+# the root disk would start, and its nightly dumps would push the real ones out after 7 days.
+mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nRequiresMountsFor=/var/lib/saaradhigo\n' > /etc/systemd/system/docker.service.d/db-volume.conf
+systemctl daemon-reload
+
 mkdir -p /opt/saaradhigo /etc/saaradhigo
 echo '${compose_b64}' | base64 -d > /opt/saaradhigo/compose.yml
 echo '${caddyfile_b64}' | base64 -d > /opt/saaradhigo/Caddyfile
 echo '${deploy_b64}' | base64 -d > /opt/saaradhigo/deploy.sh
-chmod 700 /opt/saaradhigo/deploy.sh
-printf 'REGION=%s\nPREFIX=%s\n' '${region}' '${ssm_prefix}' > /opt/saaradhigo/qa.conf
+echo '${backup_b64}' | base64 -d > /opt/saaradhigo/db-backup.sh
+echo '${restore_b64}' | base64 -d > /opt/saaradhigo/db-restore.sh
+chmod 700 /opt/saaradhigo/*.sh
+printf 'REGION=%s\nPREFIX=%s\nBACKUP_BUCKET=%s\n' '${region}' '${ssm_prefix}' '${backup_bucket}' > /opt/saaradhigo/qa.conf
+
+# Nightly dump at 02:30 IST.
+cat > /etc/systemd/system/saaradhigo-db-backup.service <<'UNIT'
+[Unit]
+Description=Dump the QA database to S3
+[Service]
+Type=oneshot
+ExecStart=/opt/saaradhigo/db-backup.sh
+UNIT
+cat > /etc/systemd/system/saaradhigo-db-backup.timer <<'UNIT'
+[Unit]
+Description=Nightly QA database dump
+[Timer]
+OnCalendar=*-*-* 21:00:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now saaradhigo-db-backup.timer
 
 echo '${cwagent_b64}' | base64 -d > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \

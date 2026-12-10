@@ -296,7 +296,7 @@ jobs:
           pip install --quiet cfn-lint==1.*
           cfn-lint infra/bootstrap/github-oidc.yml
       - name: shell scripts (shellcheck)
-        run: shellcheck infra/scripts/*.sh infra/qa/files/deploy.sh
+        run: shellcheck infra/scripts/*.sh infra/qa/files/*.sh
 
   arm64-image:
     name: validate / arm64 image (Graviton)

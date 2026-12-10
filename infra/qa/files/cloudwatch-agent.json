@@ -3,7 +3,7 @@
     "append_dimensions": { "InstanceId": "${aws:InstanceId}" },
     "aggregation_dimensions": [["InstanceId"]],
     "metrics_collected": {
-      "disk": { "measurement": ["used_percent"], "resources": ["/"] },
+      "disk": { "measurement": ["used_percent"], "resources": ["/", "/var/lib/saaradhigo"] },
       "mem": { "measurement": ["mem_used_percent"] }
     }
   }

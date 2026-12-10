@@ -21,6 +21,11 @@ if [ "$rc" -eq 2 ]; then mkfs.xfs "$DEV"; elif [ "$rc" -ne 0 ]; then echo "blkid
 mkdir -p /var/lib/saaradhigo
 echo "$DEV /var/lib/saaradhigo xfs defaults,nofail 0 2" >> /etc/fstab
 mount /var/lib/saaradhigo
+# Docker (so Postgres) never starts without the database volume: otherwise an empty database on
+# the root disk would start, and its nightly dumps would push the real ones out after 7 days.
+mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nRequiresMountsFor=/var/lib/saaradhigo\n' > /etc/systemd/system/docker.service.d/db-volume.conf
+systemctl daemon-reload
 
 mkdir -p /opt/saaradhigo /etc/saaradhigo
 echo '${compose_b64}' | base64 -d > /opt/saaradhigo/compose.yml

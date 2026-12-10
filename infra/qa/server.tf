@@ -215,11 +215,25 @@ resource "aws_sns_topic_policy" "alerts" {
   arn = aws_sns_topic.alerts.arn
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow", Principal = { Service = "budgets.amazonaws.com" }, Action = "SNS:Publish",
-      Resource  = aws_sns_topic.alerts.arn,
-      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.me.account_id } }
-    }]
+    # This replaces the topic's whole policy: keep the owner's default rights and CloudWatch's
+    # publishing (the alarms), and add Budgets.
+    Statement = [
+      {
+        Sid       = "Owner", Effect = "Allow", Principal = { AWS = "*" }, Resource = aws_sns_topic.alerts.arn,
+        Action    = ["SNS:GetTopicAttributes", "SNS:SetTopicAttributes", "SNS:AddPermission", "SNS:RemovePermission", "SNS:DeleteTopic", "SNS:Subscribe", "SNS:ListSubscriptionsByTopic", "SNS:Publish"],
+        Condition = { StringEquals = { "AWS:SourceOwner" = data.aws_caller_identity.me.account_id } }
+      },
+      {
+        Sid       = "Alarms", Effect = "Allow", Principal = { Service = "cloudwatch.amazonaws.com" }, Action = "SNS:Publish",
+        Resource  = aws_sns_topic.alerts.arn,
+        Condition = { ArnLike = { "aws:SourceArn" = "arn:aws:cloudwatch:${var.region}:${data.aws_caller_identity.me.account_id}:alarm:*" } }
+      },
+      {
+        Sid       = "Budgets", Effect = "Allow", Principal = { Service = "budgets.amazonaws.com" }, Action = "SNS:Publish",
+        Resource  = aws_sns_topic.alerts.arn,
+        Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.me.account_id } }
+      },
+    ]
   })
 }
 

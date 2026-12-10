@@ -15,6 +15,9 @@ services:
     # data; dumped nightly to S3 (db-backup.sh).
     image: postgres:16-alpine
     restart: unless-stopped
+    # SIGINT is Postgres' fast clean shutdown; SIGTERM waits for clients and gets killed at 10 s.
+    stop_signal: SIGINT
+    stop_grace_period: 60s
     env_file: /etc/saaradhigo/db.env
     command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100"]
     volumes:

@@ -146,8 +146,12 @@ Resources:
                 aws:ResourceTag/environment: qa
           - Sid: BudgetStopLookups
             Effect: Allow
-            Action: [ec2:DescribeInstances, ssm:StartAutomationExecution, ssm:GetAutomationExecution]
+            Action: [ec2:DescribeInstances, ssm:GetAutomationExecution]
             Resource: '*'
+          - Sid: BudgetStopAutomationOnly
+            Effect: Allow
+            Action: ssm:StartAutomationExecution
+            Resource: arn:aws:ssm:ap-south-1:*:automation-definition/AWS-StopEC2Instance:*
 
   # ---- production-in ----------------------------------------------------------------------
   DeployRole:
@@ -315,6 +319,20 @@ Resources:
                 Condition:
                   StringNotEquals:
                     ec2:InstanceType: [t4g.micro, t4g.small, t4g.medium]
+              - Sid: NoResizeToLargeServers
+                # A stopped server can be resized: the same cap applies to the new type.
+                Effect: Deny
+                Action: ec2:ModifyInstanceAttribute
+                Resource: '*'
+                Condition:
+                  StringNotEquals:
+                    ec2:Attribute/InstanceType: [t4g.micro, t4g.small, t4g.medium]
+                  'Null':
+                    ec2:Attribute/InstanceType: 'false'
+              - Sid: NoSpotRequests
+                Effect: Deny
+                Action: [ec2:RequestSpotInstances, ec2:RequestSpotFleet, ec2:CreateFleet]
+                Resource: '*'
               - Sid: SmallDatabasesOnly
                 Effect: Deny
                 Action:
@@ -549,6 +567,20 @@ Resources:
                 Condition:
                   StringNotEquals:
                     ec2:InstanceType: [t4g.micro, t4g.small, t4g.medium]
+              - Sid: NoResizeToLargeServers
+                # A stopped server can be resized: the same cap applies to the new type.
+                Effect: Deny
+                Action: ec2:ModifyInstanceAttribute
+                Resource: '*'
+                Condition:
+                  StringNotEquals:
+                    ec2:Attribute/InstanceType: [t4g.micro, t4g.small, t4g.medium]
+                  'Null':
+                    ec2:Attribute/InstanceType: 'false'
+              - Sid: NoSpotRequests
+                Effect: Deny
+                Action: [ec2:RequestSpotInstances, ec2:RequestSpotFleet, ec2:CreateFleet]
+                Resource: '*'
               - Sid: NoPaidExtrasInQa
                 Effect: Deny
                 Action:

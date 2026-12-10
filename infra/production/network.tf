@@ -7,9 +7,11 @@ locals {
   # India keeps its original names; every other market is suffixed.
   name       = var.market == "in" ? "saaradhigo-prod" : "saaradhigo-prod-${var.market}"
   ssm_prefix = var.market == "in" ? "/saaradhigo/production" : "/saaradhigo/production-${var.market}"
-  www_host   = "www${var.host_suffix}.${var.domain}"
-  api_host   = "api${var.host_suffix}.${var.domain}"
-  admin_host = "admin${var.host_suffix}.${var.domain}"
+  # Each country has its own domain (Srini, 9 Dec): saaradhigo.in for India, saaradhigo.com for the USA.
+  domain     = { in = "saaradhigo.in", us = "saaradhigo.com" }[var.market]
+  www_host   = "www.${local.domain}"
+  api_host   = "api.${local.domain}"
+  admin_host = "admin.${local.domain}"
 }
 
 resource "aws_vpc" "main" {

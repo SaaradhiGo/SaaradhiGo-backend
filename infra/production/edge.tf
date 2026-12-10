@@ -1,9 +1,9 @@
-# TLS certificate for www, admin, api (and the apex for India). DNS is at GoDaddy, so validation is a manual step:
+# TLS certificate for the country domain: the apex, www, admin and api. DNS is at GoDaddy, so validation is a manual step:
 # the CNAMEs are an output (and listed in docs/config-required.md); once Srini has added them,
 # the repository variable PRODUCTION_CERT_VALIDATED is set to true and HTTPS comes up.
 resource "aws_acm_certificate" "main" {
   domain_name               = local.www_host
-  subject_alternative_names = concat(var.market == "in" ? [var.domain] : [], [local.api_host, local.admin_host])
+  subject_alternative_names = [local.domain, local.api_host, local.admin_host]
   validation_method         = "DNS"
   lifecycle {
     create_before_destroy = true
@@ -81,7 +81,7 @@ resource "aws_lb_listener" "https" {
   }
 }
 
-# api.saaradhigo.com -> the Django app (HTTP and websockets on one port).
+# api.<domain> -> the Django app (HTTP and websockets on one port).
 resource "aws_lb_listener_rule" "api" {
   count        = var.certificate_validated ? 1 : 0
   listener_arn = aws_lb_listener.https[0].arn
@@ -113,14 +113,14 @@ resource "aws_lb_listener_rule" "web" {
   }
 }
 
-# saaradhigo.com -> www.saaradhigo.com (GoDaddy forwarding does the same for the apex record).
+# <domain> -> www.<domain> (DNS forwarding at the registrar does the same for the apex record).
 resource "aws_lb_listener_rule" "apex" {
   count        = var.certificate_validated ? 1 : 0
   listener_arn = aws_lb_listener.https[0].arn
   priority     = 20
   condition {
     host_header {
-      values = [var.domain]
+      values = [local.domain]
     }
   }
   action {

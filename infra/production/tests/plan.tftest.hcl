@@ -30,9 +30,9 @@ mock_provider "aws" {
 run "india_ap_south_1" {
   command = plan
   variables {
-    market      = "in"
-    region      = "ap-south-1"
-    vpc_cidr    = "10.40.0.0/16"
+    market   = "in"
+    region   = "ap-south-1"
+    vpc_cidr = "10.40.0.0/16"
   }
   assert {
     condition     = aws_vpc.main.cidr_block == "10.40.0.0/16"
@@ -99,10 +99,10 @@ run "india_ap_south_1" {
 run "usa_us_west_2" {
   command = plan
   variables {
-    market      = "us"
-    region      = "us-west-2"
-    vpc_cidr    = "10.41.0.0/16"
-    dr_region   = "us-east-2"
+    market    = "us"
+    region    = "us-west-2"
+    vpc_cidr  = "10.41.0.0/16"
+    dr_region = "us-east-2"
   }
   assert {
     condition     = aws_vpc.main.cidr_block == "10.41.0.0/16"

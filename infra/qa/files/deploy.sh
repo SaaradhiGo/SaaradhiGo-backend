@@ -5,12 +5,17 @@ set -euo pipefail
 # shellcheck source=/dev/null
 source /opt/saaradhigo/qa.conf # REGION, PREFIX, BACKUP_BUCKET (written by user data)
 umask 077
+# Compose env files, one KEY="value" per line: backslashes, quotes and $ are escaped and newlines
+# written as \n, so multi-line values and values containing $ arrive unchanged.
 for kind in backend web; do
   aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX/$kind/" --with-decryption --recursive \
-    --query 'Parameters[*].[Name,Value]' --output text \
-    | while IFS=$'\t' read -r name value; do echo "${name##*/}=$value"; done > "/etc/saaradhigo/$kind.env"
+    --query 'Parameters[*].{n:Name,v:Value}' --output json \
+    | jq -r '.[] | (.n | split("/") | last) as $k
+        | (.v | gsub("\\\\"; "\\\\") | gsub("\""; "\\\"") | gsub("\\$"; "\\$") | gsub("\n"; "\\n")) as $v
+        | "\($k)=\"\($v)\""' > "/etc/saaradhigo/$kind.env"
 done
-# The Postgres container gets the same name, user and password the app connects with.
+# The Postgres container gets the same name, user and password the app connects with (the values
+# keep their quotes, which compose removes in both files).
 env_value() { grep -m1 "^$1=" /etc/saaradhigo/backend.env | cut -d= -f2-; }
 printf 'POSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' \
   "$(env_value DB_NAME)" "$(env_value DB_USER)" "$(env_value DB_PASSWORD)" > /etc/saaradhigo/db.env

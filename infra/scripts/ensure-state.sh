@@ -7,7 +7,7 @@ ENVIRONMENT="$1"
 REGION="$2"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="saaradhigo-tfstate-${ENVIRONMENT}-${ACCOUNT}"
-if ! aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" 2>/dev/null; then
+if ! aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" >/dev/null 2>&1; then
   aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
     --create-bucket-configuration LocationConstraint="$REGION" >/dev/null
   aws s3api put-bucket-versioning --bucket "$BUCKET" --region "$REGION" \

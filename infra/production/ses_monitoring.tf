@@ -1,14 +1,14 @@
 # Email: SES in each market's own region (India ap-south-1, USA us-west-2), so US addresses never
 # pass through India. DKIM CNAMEs and MAIL FROM records are outputs for GoDaddy; each region signs
-# with its own DKIM tokens and has its own MAIL FROM host (mail. / mail-us.). Bounces and complaints go through SNS
+# with its own DKIM tokens and has its own domain and MAIL FROM host (mail.saaradhigo.in / mail.saaradhigo.com). Bounces and complaints go through SNS
 # to the backend's verified webhook, which suppresses the address (servers/notifications/webhooks.py).
 resource "aws_sesv2_email_identity" "domain" {
-  email_identity = var.domain
+  email_identity = local.domain
 }
 
 resource "aws_sesv2_email_identity_mail_from_attributes" "domain" {
   email_identity         = aws_sesv2_email_identity.domain.email_identity
-  mail_from_domain       = "mail${var.host_suffix}.${var.domain}"
+  mail_from_domain       = "mail.${local.domain}"
   behavior_on_mx_failure = "USE_DEFAULT_VALUE"
 }
 

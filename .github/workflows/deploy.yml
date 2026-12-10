@@ -578,7 +578,7 @@ jobs:
           }
           smoke() {
             [ "$SMOKE" != "true" ] && return 0
-            for _ in 1 2 3 4 5; do curl -fsS --max-time 10 https://api.saaradhigo.com/healthz && return 0; sleep 15; done
+            for _ in 1 2 3 4 5; do curl -fsS --max-time 10 https://api.saaradhigo.in/healthz && return 0; sleep 15; done
             return 1
           }
           if rollout "$IMAGE" && smoke; then

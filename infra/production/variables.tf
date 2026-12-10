@@ -24,20 +24,9 @@ variable "market" {
   }
 }
 
-variable "host_suffix" {
-  description = "Appended to the www, api and admin host names: '' for India, '-us' for the USA (the owner confirms the US names)."
-  type        = string
-  default     = ""
-}
-
 variable "vpc_cidr" {
   type    = string
   default = "10.40.0.0/16"
-}
-
-variable "domain" {
-  type    = string
-  default = "saaradhigo.com"
 }
 
 variable "web_ready" {

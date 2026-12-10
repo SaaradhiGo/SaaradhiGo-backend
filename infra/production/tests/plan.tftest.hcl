@@ -16,7 +16,7 @@ mock_provider "aws" {
     defaults = {
       arn = "arn:aws:acm:region:123456789012:certificate/mock"
       domain_validation_options = [{
-        domain_name          = "www.saaradhigo.com", resource_record_name = "_x.www.saaradhigo.com.",
+        domain_name          = "www.saaradhigo.in", resource_record_name = "_x.www.saaradhigo.in.",
         resource_record_type = "CNAME", resource_record_value = "_y.acm-validations.aws."
       }]
     }
@@ -32,7 +32,6 @@ run "india_ap_south_1" {
   variables {
     market      = "in"
     region      = "ap-south-1"
-    host_suffix = ""
     vpc_cidr    = "10.40.0.0/16"
   }
   assert {
@@ -40,12 +39,12 @@ run "india_ap_south_1" {
     error_message = "India VPC CIDR"
   }
   assert {
-    condition     = aws_acm_certificate.main.domain_name == "www.saaradhigo.com"
-    error_message = "India serves www.saaradhigo.com"
+    condition     = aws_acm_certificate.main.domain_name == "www.saaradhigo.in"
+    error_message = "India serves www.saaradhigo.in"
   }
   assert {
-    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.com")
-    error_message = "India's certificate covers the apex domain"
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in") && aws_sesv2_email_identity.domain.email_identity == "saaradhigo.in"
+    error_message = "India's certificate and email identity are on saaradhigo.in"
   }
   assert {
     condition     = aws_db_instance.main.identifier == "saaradhigo-prod-db" && !aws_db_instance.main.multi_az && aws_db_instance.main.storage_encrypted && aws_db_instance.main.deletion_protection && aws_db_instance.main.backup_retention_period == 7 && aws_db_instance.main.instance_class == "db.t4g.small" && aws_db_instance.main.engine_version == "16"
@@ -80,7 +79,7 @@ run "india_ap_south_1" {
     error_message = "No app instances until the web image exists (both health checks must pass)"
   }
   assert {
-    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "admin.saaradhigo.com")
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "admin.saaradhigo.in")
     error_message = "The certificate covers admin."
   }
   assert {
@@ -102,7 +101,6 @@ run "usa_us_west_2" {
   variables {
     market      = "us"
     region      = "us-west-2"
-    host_suffix = "-us"
     vpc_cidr    = "10.41.0.0/16"
     dr_region   = "us-east-2"
   }
@@ -111,8 +109,8 @@ run "usa_us_west_2" {
     error_message = "US VPC CIDR"
   }
   assert {
-    condition     = aws_acm_certificate.main.domain_name == "www-us.saaradhigo.com" && !contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.com")
-    error_message = "USA serves www-us and never claims the apex"
+    condition     = aws_acm_certificate.main.domain_name == "www.saaradhigo.com" && contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.com") && !contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in")
+    error_message = "USA serves saaradhigo.com and never claims India's domain"
   }
   assert {
     condition     = aws_db_instance.main.identifier == "saaradhigo-prod-us-db" && aws_s3_bucket.media.bucket != "saaradhigo-prod-media"
@@ -123,7 +121,7 @@ run "usa_us_west_2" {
     error_message = "USA instances are told they serve the US market"
   }
   assert {
-    condition     = aws_sesv2_email_identity_mail_from_attributes.domain.mail_from_domain == "mail-us.saaradhigo.com"
+    condition     = aws_sesv2_email_identity_mail_from_attributes.domain.mail_from_domain == "mail.saaradhigo.com"
     error_message = "USA has its own MAIL FROM host for its own SES identity in us-west-2"
   }
 }
@@ -139,7 +137,7 @@ run "https_after_certificate_validation" {
     error_message = "HTTPS and the api and www/admin host rules come up once the certificate is validated"
   }
   assert {
-    condition     = anytrue([for c in aws_lb_listener_rule.web[0].condition : contains(flatten([for h in c.host_header : h.values]), "admin.saaradhigo.com")])
+    condition     = anytrue([for c in aws_lb_listener_rule.web[0].condition : contains(flatten([for h in c.host_header : h.values]), "admin.saaradhigo.in")])
     error_message = "admin. goes to the web target group"
   }
   assert {

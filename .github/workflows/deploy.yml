@@ -413,7 +413,7 @@ jobs:
           {
             echo "### QA DNS records for GoDaddy"
             terraform output -json dns_records_for_godaddy | jq -r '.[] | "- \(.type) \(.name) -> \(.value)"'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Backend image (linux/amd64 + linux/arm64), recorded by digest
         if: steps.preflight.outputs.configured == 'true'
         run: |

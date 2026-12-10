@@ -104,6 +104,11 @@ def _revision_payload():
         'environment': os.environ.get('ENVIRONMENT')
         or os.environ.get('RAILWAY_ENVIRONMENT_NAME')
         or 'unknown',
+        # Which host serves this: 'aws' (Terraform sets HOSTING_PLATFORM on the AWS servers) or
+        # 'railway' (Railway injects RAILWAY_ENVIRONMENT_NAME). Lets a check prove which one answers
+        # while QA runs on both.
+        'platform': os.environ.get('HOSTING_PLATFORM')
+        or ('railway' if os.environ.get('RAILWAY_ENVIRONMENT_NAME') else 'unknown'),
         'revision': revision,
         # Which env var or file answered. An operator staring at an unexpected
         # revision needs to know whether they are reading the platform's value or

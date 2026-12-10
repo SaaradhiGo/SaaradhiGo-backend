@@ -8,6 +8,7 @@ data "aws_caller_identity" "me" {}
 resource "aws_ssm_parameter" "backend" {
   for_each = {
     ENVIRONMENT                = "qa"
+    HOSTING_PLATFORM           = "aws"      # /healthz and /version report it (base/health.py)
     DB_HOST                    = "postgres" # the container on the compose network (files/compose.yml)
     DB_NAME                    = "saaradhigo"
     DB_USER                    = "saaradhigo"

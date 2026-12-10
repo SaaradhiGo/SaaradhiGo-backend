@@ -38,3 +38,6 @@ celerybeat-schedule*
 # Terraform working files (init); the lock file is created in CI.
 infra/production/.terraform/
 infra/production/.terraform.lock.hcl
+
+# Written by infra/scripts/backend-image.sh at image build time
+.build-revision

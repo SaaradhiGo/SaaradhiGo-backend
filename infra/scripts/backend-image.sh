@@ -10,6 +10,8 @@ REGION="$2"
 if [ "$PREFIX" = "qa" ]; then REPO=saaradhigo-qa/backend; else REPO=saaradhigo/backend; fi
 URI="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${REGION}.amazonaws.com/${REPO}"
 TAG="${PREFIX}-$(git rev-parse HEAD)"
+# base/health.py reads this file, so /healthz and /version name the commit an AWS image was built from.
+git rev-parse HEAD > .build-revision
 
 digest_of() {
   aws ecr describe-images --region "$REGION" --repository-name "$REPO" --image-ids "imageTag=$1" \

@@ -35,6 +35,12 @@ def _clear_revision_env(monkeypatch):
     monkeypatch.setattr(health, '_BUILD_STAMP', None)
 
 
+@pytest.fixture(autouse=True)
+def _clear_platform_env(monkeypatch):
+    monkeypatch.delenv('HOSTING_PLATFORM', raising=False)
+    monkeypatch.delenv('RAILWAY_ENVIRONMENT_NAME', raising=False)
+
+
 def _get(client, path):
     resp = client.get(path)
     return resp, json.loads(resp.content)
@@ -146,7 +152,7 @@ def test_version_exposes_nothing_sensitive(client, monkeypatch):
     _, body = _get(client, '/version')
 
     assert set(body) == {
-        'service', 'environment', 'revision', 'revision_source',
+        'service', 'environment', 'platform', 'revision', 'revision_source',
         'revision_short', 'build_time',
     }, f'unexpected keys in the version payload: {sorted(body)}'
 
@@ -188,3 +194,30 @@ def test_the_legacy_version_field_survives(client, monkeypatch):
         'the legacy field should now report the resolved revision rather than '
         'only DJANGO_RELEASE'
     )
+
+
+# ---------------------------------------------------------------------------
+# platform: which host answers (QA runs on Railway and AWS side by side)
+# ---------------------------------------------------------------------------
+
+def test_platform_is_aws_when_terraform_sets_it(client, monkeypatch):
+    monkeypatch.setenv('HOSTING_PLATFORM', 'aws')
+    monkeypatch.setenv('RAILWAY_ENVIRONMENT_NAME', 'qa')  # an explicit value wins
+
+    _, body = _get(client, '/version')
+
+    assert body['platform'] == 'aws'
+
+
+def test_platform_is_railway_when_railway_injects_its_name(client, monkeypatch):
+    monkeypatch.setenv('RAILWAY_ENVIRONMENT_NAME', 'qa')
+
+    _, body = _get(client, '/version')
+
+    assert body['platform'] == 'railway'
+
+
+def test_platform_is_unknown_otherwise(client):
+    _, body = _get(client, '/version')
+
+    assert body['platform'] == 'unknown'

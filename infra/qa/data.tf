@@ -3,33 +3,24 @@ resource "random_password" "db" {
   special = false
 }
 
-resource "aws_db_subnet_group" "main" {
-  name       = "${local.name}-db"
-  subnet_ids = aws_subnet.private[*].id
+# Lean QA (Srini, 10 Dec): PostgreSQL 16 runs in a container on the server, its data on this volume
+# rather than the root disk, so a replaced server re-attaches the same database. Never destroyed.
+resource "aws_ebs_volume" "db" {
+  availability_zone = local.azs[0]
+  size              = var.db_volume_gb
+  type              = "gp3"
+  encrypted         = true
+  tags              = { Name = "${local.name}-db" }
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
-# Smallest RDS (plan section 2): PG16, 20 GB, encrypted, 7-day point-in-time restore. QA keeps
-# PITR only: no cross-region copy and no pre-migration snapshot (plan section 7).
-resource "aws_db_instance" "main" {
-  identifier                 = "${local.name}-db"
-  engine                     = "postgres"
-  engine_version             = "16"
-  instance_class             = var.db_instance_class
-  allocated_storage          = 20
-  max_allocated_storage      = 50
-  storage_type               = "gp3"
-  storage_encrypted          = true
-  db_name                    = "saaradhigo"
-  username                   = "saaradhigo"
-  password                   = random_password.db.result
-  multi_az                   = false
-  db_subnet_group_name       = aws_db_subnet_group.main.name
-  vpc_security_group_ids     = [aws_security_group.db.id]
-  backup_retention_period    = 7
-  deletion_protection        = true
-  skip_final_snapshot        = false
-  final_snapshot_identifier  = "${local.name}-db-final"
-  auto_minor_version_upgrade = true
+resource "aws_volume_attachment" "db" {
+  device_name                    = "/dev/sdf"
+  volume_id                      = aws_ebs_volume.db.id
+  instance_id                    = aws_instance.server.id
+  stop_instance_before_detaching = true # Postgres shuts down cleanly before a replacement
 }
 
 # QA documents: private, versioned, encrypted, its own bucket.
@@ -69,6 +60,41 @@ resource "aws_s3_bucket_lifecycle_configuration" "media" {
     filter {}
     noncurrent_version_expiration {
       noncurrent_days = 30
+    }
+  }
+}
+
+# Nightly database dumps (files/db-backup.sh): private, encrypted, each kept 7 days. A dump to
+# import (import/, e.g. the copy of Railway QA's database in Phase 2) is put here too.
+resource "aws_s3_bucket" "backups" {
+  bucket = "${local.name}-db-backups"
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "backups" {
+  bucket = aws_s3_bucket.backups.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "backups" {
+  bucket                  = aws_s3_bucket.backups.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "backups" {
+  bucket = aws_s3_bucket.backups.id
+  rule {
+    id     = "keep-7-days"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 7
     }
   }
 }

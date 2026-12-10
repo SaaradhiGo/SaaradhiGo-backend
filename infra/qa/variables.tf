@@ -18,9 +18,16 @@ variable "instance_type" {
   default = "t4g.medium"
 }
 
-variable "db_instance_class" {
-  type    = string
-  default = "db.t4g.micro"
+variable "db_volume_gb" {
+  description = "The database volume (PostgreSQL data only); the root disk holds the OS and images."
+  type        = number
+  default     = 10
+}
+
+variable "budget_name" {
+  description = "The account's monthly budget, created by Srini in the console; its 100% action stops the QA server."
+  type        = string
+  default     = "saaradhigo-monthly"
 }
 
 variable "alert_email" {

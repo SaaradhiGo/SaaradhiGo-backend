@@ -1,5 +1,5 @@
-# The QA server's stack (infra/qa). deploy.sh exports BACKEND_IMAGE, WEB_IMAGE (digests CI recorded
-# in SSM) and AWS_REGION. Only Caddy publishes ports; Valkey and the app talk on the compose network.
+# The QA server's stack (infra/qa). deploy.sh writes .env beside this file (BACKEND_IMAGE, WEB_IMAGE,
+# AWS_REGION) so any `docker compose` command here works. Only Caddy publishes ports.
 name: saaradhigo
 
 x-logging: &logging
@@ -10,6 +10,22 @@ x-logging: &logging
     awslogs-create-group: "true"
 
 services:
+  postgres:
+    # Lean QA (10 Dec): the database on its own EBS volume, mounted at /var/lib/saaradhigo by user
+    # data; dumped nightly to S3 (db-backup.sh).
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: /etc/saaradhigo/db.env
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100"]
+    volumes:
+      - /var/lib/saaradhigo/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
   valkey:
     # Cache, channel layer and Celery broker; nothing is kept across restarts (QA only).
     image: valkey/valkey:8.0-alpine
@@ -25,7 +41,9 @@ services:
       sh -c "python manage.py collectstatic --noinput &&
       uvicorn base.asgi:application --host 0.0.0.0 --port 8000 --workers 2
       --proxy-headers --forwarded-allow-ips=* --ws-ping-interval 20"
-    depends_on: [valkey]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_started }
     logging: *logging
 
   worker:
@@ -34,7 +52,9 @@ services:
     restart: unless-stopped
     env_file: /etc/saaradhigo/backend.env
     command: ["celery", "-A", "base", "worker", "-B", "-l", "INFO", "--concurrency", "2"]
-    depends_on: [valkey]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_started }
     logging: *logging
 
   web:

@@ -27,7 +27,7 @@ run "qa_single_server" {
     error_message = "The server stops (Postgres shuts down cleanly) before the volume moves"
   }
   assert {
-    condition     = aws_ssm_parameter.backend["DB_HOST"].value == "postgres" && aws_ssm_parameter.backend["DB_SSLMODE"].value == "disable"
+    condition     = aws_ssm_parameter.backend["AWS_S3_PRIVATE_BUCKET_NAME"].value == "saaradhigo-qa-kyc" && aws_ssm_parameter.backend["DB_HOST"].value == "postgres" && aws_ssm_parameter.backend["DB_SSLMODE"].value == "disable"
     error_message = "The app connects to the Postgres container on the compose network"
   }
   assert {
@@ -43,8 +43,8 @@ run "qa_single_server" {
     error_message = "The budget's stop role carries the QA permissions boundary"
   }
   assert {
-    condition     = aws_s3_bucket_public_access_block.media.block_public_policy && aws_s3_bucket_public_access_block.media.restrict_public_buckets
-    error_message = "QA documents bucket is private"
+    condition     = alltrue([for b in aws_s3_bucket_public_access_block.documents : b.block_public_policy && b.restrict_public_buckets]) && length(aws_s3_bucket.documents) == 2
+    error_message = "QA media and KYC buckets are private"
   }
   assert {
     condition     = length(aws_cloudwatch_metric_alarm.qa) == 5

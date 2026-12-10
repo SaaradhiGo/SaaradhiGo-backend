@@ -44,6 +44,7 @@ locals {
 resource "aws_ssm_parameter" "backend" {
   for_each = {
     ENVIRONMENT             = "production"
+    HOSTING_PLATFORM        = "aws" # /healthz and /version report it (base/health.py)
     DB_HOST                 = aws_db_instance.main.address
     DB_NAME                 = aws_db_instance.main.db_name
     DB_USER                 = aws_db_instance.main.username

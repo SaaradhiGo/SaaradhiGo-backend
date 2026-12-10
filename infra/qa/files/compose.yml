@@ -12,8 +12,9 @@ x-logging: &logging
 services:
   postgres:
     # Lean QA (10 Dec): the database on its own EBS volume, mounted at /var/lib/saaradhigo by user
-    # data; dumped nightly to S3 (db-backup.sh).
-    image: postgres:16-alpine
+    # data; dumped nightly to S3 (db-backup.sh). Version 18, as Railway QA runs (18.7): its dumps
+    # restore here. From 18 the image keeps its data in /var/lib/postgresql/18/docker.
+    image: postgres:18-alpine
     restart: unless-stopped
     # SIGINT is Postgres' fast clean shutdown; SIGTERM waits for clients and gets killed at 10 s.
     stop_signal: SIGINT
@@ -21,7 +22,7 @@ services:
     env_file: /etc/saaradhigo/db.env
     command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=100"]
     volumes:
-      - /var/lib/saaradhigo/postgres:/var/lib/postgresql/data
+      - /var/lib/saaradhigo/pg18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s

@@ -3,7 +3,7 @@ resource "random_password" "db" {
   special = false
 }
 
-# Lean QA (Srini, 10 Dec): PostgreSQL 16 runs in a container on the server, its data on this volume
+# Lean QA (Srini, 10 Dec): PostgreSQL 18 (as Railway QA) runs in a container on the server, its data on this volume
 # rather than the root disk, so a replaced server re-attaches the same database. Never destroyed.
 resource "aws_ebs_volume" "db" {
   availability_zone = local.azs[0]

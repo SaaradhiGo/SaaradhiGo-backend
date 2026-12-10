@@ -13,8 +13,8 @@ resource "aws_ssm_parameter" "backend" {
     DB_USER                    = "saaradhigo"
     DB_SSLMODE                 = "disable" # never leaves the server
     REDIS_URL                  = "redis://valkey:6379"
-    AWS_S3_BUCKET_NAME         = aws_s3_bucket.media.bucket
-    AWS_S3_PRIVATE_BUCKET_NAME = aws_s3_bucket.media.bucket
+    AWS_S3_BUCKET_NAME         = aws_s3_bucket.documents["media"].bucket
+    AWS_S3_PRIVATE_BUCKET_NAME = aws_s3_bucket.documents["kyc"].bucket
     BACKEND_URL                = "https://${local.api_host}"
     AWS_S3_REGION              = var.region
     AWS_REGION                 = var.region
@@ -114,7 +114,7 @@ resource "aws_iam_role_policy" "server" {
       { Effect = "Allow", Action = ["ssm:GetParametersByPath", "ssm:GetParameter"],
       Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.me.account_id}:parameter${local.ssm_prefix}/*" },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
-      Resource = [aws_s3_bucket.media.arn, "${aws_s3_bucket.media.arn}/*"] },
+      Resource = flatten([for b in aws_s3_bucket.documents : [b.arn, "${b.arn}/*"]]) },
       # Dumps: write and read for restores; no delete (the bucket's 7-day rule expires them).
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
       Resource = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"] },

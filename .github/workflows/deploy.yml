@@ -15,16 +15,9 @@ on:
       # main takes merge PRs from dev only (main-source.yml); the push that merge makes is
       # the only event that may deploy production (job `deploy` below).
       - main
-      # Feature branches got NO CI at all, so the only way to learn that a
-      # change broke lint, the suite or the Postgres concurrency check was to
-      # push it to dev -- which is also the branch that deploys. The gates are
-      # worth more before that point than after it.
-      #
-      # The deploy job is gated on `github.ref == 'refs/heads/dev'` AND
-      # `github.event_name == 'push'`, so running on a feature branch builds
-      # and tests but cannot deploy anything.
-      - 'feat/**'
-      - 'fix/**'
+      # 11 Dec (owner: "check only what is required"): feature and fix branches are tested by
+      # their pull request into dev (below), not ALSO on every push. A branch with a PR ran the
+      # whole suite twice per push. Open a PR (a draft is fine) to get CI on a branch.
   pull_request:
     branches:
       - dev
@@ -37,6 +30,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  reuse:
+    name: validate / already tested by the PR?
+    # 11 Dec (owner): a merge into dev whose code is byte-for-byte what its pull request already
+    # tested does not run the 23-minute suite and the Postgres checks a second time. Every other
+    # check (lint, SAST, audit, terraform, secret scan, arm64 image) still runs. Never on main:
+    # production always runs everything. The rules are in .github/scripts/pr_already_tested.sh.
+    # No job-level `if` on purpose: a SKIPPED job upstream makes GitHub skip every later job whose
+    # condition is the implicit success() (actions/runner#491), which would silently skip the
+    # production deploys. It always runs; the script answers tested=false unless this is a push to dev.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the ancestry check needs dev's history
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/pr_already_tested.sh "${{ github.sha }}"
+
   lint:
     name: validate / lint, SAST, dependency audit
     runs-on: ubuntu-latest
@@ -65,6 +84,10 @@ jobs:
 
   test:
     name: validate / test suite
+    needs: [reuse]
+    # Runs unless `reuse` proved this exact code passed on its PR (dev only; `reuse` is skipped,
+    # so this runs, on main, PRs and manual runs).
+    if: ${{ !cancelled() && needs.reuse.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     # The suite takes 6-7 min and runs slower on a PR's merge commit while the
     # push run of the same SHA is going; at 10 min the PR run hit the timeout
@@ -127,6 +150,8 @@ jobs:
 
   postgres-concurrency:
     name: validate / postgres concurrency
+    needs: [reuse]
+    if: ${{ !cancelled() && needs.reuse.outputs.tested != 'true' }}
     # Row-lock contention tests only. The `test` job above stays on SQLite and
     # is unchanged; SELECT FOR UPDATE is a no-op there, so the one-driver-one-
     # trip invariant cannot be proven by it. These tests are opted into by
@@ -355,11 +380,18 @@ jobs:
 
   deploy-qa:
     name: deploy QA (AWS ap-south-1, one server)
-    needs: [test, lint, postgres-concurrency, infra-validate, secret-scan, arm64-image]
+    needs: [reuse, test, lint, postgres-concurrency, infra-validate, secret-scan, arm64-image]
     # QA on AWS (plan section 2) from dev only, after every check. The GitHub environment `qa` holds
     # AWS_DEPLOY_ROLE_ARN (the QA OIDC role), AWS_REGION, ALERT_EMAIL and DEPLOY_ENABLED; until
     # DEPLOY_ENABLED is 'true' and the role is set, every step skips and the run stays green.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    # The suite and the Postgres checks either passed here or, for this exact code, on its PR (`reuse`).
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+      needs.lint.result == 'success' && needs.infra-validate.result == 'success' &&
+      needs.secret-scan.result == 'success' && needs.arm64-image.result == 'success' &&
+      ((needs.test.result == 'success' && needs.postgres-concurrency.result == 'success') ||
+       (needs.reuse.outputs.tested == 'true' && needs.test.result == 'skipped' &&
+        needs.postgres-concurrency.result == 'skipped'))
     environment: qa
     runs-on: ubuntu-latest
     timeout-minutes: 60

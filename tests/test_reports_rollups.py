@@ -381,3 +381,18 @@ class TestTestDataExcluded1124:
         compute.rebuild_day(hyd, local)
         after = rollup_totals(hyd, 'trips_completed')
         assert after.get('INR', 0) == before['INR'] - 2
+
+    def test_on_qa_with_the_setting_a_test_riders_trip_counts_and_a_seed_trip_does_not(self, world, geo, settings):
+        # 11 Dec (CTO): QA_FIGURES_INCLUDE_TEST_ACCOUNTS -- every QA rider and driver is a test account.
+        from servers.auth_user.models import TestAccount
+        from servers.ride.models import Trip
+
+        settings.QA_FIGURES_INCLUDE_TEST_ACCOUNTS, settings.IS_PRODUCTION = True, False
+        hyd = geo['IN-TG-HYD']
+        local = compute.local_today(hyd, now=world.trips.hyd[0].completed_at)
+        compute.rebuild_day(hyd, local)
+        before = rollup_totals(hyd, 'trips_completed')
+        TestAccount.objects.create(user=world.trips.hyd[0].user_id)
+        Trip.objects.filter(pk=world.trips.hyd[1].pk).update(is_seed=True)
+        compute.rebuild_day(hyd, local)
+        assert rollup_totals(hyd, 'trips_completed').get('INR', 0) == before['INR'] - 1

@@ -42,6 +42,19 @@ class TestTestTripsNeverCount:
         assert theirs and real_trips(Trip.objects.all()).count() == before - theirs
 
 
+    def test_on_qa_with_the_setting_test_accounts_count(self, geo, world, settings):
+        # 11 Dec (CTO): QA only; production refuses the setting at start-up.
+        from base.test_data import figure_trips
+        from servers.auth_user.models import TestAccount
+
+        settings.QA_FIGURES_INCLUDE_TEST_ACCOUNTS, settings.IS_PRODUCTION = True, False
+        rider = world['rider']
+        before = figure_trips(Trip.objects.all()).count()
+        TestAccount.objects.create(user=rider)
+        assert figure_trips(Trip.objects.all()).count() == before
+        assert real_trips(Trip.objects.all()).count() < before   # the city rule still leaves them out
+
+
 class TestToday:
     def test_one_tile_per_country_in_its_own_currency(self, geo, world):
         _live('IN-TG-HYD', 'US-TX-AUS')

@@ -57,6 +57,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from base.money import charged_fare, normalize_currency
+from base.test_data import test_accounts_count_in_figures
 
 from .models import (
     DailyCityMetrics, DailyDriverSupply, DailyFraud, DailyPayouts, DailyRiderMetrics, DailySafety,
@@ -207,14 +208,20 @@ class _Row(dict):
 
 def _real(prefix=''):
     """Trips that count (owner, 22 and 24 Nov): no seed trips, nothing by a test rider or driver.
-    The same rule as base/test_data.real_trips, as a Q so it also applies through a `trip__` join."""
-    return (~Q(**{f'{prefix}is_seed': True})
-            & Q(**{f'{prefix}user_id__test_account__isnull': True})
+    The same rule as base/test_data.figure_trips, as a Q so it also applies through a `trip__` join
+    (on QA with QA_FIGURES_INCLUDE_TEST_ACCOUNTS, test accounts count; seed trips never do)."""
+    q = ~Q(**{f'{prefix}is_seed': True})
+    if test_accounts_count_in_figures():
+        return q
+    return (q & Q(**{f'{prefix}user_id__test_account__isnull': True})
             & Q(**{f'{prefix}driver_id__user_id__test_account__isnull': True}))
 
 
-#: A person who is not a test account, through a user foreign key named `field`.
+#: A person who is not a test account, through a user foreign key named `field` (everyone on QA
+#: with QA_FIGURES_INCLUDE_TEST_ACCOUNTS).
 def _real_user(field):
+    if test_accounts_count_in_figures():
+        return Q()
     return Q(**{f'{field}__test_account__isnull': True})
 
 

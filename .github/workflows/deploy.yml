@@ -36,7 +36,9 @@ jobs:
     # tested does not run the 23-minute suite and the Postgres checks a second time. Every other
     # check (lint, SAST, audit, terraform, secret scan, arm64 image) still runs. Never on main:
     # production always runs everything. The rules are in .github/scripts/pr_already_tested.sh.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    # No job-level `if` on purpose: a SKIPPED job upstream makes GitHub skip every later job whose
+    # condition is the implicit success() (actions/runner#491), which would silently skip the
+    # production deploys. It always runs; the script answers tested=false unless this is a push to dev.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -47,6 +49,8 @@ jobs:
       tested: ${{ steps.check.outputs.tested }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the ancestry check needs dev's history
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}

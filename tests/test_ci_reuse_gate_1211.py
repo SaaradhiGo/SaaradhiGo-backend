@@ -13,8 +13,18 @@ JOBS = WF['jobs']
 TRIGGERS = WF.get('on') or WF.get(True)   # PyYAML reads the bare key `on` as True
 
 
-def test_reuse_runs_only_for_a_push_to_dev():
-    assert JOBS['reuse']['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
+def test_reuse_always_runs_and_answers_true_only_for_a_push_to_dev():
+    # A skipped job upstream skips every later job on implicit success() (actions/runner#491): a
+    # job-level `if` here would silently skip the production deploys. The script gates instead.
+    assert 'if' not in JOBS['reuse']
+    text = (ROOT / '.github/scripts/pr_already_tested.sh').read_text(encoding='utf-8')
+    assert '[ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF:-}" = "refs/heads/dev" ]' in text
+
+
+def test_no_job_before_the_production_deploys_can_be_skipped_on_main():
+    for job in ('test', 'postgres-concurrency', 'lint', 'infra-validate', 'secret-scan', 'arm64-image', 'reuse'):
+        cond = JOBS[job].get('if', '')
+        assert 'refs/heads/dev' not in cond and "event_name == 'push'" not in cond, job
 
 
 @pytest.mark.parametrize('job', ['deploy', 'deploy-railway'])
@@ -50,6 +60,7 @@ def test_pull_requests_into_dev_still_run_everything():
 def test_the_reuse_script_checks_tree_and_both_jobs():
     script = ROOT / '.github/scripts/pr_already_tested.sh'
     text = script.read_text(encoding='utf-8')
-    assert '^{tree}' in text
+    assert '^{tree}' in text and 'merge-base --is-ancestor' in text
+    assert 'set -e' not in text  # an API or git error falls back to the full suite, never a red job
     assert 'validate / test suite' in text and 'validate / postgres concurrency' in text
     assert '[ "$ok" = "2" ]' in text

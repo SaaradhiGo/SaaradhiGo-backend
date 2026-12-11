@@ -50,6 +50,15 @@ def refresh_city_rollups():
     return refresh_recent()
 
 
+@shared_task(name='command_centre.refresh_city_rollups_today')
+def refresh_city_rollups_today():
+    """Recount the last 24 hours of buckets every quarter hour (`rollups.refresh_today`): every
+    city's local today. Same idempotency and lock as the minute task."""
+    from .rollups import refresh_today
+
+    return refresh_today()
+
+
 @shared_task(name='command_centre.backfill_city_rollups')
 def backfill_city_rollups(days=1):
     """Recount whole days of buckets (nightly: yesterday, for outcomes that

@@ -649,6 +649,11 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'ride.sweep_unaccepted_trips',
         'schedule': _crontab(minute='*/2'),
     },
+    'command-centre-city-rollups-today': {
+        # 11 Dec: every city's local today again, so the header always matches the country cards.
+        'task': 'command_centre.refresh_city_rollups_today',
+        'schedule': _crontab(minute='3,18,33,48'),
+    },
     'command-centre-city-rollups-nightly': {
         # Yesterday again, for trip outcomes after the two-hour window.
         'task': 'command_centre.backfill_city_rollups',

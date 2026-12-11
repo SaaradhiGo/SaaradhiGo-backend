@@ -34,6 +34,8 @@ BUCKET = timedelta(minutes=5)
 #: How far back the minute task recounts. A trip outcome later than this is
 #: picked up by the nightly backfill of the previous day.
 RECOUNT = timedelta(hours=2)
+#: Every city's local "today" starts within the last 24 hours, whatever its time zone (11 Dec).
+TODAY_RECOUNT = timedelta(hours=24)
 LOCK_KEY = 'command_centre:rollups:refresh'
 COUNTS = ('requested', 'accepted', 'cancelled', 'unfulfilled', 'completed',
           'eta_seconds_sum', 'eta_count', 'sos_raised', 'tickets_raised')
@@ -120,6 +122,22 @@ def refresh_recent(now=None):
         return None
     try:
         return refresh(now - RECOUNT, now)
+    finally:
+        cache.delete(LOCK_KEY)
+
+
+def refresh_today(now=None):
+    """Recount the last 24 hours, so every city's local "today" matches its source rows.
+
+    The minute task recounts two hours only, so a rule that changes which trips count (QA's
+    test-account setting, 11 Dec) or a row written late left earlier buckets stale until the nightly
+    run: the All-countries header read 2 requests while the country cards read 5. Shares the minute
+    task's lock; when that run holds it, this one skips and the next quarter-hour retries."""
+    now = now or timezone.now()
+    if not cache.add(LOCK_KEY, '1', timeout=110):
+        return None
+    try:
+        return refresh(now - TODAY_RECOUNT, now)
     finally:
         cache.delete(LOCK_KEY)
 

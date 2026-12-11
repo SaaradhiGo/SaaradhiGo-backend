@@ -24,6 +24,7 @@ Add a new key here when you ship a new feature flag. NEVER put a
 secret in this payload -- the endpoint is unauthenticated by design.
 """
 
+from django.views.decorators.http import require_GET
 from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -90,6 +91,7 @@ def public_config(request):
     )
 
 
+@require_GET
 def markets_json(request):
     """GET /markets.json and /api/v1/markets/: every market's hosts, for the apps and the website
     to choose the API host by the country picked at sign-in (Phase 3). Public; no personal data."""

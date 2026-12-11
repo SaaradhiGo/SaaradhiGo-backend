@@ -82,6 +82,10 @@ DRIVER_LEDGER_PURPOSES = (
     # 23 Nov (India money in whole rupees end to end): the append-only line that takes a stored INR
     # trip or day from paise to whole rupees (`round_inr_money_to_rupees`), keyed TRIP_<id> or DAY_<date>.
     'whole_rupee_correction',
+    # 11 Dec (AWS QA review): the rider's tip, 100% to the driver (`card_hold._credit_driver`), and a
+    # toll paid back on an approved claim (`toll_claims`). Both credit the driver's wallet; without them
+    # here the statement and the earnings card missed money the wallet held ($10.64 of tips on QA).
+    'tip', 'toll_claim_paid_back',
 )
 
 #: `model label -> ORM lookup(s) reaching GeoNode.path`. One table, so a view

@@ -111,6 +111,8 @@ ENTRY_KINDS = {
     'refund_rejected_withdrawal': 'withdrawal_rejected',
     'refund_failed_withdrawal': 'withdrawal_returned',
     'refund_reversed_withdrawal': 'withdrawal_reversed',
+    'tip': 'tip',
+    'toll_claim_paid_back': 'toll_claim_paid_back',
 }
 
 #: What a statement line is called, by wallet purpose. The console and the driver app show this text
@@ -173,6 +175,8 @@ ENTRY_LABELS = {
     'platform_fee': 'Platform fee (the day)',
     'platform_fee_refund': 'Platform fee refunded',
     'whole_rupee_correction': 'Rounded to whole rupees',
+    'tip': 'Tip from the rider (100% to you)',
+    'toll_claim_paid_back': 'Toll paid back',
     'withdrawal': 'Withdrawal requested',
     'refund_rejected_withdrawal': 'Withdrawal rejected (returned)',
     'refund_failed_withdrawal': 'Payout failed (returned)',

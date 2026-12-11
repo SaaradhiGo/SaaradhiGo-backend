@@ -153,8 +153,20 @@ def test_every_issued_receipt_adds_up_on_the_pdf_and_the_screen(market, settings
         shown = TripDetailSerializer(trip, context={'request': request}).data['invoice']['breakdown']
         assert shown == inv
         # The PDF builds, and names no company that is not configured.
-        pdf = _build_receipt_pdf(receipt)
+        import re
+
+        import reportlab.platypus as platypus
+
+        tables, real = [], platypus.Table
+        with mock.patch.object(platypus, 'Table', lambda d, *a, **k: (tables.append(d), real(d, *a, **k))[1]):
+            pdf = _build_receipt_pdf(receipt)
         assert pdf and b'SaaradhiGo Mobility' not in pdf
+        if receipt.currency == 'USD':
+            cells = [str(c) for t in tables for r in t for c in r]
+            assert any('\$' in c for c in cells) and 'Amount' in cells and 'Amount (USD)' not in cells
+            assert not [c for c in cells if re.fullmatch(r'[-+]?\d+\.\d\d', c)]
+            assert '(USD)' not in receipt.html_body
+            assert not re.search(r'>[-+]?\d+\.\d\d<', receipt.html_body)
         # The email lists the taxable value and the included tax (India); a US receipt has none.
         if receipt.currency == 'INR':
             assert 'Taxable value' in receipt.html_body and '(included)' in receipt.html_body

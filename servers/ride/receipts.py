@@ -43,7 +43,8 @@ def format_money(amount, currency=DEFAULT_CURRENCY, with_symbol=True):
     sign, never "INR" or paise ("₹919", "-₹1"). A receipt issued before whole rupees, whose tax
     carries paise, keeps them so its lines still add up. Other currencies are unchanged."""
     if not whole_units(currency):
-        return _format_money(amount, currency, with_symbol=with_symbol)
+        # 12 Dec review: dollars always carry the symbol ("$23.65"), never a bare "23.65".
+        return _format_money(amount, currency)
     value = Decimal(str(amount if amount is not None else 0))
     if value != value.to_integral_value():
         return _format_money(value, currency)
@@ -52,8 +53,8 @@ def format_money(amount, currency=DEFAULT_CURRENCY, with_symbol=True):
 
 
 def amount_heading(currency):
-    """The amount column's heading: "Amount" where every amount carries its sign (India)."""
-    return 'Amount' if whole_units(currency) else f'Amount ({currency})'
+    """The amount column's heading: "Amount" everywhere, as every amount carries its currency sign."""
+    return 'Amount'
 
 
 # ---------------------------------------------------------------------------

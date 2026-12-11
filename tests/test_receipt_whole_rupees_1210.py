@@ -4,6 +4,7 @@ AWS QA receipt QA-DTS/2026-27/000009 read "Amount (INR)", "60.00" and a line "Fa
 the demand line was rounded on its own, so the snapshot fell one rupee short of the total and the
 gap became a line. Rounding now goes into the largest fare line and amounts read "₹919".
 """
+import re
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -47,5 +48,26 @@ def test_rupees_read_whole_with_the_sign():
     assert amount_heading('INR') == 'Amount'
     # A pre-whole-rupee receipt keeps its paise so it still adds up; dollars are unchanged.
     assert format_money(D('8.71'), 'INR') == '₹8.71'
-    assert format_money(D('18.40'), 'USD', with_symbol=False) == '18.40'
-    assert amount_heading('USD') == 'Amount (USD)'
+    assert format_money(D('18.40'), 'USD', with_symbol=False) == '$18.40'
+    assert amount_heading('USD') == 'Amount'
+
+
+def test_a_us_statement_csv_reads_in_dollars_with_no_bare_number():
+    import csv
+    import io
+
+    from test_statement_sum_1202 import _st
+
+    from servers.driver.earnings_history import statement_csv
+
+    st = _st(currency='USD', country='US', fee_column=True, tips_enabled=True)
+    st['trips'][0].update(fare='23.65', fee='1.50', tip='2.00', earned='24.15')
+    text = statement_csv(st)
+    rows = list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
+    trip = rows[rows.index(['Trips']) + 2]
+    assert '$23.65' in trip and '$1.50' in trip and '$24.15' in trip
+    assert '(USD)' not in text
+    money = [c for r in rows for c in r if re.fullmatch(r'[-−+]?\d+\.\d\d', c)]
+    assert money == []
+
+

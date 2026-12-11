@@ -353,6 +353,8 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # Writes CityRollup rows only; no trip, money or status.
         'command_centre.refresh_city_rollups',
         'command_centre.backfill_city_rollups',
+        # 11 Dec: the last 24 hours every quarter hour (every city's local today); same lock and rows.
+        'command_centre.refresh_city_rollups_today',
         # Unpaid trips (hourly, beat, 15 Nov ruling). acks_late is safe: the driver's settlement is
         # one per trip, checked under the wallet lock; a card retry counts the attempt before it
         # charges, is at most one per 6 hours, and Stripe's idempotency key is per trip and attempt,

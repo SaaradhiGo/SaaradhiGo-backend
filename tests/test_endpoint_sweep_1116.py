@@ -36,6 +36,7 @@ PUBLIC = {
     'api/v1/sharing/public/': 'share link (token)', 'api/v1/sharing/sms/inbound/': 'SMS webhook',
     'api/v1/driver/driver/documents/view/': 'signed document ticket',
     'api/v1/platform/driver-applications/': 'pre-launch driver application (17 Nov, throttled)',
+    'markets.json': 'market hosts, GET only (Phase 3)', 'api/v1/markets/': 'market hosts, GET only (Phase 3)',
 }
 WEBHOOKS = ('webhook', 'webhooks/', 'sms/inbound')
 

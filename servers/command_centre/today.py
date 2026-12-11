@@ -61,15 +61,24 @@ def _link(path, code):
     return f"{path}{'&' if '?' in path else '?'}scope={code}"
 
 
-def today(user, cities, now=None, date_range=None):
-    """`date_range`: (first, last) local days (23 Nov date presets); None means today."""
+def country_tiles(cities, now=None, date_range=None, money=False):
+    """One tile per country over `cities`, counts and money totals only (no city, no person)."""
+    return today(None, cities, now=now, date_range=date_range, money=money)['countries']
+
+
+def today(user, cities, now=None, date_range=None, money=None, remote=False):
+    """`date_range`: (first, last) local days (23 Nov date presets); None means today.
+    `remote`: add the tiles of markets other deployments serve (Phase 3, `federation`)."""
     now = now or timezone.now()
-    money = granted(user, 'finance.read')[0]
+    if money is None:
+        money = granted(user, 'finance.read')[0]
+    from base.deployment_markets import node_market, serves
+    cities = [c for c in cities if serves(node_market(c.path))]   # another market's tile comes from its own deployment
     contexts = city_contexts(cities)
     window = ('range', *date_range) if date_range else 'today'
     rows = measure(contexts, window, now, previous=False) if cities else {}
     live = live_counts(cities, user) if cities else {}
-    approvals = _approvals_by_city(user, cities)
+    approvals = _approvals_by_city(user, cities) if user is not None else {}
 
     countries = {}
     names = {n.code: n.name for n in GeoNode.objects.filter(kind='country')}
@@ -96,6 +105,8 @@ def today(user, cities, now=None, date_range=None):
         if city.status != ACTIVE:
             continue
         t['live_cities'] += 1
+        if user is None:
+            continue   # totals only: no per-city actions
         payouts = row['queues'].get('withdrawals_pending', {}).get('now', 0) if money else None
         # 25 Nov (owner): the label follows its count, "1 approval waiting", "2 approvals waiting".
         def act(key, count, one, many, link, **extra):
@@ -130,12 +141,16 @@ def today(user, cities, now=None, date_range=None):
 
     for t in countries.values():
         t['completion_rate'] = round(100 * t['completed'] / t['requests']) if t['requests'] else None
+    tiles = sorted(countries.values(), key=lambda c: (-c['live_cities'], c['name']))
+    if remote:
+        from .federation import remote_tiles
+        tiles += remote_tiles(money, date_range)
     out_cities.sort(key=lambda c: (-c['waiting'], c['name']))
     return {
         'generated_at': now.isoformat(),
         'range': ({'from': date_range[0].isoformat(), 'to': date_range[1].isoformat()} if date_range else None),
         'refresh': REFRESH_WORDS + (' · QA: test accounts included' if _test_accounts_count() else ''),
-        'countries': sorted(countries.values(), key=lambda c: (-c['live_cities'], c['name'])),
+        'countries': tiles,
         'cities': out_cities,
         'all_clear': not any(c['waiting'] for c in out_cities),
         'money': money,

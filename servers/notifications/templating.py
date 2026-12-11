@@ -61,6 +61,10 @@ def validate(*, body, subject='', title='', variables=(), personal_variables=())
     return problems
 
 
+#: Variables that would put a place on a locked screen; a push never shows them.
+PUSH_PLACE_VARIABLES = frozenset({'scope', 'city', 'zone', 'address', 'pickup', 'destination'})
+
+
 def render(text, values):
     """Substitute `{name}`. A missing variable raises; extras are ignored."""
     values = values or {}

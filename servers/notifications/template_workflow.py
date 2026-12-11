@@ -19,6 +19,7 @@ names what is missing. It is checked when the maker submits AND again when the c
 approves, because the registration may have changed in between.
 """
 
+import re
 import hashlib
 import json
 import logging
@@ -143,6 +144,9 @@ def registration_problems(channel, country, body, registrations):
     return problems
 
 
+PUSH_PLACE_VARIABLES = templating.PUSH_PLACE_VARIABLES
+
+
 def activation_problems(template):
     """Everything stopping `template` from going live, as `[{code, field, message}]`."""
     problems = []
@@ -158,6 +162,12 @@ def activation_problems(template):
         add('TEMPLATE_INVALID', 'subject', 'An email template needs a subject.')
     if template.channel in (PUSH, IN_APP) and not template.title.strip():
         add('TEMPLATE_INVALID', 'title', 'A push or in-app template needs a title.')
+    if template.channel == PUSH:
+        used = set(re.findall(r'\{(\w+)\}', f'{template.title} {template.body}'))
+        banned = sorted(used & (set(template.personal_variables or ()) | PUSH_PLACE_VARIABLES))
+        if banned:
+            add('TEMPLATE_INVALID', 'body', 'Push text shows on a locked screen, so it cannot '
+                f'use names, places or phones: remove {{{banned[0]}}}.')
     if template.category == PROMOTIONAL and template.personal_variables:
         add('TEMPLATE_INVALID', 'personal_variables',
             'A promotional template cannot use personal variables.')

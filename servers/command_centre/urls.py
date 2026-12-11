@@ -4,7 +4,7 @@ from .views import (
     admin_engineering_health,
     admin_today,
     acknowledge_alert, admin_list_alerts, admin_needs_action, admin_overview, admin_places,
-    admin_pulse, admin_viewing, change_threshold, list_thresholds,
+    admin_pulse, admin_viewing, change_threshold, federation_totals, list_thresholds,
 )
 
 urlpatterns = [
@@ -21,4 +21,6 @@ urlpatterns = [
     path('admin/today/', admin_today, name='command_centre_today'),
     path('admin/pulse/', admin_pulse, name='command_centre_pulse'),
     path('admin/viewing/', admin_viewing, name='command_centre_viewing'),
+    # Phase 3: deployment to deployment, signed with the service key (federation.py); not an operator route.
+    path('federation/totals/', federation_totals, name='command_centre_federation_totals'),
 ]

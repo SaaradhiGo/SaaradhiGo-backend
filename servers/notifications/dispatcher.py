@@ -156,6 +156,8 @@ def enqueue(user, template, context, *, idempotency_key, source, campaign=None, 
         city=city if city is not None else recipients.city_of(user),
         recipient_user_id=user.pk, recipient_masked=recipients.masked_for(user, template.channel),
         source=(source or template.key)[:120], campaign=campaign, idempotency_key=key)
+    if template.channel == 'push':  # templates saved before the push rule: no place on a lock screen
+        context = {**context, **{k: 'your area' for k in templating.PUSH_PLACE_VARIABLES if k in context}}
     try:
         body = templating.render(template.body, context)
         subject = templating.render(template.subject, context) if template.subject else ''
@@ -163,6 +165,9 @@ def enqueue(user, template, context, *, idempotency_key, source, campaign=None, 
         if template.locale.startswith('en') and not (template.channel == 'sms' and template.country == 'IN'):
             from base.words import agree  # 25 Nov: "expires in 1 days" -> "1 day"
             body, subject, title = agree(body), agree(subject), agree(title)
+        if template.channel == 'push':
+            from servers.auth_user.services import push_safe
+            body, title = push_safe(body), push_safe(title)
     except templating.MissingVariable as exc:
         return _create(base, Decision(FAILED, '', config.effective_provider(
             template.channel, country)[0]), error=str(exc))

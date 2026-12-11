@@ -583,7 +583,7 @@ jobs:
           [ "$ID" != "None" ] || { echo "::error::no worker instance in service"; exit 1; }
           REGISTRY="${IMAGE%%/*}"
           CMD=$(aws ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript --timeout-seconds 1800 \
-            --parameters "commands=[\"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py migrate --noinput\"]" \
+            --parameters "commands=[\"set -e\",\"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py migrate --noinput\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py check_deployment_markets\"]" \
             --query Command.CommandId --output text)
           STATUS=Pending
           for _ in $(seq 1 180); do

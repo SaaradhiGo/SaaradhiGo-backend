@@ -154,6 +154,9 @@ class customUser(AbstractUser):
         # a post_save receiver. Inside one transaction, so the flag cannot
         # end up flipped with the row missing -- a savepoint when the
         # caller is already in one, and a few microseconds otherwise.
+        if self._state.adding and self.role in ('rider', 'driver'):
+            from base.deployment_markets import require_phone
+            require_phone(self.phone_number)
         with transaction.atomic():
             super().save(*args, **kwargs)
 

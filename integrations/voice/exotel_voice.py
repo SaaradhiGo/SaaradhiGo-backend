@@ -33,7 +33,7 @@ class ExotelVoice:
         self.key = getattr(settings, 'EXOTEL_API_KEY', '') or ''
         self.token = getattr(settings, 'EXOTEL_API_TOKEN', '') or ''
         self.caller_id = getattr(settings, 'EXOTEL_CALLER_ID', '') or ''
-        self.host = (getattr(settings, 'EXOTEL_SUBDOMAIN', '') or 'api.exotel.com').strip().strip('/')
+        self.host = (getattr(settings, 'EXOTEL_SUBDOMAIN', '') or 'api.in.exotel.com').strip().strip('/')
         if not (self.sid and self.key and self.token and self.caller_id):
             raise CallingUnavailable('exotel voice is not configured')
 

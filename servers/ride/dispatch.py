@@ -538,7 +538,7 @@ def _enqueue_offer_pushes(driver_ids, trip_id, rider_name, offer=None):
             send_push_notification_task.delay(
                 user_id,
                 'New Ride Request',
-                f'New ride request from {rider_name}',
+                'You have a new ride request.',
                 _offer_push_data(trip_id, offer),
             )
             queued += 1

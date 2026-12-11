@@ -5,6 +5,7 @@ a Celery task and returns immediately. The actual FCM round-trip runs in
 the worker so request/WS handlers don't block on Google's latency.
 """
 
+import re
 import logging
 
 from celery import shared_task
@@ -79,6 +80,15 @@ def send_push_notification_task(self, user_id, title, body, data=None):
             return False
 
 
+_PUSH_PHONE = re.compile(r'\+\d[\d \-]{7,}\d|\b\d{10,}\b|\b\d{5} \d{5}\b')
+
+
+def push_safe(text):
+    """Push text shows on a locked screen: never a phone number (names and places are kept
+    out at the call sites and in push templates)."""
+    return _PUSH_PHONE.sub('a number', text or '')
+
+
 def send_push_notification(user, title, body, data=None):
     """Sync facade — enqueue an FCM task and return immediately.
 
@@ -96,6 +106,7 @@ def send_push_notification(user, title, body, data=None):
         logger.info(f"User {user_id} has no FCM token. Skipping push notification.")
         return False
 
+    title, body = push_safe(title), push_safe(body)
     try:
         send_push_notification_task.delay(user_id, title, body, data or {})
         return True

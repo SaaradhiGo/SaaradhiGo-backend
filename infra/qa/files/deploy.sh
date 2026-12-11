@@ -36,5 +36,7 @@ if [ -n "$WEB_IMAGE" ]; then SERVICES+=(web); fi
 docker compose pull "${SERVICES[@]}"
 docker compose up -d --wait postgres valkey
 docker compose run --rm --no-deps backend python manage.py migrate --noinput
+# Phase 3: refuse to start on a database holding another market's rows (DEPLOYMENT_MARKETS).
+docker compose run --rm --no-deps backend python manage.py check_deployment_markets
 docker compose up -d --remove-orphans "${SERVICES[@]}"
 docker image prune -af --filter until=168h >/dev/null

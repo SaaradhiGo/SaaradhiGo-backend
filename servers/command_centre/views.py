@@ -38,8 +38,8 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Q
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from base.utils import error_response, success_response
 from servers.admin_access.access import scope_paths
@@ -571,9 +571,41 @@ def admin_today(request):
             first, last = _date.fromisoformat(raw_from or ''), _date.fromisoformat(raw_to or '')
         except ValueError:
             return error_response(code='INVALID_RANGE', message='Give date_from and date_to as YYYY-MM-DD.',
-                                  status_code=status.HTTP_400_BAD_REQUEST)
+                                  field='date_from', issue='Not a date', status=status.HTTP_400_BAD_REQUEST)
         if last < first or (last - first).days + 1 > 366:
             return error_response(code='INVALID_RANGE', message='The range is ordered and at most 12 months.',
-                                  status_code=status.HTTP_400_BAD_REQUEST)
+                                  field='date_to', issue='Out of order or too long', status=status.HTTP_400_BAD_REQUEST)
         date_range = (first, last)
-    return success_response(today(request.user, cities, date_range=date_range), status.HTTP_200_OK)
+    # Phase 3: only an unrestricted caller on "All countries" sees other deployments' totals.
+    remote = scope_paths(request.user) is None and (_node is None or _node.kind == 'global')
+    return success_response(today(request.user, cities, date_range=date_range, remote=remote), status.HTTP_200_OK)
+
+
+@api_view(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def federation_totals(request):
+    """GET federation/totals/?date_from=&date_to=  This deployment's markets' totals, for another
+    deployment's "All countries" tiles (Phase 3). Signed with the service key; counts and money
+    totals only. Unsigned, stale or with no key configured: 404, so the route does not advertise."""
+    from datetime import date as _date
+
+    from .federation import local_totals, verify
+
+    if request.method != 'GET' or not verify(request):
+        return error_response(code='NOT_FOUND', message='Not found.', field='', issue='Not found',
+                              status=status.HTTP_404_NOT_FOUND)
+    raw_from, raw_to = request.query_params.get('date_from'), request.query_params.get('date_to')
+    date_range = None
+    if raw_from and raw_to:
+        try:
+            date_range = (_date.fromisoformat(raw_from), _date.fromisoformat(raw_to))
+        except ValueError:
+            return error_response(code='INVALID_RANGE', message='Give date_from and date_to as YYYY-MM-DD.',
+                                  field='date_from', issue='Not a date', status=status.HTTP_400_BAD_REQUEST)
+        if date_range[1] < date_range[0] or (date_range[1] - date_range[0]).days + 1 > 366:
+            return error_response(code='INVALID_RANGE', message='The range is ordered and at most 12 months.',
+                                  field='date_to', issue='Out of order or too long', status=status.HTTP_400_BAD_REQUEST)
+    from django.http import JsonResponse
+    return JsonResponse({'markets': local_totals(date_range)})

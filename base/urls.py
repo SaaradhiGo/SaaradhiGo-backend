@@ -1,6 +1,6 @@
 from django.urls import path, include
 
-from base.config_view import public_config
+from base.config_view import markets_json, public_config
 from base.health import api_root, healthz, version
 from servers.urls import urlpatterns as api_urls
 
@@ -29,5 +29,8 @@ urlpatterns = [
     # Public client-config: feature flags the mobile + web apps read at
     # startup. Unauthenticated by design; do NOT add secrets here.
     path('api/v1/config/', public_config),
+    # Phase 3: every market's hosts (base/deployment_markets.py). Public; no personal data.
+    path('markets.json', markets_json),
+    path('api/v1/markets/', markets_json),
     path('api/v1/', include(api_urls)),
 ]

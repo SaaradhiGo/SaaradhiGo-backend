@@ -183,7 +183,9 @@ class Command(BaseCommand):
             if wallet is None or wallet.currency != CURRENCY:
                 continue
             net = defaultdict(int)
-            for ref, t, m in driver_rows(driver, CURRENCY).values_list('reference_id', 'txn_type', 'amount_minor'):
+            # Tips and tolls paid back are the rider's / the road's own amounts (11 Dec): never rounded.
+            rows = driver_rows(driver, CURRENCY).exclude(purpose__in=('tip', 'toll_claim_paid_back'))
+            for ref, t, m in rows.values_list('reference_id', 'txn_type', 'amount_minor'):
                 if ref and ref.startswith(('TRIP_', 'DAY_')):
                     net[ref] += _signed(t, m)
             for ref, v in sorted(net.items()):

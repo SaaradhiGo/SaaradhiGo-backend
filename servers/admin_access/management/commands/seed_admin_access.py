@@ -177,8 +177,7 @@ class Command(BaseCommand):
         # GEO is ordered parents-first, so a parent always exists.
         from base.deployment_markets import serves
         for kind, code, name, parent_code, status in GEO:
-            market = code.split('-')[0] if kind != GLOBAL else None
-            if not serves(market):
+            if kind != GLOBAL and not serves(code.split('-')[0]):
                 continue   # Phase 3: an India deployment seeds no US places, and the reverse
             parent = nodes.get(parent_code)
             node = GeoNode.objects.filter(code=code).first()

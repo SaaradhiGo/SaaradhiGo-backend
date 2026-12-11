@@ -987,12 +987,27 @@ IS_PRODUCTION = ENVIRONMENT.strip().lower() == 'production'
 # supported market. Other markets' cities, zones, riders, drivers and trips are refused, and
 # `check_deployment_markets` fails a deploy whose database holds them (base/deployment_markets.py).
 DEPLOYMENT_MARKETS = os.environ.get('DEPLOYMENT_MARKETS', '')
-for _m in (c.strip().upper() for c in DEPLOYMENT_MARKETS.split(',') if c.strip()):
-    if _m not in ('IN', 'US'):
-        from django.core.exceptions import ImproperlyConfigured as _Improper
-        raise _Improper(f'DEPLOYMENT_MARKETS names an unknown market: {_m}')
 # Every market's hosts as JSON, overriding the built-in list for this ENVIRONMENT (markets.json).
 MARKETS_DIRECTORY = os.environ.get('MARKETS_DIRECTORY', '')
+def _check_markets():
+    from django.core.exceptions import ImproperlyConfigured
+
+    from base.countries import COUNTRIES as _countries
+    for _m in (c.strip().upper() for c in DEPLOYMENT_MARKETS.split(',') if c.strip()):
+        if _m not in _countries:
+            raise ImproperlyConfigured(f'DEPLOYMENT_MARKETS names an unknown market: {_m}')
+    if MARKETS_DIRECTORY:
+        import json as _json
+        try:
+            _data = _json.loads(MARKETS_DIRECTORY)
+            assert isinstance(_data, dict) and all(
+                isinstance(e, dict) and {'api_base', 'web', 'admin'} <= set(e) for e in _data.values())
+        except (ValueError, AssertionError):
+            raise ImproperlyConfigured('MARKETS_DIRECTORY must be JSON {code: {api_base, web, admin}}') from None
+_check_markets()
+# The service key other deployments sign their totals requests with (comma-separated for rotation;
+# the first signs). Unset: no totals are served or fetched (servers/command_centre/federation.py).
+FEDERATION_KEY = os.environ.get('FEDERATION_KEY', '')
 
 # ---------------------------------------------------------------------------
 # Admin access: closing the legacy path
@@ -1533,15 +1548,12 @@ except ValueError:
 TWILIO_VOICE_NUMBER = os.environ.get('TWILIO_VOICE_NUMBER', '')
 # Exotel Voice for India (16 Nov): CALL_BRIDGE_PROVIDERS {"IN": "exotel"} once these are set.
 # EXOTEL_SUBDOMAIN: api.in.exotel.com (Mumbai) so India's calls and numbers stay in India (Phase 3,
-# 11 Dec). Production refuses the Singapore cluster (api.exotel.com) once Exotel is configured.
+# 11 Dec). A production deploy serving India with another cluster fails `check_deployment_markets`.
 EXOTEL_ACCOUNT_SID = os.environ.get('EXOTEL_ACCOUNT_SID', '')
 EXOTEL_API_KEY = os.environ.get('EXOTEL_API_KEY', '')
 EXOTEL_API_TOKEN = os.environ.get('EXOTEL_API_TOKEN', '')
 EXOTEL_CALLER_ID = os.environ.get('EXOTEL_CALLER_ID', '')
 EXOTEL_SUBDOMAIN = os.environ.get('EXOTEL_SUBDOMAIN', 'api.in.exotel.com')
-if IS_PRODUCTION and EXOTEL_API_KEY and EXOTEL_SUBDOMAIN != 'api.in.exotel.com':
-    from django.core.exceptions import ImproperlyConfigured as _Improper
-    raise _Improper('EXOTEL_SUBDOMAIN must be api.in.exotel.com: India call data stays in India.')
 EXOTEL_SOS_FLOW_ID = os.environ.get('EXOTEL_SOS_FLOW_ID', '')
 # 13 Nov: direct SMS (sign-in codes, shares, SOS, pages) per market, JSON {"IN": "msg91", "US":
 # "twilio"}. A market not listed keeps AWS SNS. MSG91 needs, per kind in base/sms_templates.py, a
@@ -1885,6 +1897,8 @@ if SENTRY_DSN:
 
     if original_live_receivers:
         Signal._live_receivers = original_live_receivers
+    # Each deployment has its own Sentry project (its own SENTRY_DSN); the tag names its markets.
+    sentry_sdk.set_tag('markets', DEPLOYMENT_MARKETS or 'all')
 
 
 # ---------------------------------------------------------------------------

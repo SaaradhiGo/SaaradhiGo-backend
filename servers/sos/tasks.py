@@ -42,14 +42,11 @@ def dispatch_sos(self, sos_id):
         return False
 
     title = "SOS — immediate response required"
-    body_lines = [
-        f"SOS #{event.id} ({event.event_type}) by {event.user_label or 'unknown'}",
-    ]
+    # No name, place or phone in push text: responders open the console for details.
+    body_lines = [f"SOS #{event.id} ({event.event_type})"]
     if event.trip_id:
         body_lines.append(f"Trip #{event.trip_id}")
-    if event.latitude and event.longitude:
-        body_lines.append(f"Loc: {event.latitude},{event.longitude}")
-    body = " | ".join(body_lines)
+    body = " | ".join(body_lines + ["Open the console"])
 
     # 1. Ops on-call push.
     try:

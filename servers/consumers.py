@@ -2428,7 +2428,7 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             send_push_notification(
                 trip.user_id, 
                 "Ride Accepted", 
-                f"{driver.public_name} has accepted your ride.",
+                "Your driver has accepted your ride.",
                 {"trip_id": str(trip.id), "type": "ride_accepted"}
             )
 

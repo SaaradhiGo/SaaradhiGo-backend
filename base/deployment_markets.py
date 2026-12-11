@@ -39,7 +39,7 @@ class MarketNotServed(APIException):
     def __init__(self, code, what='This'):
         self.market = code
         country = COUNTRIES.get(code)
-        name = country.name if country else code or 'that country'
+        name = country.name if country else 'that country'
         host = (directory_entry(code) or {}).get('web')
         where = f' It is served at {host}.' if host else ''
         super().__init__(f'{what} belongs to {name}, which this SaaradhiGo service does not serve.{where}')
@@ -54,18 +54,42 @@ def parse(value):
     return codes
 
 
+def explicit():
+    """The markets named by DEPLOYMENT_MARKETS; () when unset."""
+    return parse(getattr(settings, 'DEPLOYMENT_MARKETS', ''))
+
+
 def markets():
     """The markets served here. Unset means every supported market (one deployment for all)."""
-    return parse(getattr(settings, 'DEPLOYMENT_MARKETS', '')) or tuple(COUNTRIES)
+    return explicit() or tuple(COUNTRIES)
+
+
+def normalize(code):
+    return str(code or '').strip().upper()
 
 
 def serves(code):
-    return not code or code in markets()
+    """Unset serves everything, as before. Set: only the named markets; no code passes."""
+    code = normalize(code)
+    if not explicit():
+        return True
+    return bool(code) and code in explicit()
 
 
 def require(code, what='This'):
     if not serves(code):
-        raise MarketNotServed(code, what)
+        raise MarketNotServed(normalize(code) or None, what)
+
+
+#: Account placeholders that are not phone numbers (email sign-up, invitations).
+PLACEHOLDER_PREFIXES = ('email-', 'inv-')
+
+
+def require_phone(phone, what='This phone number'):
+    """A rider's or driver's number must belong to a served market; an unknown country is refused."""
+    if str(phone or '').startswith(PLACEHOLDER_PREFIXES):
+        return
+    require(phone_market(phone), what)
 
 
 def environment_name():
@@ -77,8 +101,21 @@ def directory():
     """{code: {api_base, web, admin}} for every market. MARKETS_DIRECTORY (JSON) overrides it."""
     raw = getattr(settings, 'MARKETS_DIRECTORY', '') or os.environ.get('MARKETS_DIRECTORY', '')
     if raw:
-        return json.loads(raw)
+        return validate_directory(raw)
     return DIRECTORIES.get(environment_name(), {})
+
+
+def validate_directory(raw):
+    """Parse MARKETS_DIRECTORY; anything malformed raises ValueError (settings fail the start-up)."""
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError('MARKETS_DIRECTORY must be an object of markets')
+    for code, entry in data.items():
+        if code not in COUNTRIES or not isinstance(entry, dict) or {'api_base', 'web', 'admin'} - set(entry):
+            raise ValueError(f'MARKETS_DIRECTORY entry {code!r} needs api_base, web and admin')
+        if not all(str(entry[k]).startswith('https://') for k in ('api_base', 'web', 'admin')):
+            raise ValueError(f'MARKETS_DIRECTORY entry {code!r} must use https')
+    return data
 
 
 def directory_entry(code):

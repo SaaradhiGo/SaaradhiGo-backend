@@ -23,10 +23,10 @@ def foreign_counts():
             continue
         counts = {
             'cities': GeoNode.objects.filter(kind=CITY, path__startswith=f'GLOBAL/{code}/').count(),
-            'service_zones': ServiceZone.objects.filter(country=code).count(),
+            'service_zones': ServiceZone.objects.filter(country__iexact=code).count(),
             'riders_and_drivers': get_user_model().objects.filter(
                 role__in=('rider', 'driver'), phone_number__startswith=f'+{country.calling_code}').count(),
-            'trips': Trip.objects.filter(zone__country=code).count(),
+            'trips': Trip.objects.filter(zone__country__iexact=code).count(),
         }
         counts = {k: v for k, v in counts.items() if v}
         if counts:
@@ -38,6 +38,10 @@ class Command(BaseCommand):
     help = "Fail when the database holds another market's rows (DEPLOYMENT_MARKETS)."
 
     def handle(self, *args, **options):
+        from django.conf import settings
+        if (getattr(settings, 'IS_PRODUCTION', False) and 'IN' in markets() and settings.EXOTEL_API_KEY
+                and settings.EXOTEL_SUBDOMAIN != 'api.in.exotel.com'):
+            raise CommandError('EXOTEL_SUBDOMAIN must be api.in.exotel.com: India call data stays in India.')
         found = foreign_counts()
         served = ','.join(markets())
         if found:

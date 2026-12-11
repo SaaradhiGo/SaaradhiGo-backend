@@ -60,8 +60,8 @@ COPY = {
         variables=_COMMISSION_VARS, sample=_COMMISSION_SAMPLE),
     (COMMISSION, 'push'): dict(
         title='Driver fee change from {effective_date}',
-        body='The driver fee for {scope} changes from {old_rate} to {new_rate}.',
-        variables=_COMMISSION_VARS, sample=_COMMISSION_SAMPLE),
+        body='Your driver fee changes from {old_rate} to {new_rate}. Details are in the app.',
+        variables=[v for v in _COMMISSION_VARS if v != 'scope'], sample=_COMMISSION_SAMPLE),
     (COMMISSION, 'email'): dict(
         subject='Driver fee change from {effective_date}',
         body='Hello,\n\nFrom {effective_date} the driver fee for {scope} changes from '

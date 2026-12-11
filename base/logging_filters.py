@@ -69,6 +69,11 @@ _REDACT_KEYS_EXACT = frozenset({
     # 10 Nov: identity and address details a driver provides.
     'aadhaar', 'aadhaar_last4', 'pan', 'dob', 'date_of_birth', 'license_number', 'line1', 'line2',
     'postal_code', 'account_number_confirm', 'holder_name',
+    # 11 Dec: names and document numbers, so Sentry and logs carry neither.
+    'first_name', 'last_name', 'display_name', 'public_name', 'user_label', 'driver_label',
+    'rider_label', 'contact_name', 'plate', 'plate_number', 'vehicle_number',
+    'registration_number', 'licence_number', 'document_number', 'passport', 'passport_number',
+    'ssn', 'id_number',
     # Celery embeds the full task argument list under these keys, in both
     # `celery.worker.strategy` ("received") and `celery.app.trace`
     # ("succeeded"). Any task may legitimately carry PII in its arguments —
@@ -89,6 +94,7 @@ _REDACT_KEY_SUBSTRINGS = (
     # exactly the provenance a fare audit needs. Over-redaction is not free: it
     # looks like privacy while destroying the audit trail.
     'card_number', 'cardnumber', 'card_no', 'card_num', 'pan_number',
+    'address',
 )
 
 _REDACTED = '***'

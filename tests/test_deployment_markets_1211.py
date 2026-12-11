@@ -124,3 +124,34 @@ def test_qa_serves_both_markets_from_one_host(settings):
 def test_exotel_defaults_to_the_mumbai_cluster():
     from django.conf import settings
     assert settings.EXOTEL_SUBDOMAIN == 'api.in.exotel.com'
+
+
+def test_a_number_of_an_unsupported_country_is_refused_when_markets_are_set(settings, client):
+    settings.DEPLOYMENT_MARKETS = 'IN'
+    with pytest.raises(dm.MarketNotServed):
+        dm.require_phone('+447911123456')
+    dm.require_phone('email-abc123')          # email sign-up placeholder, not a number
+    r = client.post('/api/v1/auth/otp/', {'phone_number': '+447911123456', 'role': 'rider'},
+                    content_type='application/json')
+    assert r.status_code == 403 and r.json()['error']['code'] == 'MARKET_NOT_SERVED'
+    settings.DEPLOYMENT_MARKETS = ''
+    dm.require_phone('+447911123456')          # unset: today's behaviour
+
+
+def test_codes_are_normalised(settings):
+    settings.DEPLOYMENT_MARKETS = 'IN'
+    assert dm.serves('in') and dm.serves(' IN ') and not dm.serves('us') and not dm.serves('')
+
+
+def test_a_production_deploy_serving_india_refuses_the_singapore_exotel_cluster(settings):
+    settings.IS_PRODUCTION, settings.DEPLOYMENT_MARKETS = True, 'IN'
+    settings.EXOTEL_API_KEY, settings.EXOTEL_SUBDOMAIN = 'k', 'api.exotel.com'
+    with pytest.raises(CommandError, match='api.in.exotel.com'):
+        call_command('check_deployment_markets')
+
+
+@pytest.mark.parametrize('raw', ['not json', '{"IN": {"api_base": "x"}}', '{"UK": {"api_base": "https://a", "web": "https://b", "admin": "https://c"}}',
+                                 '{"IN": {"api_base": "http://a", "web": "https://b", "admin": "https://c"}}'])
+def test_a_malformed_directory_is_refused(raw):
+    with pytest.raises(ValueError):
+        dm.validate_directory(raw)

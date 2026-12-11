@@ -163,7 +163,8 @@ def test_every_issued_receipt_adds_up_on_the_pdf_and_the_screen(market, settings
         assert pdf and b'SaaradhiGo Mobility' not in pdf
         if receipt.currency == 'USD':
             cells = [str(c) for t in tables for r in t for c in r]
-            assert any('\$' in c for c in cells) and 'Amount' in cells and 'Amount (USD)' not in cells
+            assert any('$' in c for c in cells), cells
+            assert 'Amount' in cells and 'Amount (USD)' not in cells
             assert not [c for c in cells if re.fullmatch(r'[-+]?\d+\.\d\d', c)]
             assert '(USD)' not in receipt.html_body
             assert not re.search(r'>[-+]?\d+\.\d\d<', receipt.html_body)

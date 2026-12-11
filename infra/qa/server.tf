@@ -43,6 +43,9 @@ resource "aws_ssm_parameter" "backend" {
     PAYMENT_PROVIDERS_JSON          = jsonencode({ IN = "razorpay", US = "stripe" })
     PAYOUT_FAKE_ALLOWED             = "1"
     PAYOUT_PROVIDERS_JSON           = jsonencode({ IN = "razorpay", US = "stripe_connect" })
+
+    # 11 Dec (CTO): QA trips count on the dashboard and in reports; production refuses it at start-up.
+    QA_FIGURES_INCLUDE_TEST_ACCOUNTS = "true"
   }
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"

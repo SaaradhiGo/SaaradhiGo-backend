@@ -11,7 +11,8 @@ GET command-centre/admin/today/?scope=<node>
   its list. A city that is not live is not here.
 * `all_clear`: nothing waits anywhere in scope, so the console shows one line instead of tiles.
 
-Test trips and test accounts never count (`base.test_data.real_trips`, used by `measure`).
+Test trips and test accounts never count (`base.test_data.figure_trips`, used by `measure`; on QA
+the test accounts may count, QA_FIGURES_INCLUDE_TEST_ACCOUNTS).
 """
 
 from collections import defaultdict
@@ -25,6 +26,12 @@ from .overview import city_contexts, measure
 from .workspace import live_counts
 
 REFRESH_WORDS = 'Updated every minute; trip figures from five-minute rollups'
+
+
+def _test_accounts_count():
+    from base.test_data import test_accounts_count_in_figures
+
+    return test_accounts_count_in_figures()
 
 
 def _approvals_by_city(user, cities):
@@ -127,7 +134,7 @@ def today(user, cities, now=None, date_range=None):
     return {
         'generated_at': now.isoformat(),
         'range': ({'from': date_range[0].isoformat(), 'to': date_range[1].isoformat()} if date_range else None),
-        'refresh': REFRESH_WORDS,
+        'refresh': REFRESH_WORDS + (' · QA: test accounts included' if _test_accounts_count() else ''),
         'countries': sorted(countries.values(), key=lambda c: (-c['live_cities'], c['name'])),
         'cities': out_cities,
         'all_clear': not any(c['waiting'] for c in out_cities),

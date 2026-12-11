@@ -1046,6 +1046,10 @@ DRIVER_LOW_RATING_MIN_RATINGS = int(os.environ.get('DRIVER_LOW_RATING_MIN_RATING
 # launched yet: fares show, Book says "We're launching in <city> soon". Default on (QA, tests).
 BOOKING_OPEN = os.environ.get('BOOKING_OPEN', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
 QA_SIM_DRIVERS_SKIP_REQUIREMENTS = os.environ.get('QA_SIM_DRIVERS_SKIP_REQUIREMENTS', '').strip().lower() in ('1', 'true', 'yes')
+# 11 Dec (CTO decision, AWS QA review): QA's riders and drivers are all test accounts, so with the 22 Nov
+# rule (test accounts never count) no QA trip ever reached the dashboard or the reports. On QA this
+# puts them back in the figures (seed trips stay out). Refused in production at start-up, below.
+QA_FIGURES_INCLUDE_TEST_ACCOUNTS = os.environ.get('QA_FIGURES_INCLUDE_TEST_ACCOUNTS', '').strip().lower() in ('1', 'true', 'yes')
 
 if IS_PRODUCTION:
     from django.core.exceptions import ImproperlyConfigured as _Improper
@@ -1082,6 +1086,12 @@ if IS_PRODUCTION:
         _production_faults.append(
             'QA_SIM_DRIVERS_SKIP_REQUIREMENTS is on. It lets an unapproved test driver go online '
             'without licence, insurance or any other required document.'
+        )
+
+    if QA_FIGURES_INCLUDE_TEST_ACCOUNTS:
+        _production_faults.append(
+            'QA_FIGURES_INCLUDE_TEST_ACCOUNTS is on. Production figures never count test accounts '
+            '(owner, 22 Nov); this exists only so QA trips show on the QA dashboard.'
         )
 
     if not ADMIN_MFA_REQUIRED:

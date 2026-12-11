@@ -114,7 +114,8 @@ class TestWhatIsLeftIsOnlyTheApi:
         for entry in get_resolver().url_patterns:
             pattern = str(entry.pattern)
             prefixes.add(pattern.split('/')[0] if '/' in pattern else pattern)
-        assert prefixes <= {'', 'healthz', 'version', 'api'}, prefixes
+        # markets.json (Phase 3) is the public market directory, JSON like the rest.
+        assert prefixes <= {'', 'healthz', 'version', 'api', 'markets.json'}, prefixes
 
     def test_the_root_is_a_service_banner_not_a_page(self, client):
         # 20 Nov (owner): api.saaradhigo.com/ says what it is, as JSON, with nothing internal.

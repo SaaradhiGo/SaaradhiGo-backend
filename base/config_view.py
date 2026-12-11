@@ -88,3 +88,15 @@ def public_config(request):
         },
         status.HTTP_200_OK,
     )
+
+
+def markets_json(request):
+    """GET /markets.json and /api/v1/markets/: every market's hosts, for the apps and the website
+    to choose the API host by the country picked at sign-in (Phase 3). Public; no personal data."""
+    from django.http import JsonResponse
+
+    from base.deployment_markets import markets_document
+
+    response = JsonResponse(markets_document())
+    response['Cache-Control'] = 'public, max-age=300'
+    return response

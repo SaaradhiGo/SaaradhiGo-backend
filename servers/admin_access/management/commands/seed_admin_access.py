@@ -175,7 +175,11 @@ class Command(BaseCommand):
         nodes = {}
         created = updated = 0
         # GEO is ordered parents-first, so a parent always exists.
+        from base.deployment_markets import serves
         for kind, code, name, parent_code, status in GEO:
+            market = code.split('-')[0] if kind != GLOBAL else None
+            if not serves(market):
+                continue   # Phase 3: an India deployment seeds no US places, and the reverse
             parent = nodes.get(parent_code)
             node = GeoNode.objects.filter(code=code).first()
             if node is None:
@@ -268,7 +272,9 @@ class Command(BaseCommand):
         made = 0
         for index, (email, role_code, scope_code) in enumerate(TEST_ADMINS):
             role = AdminRole.objects.get(code=role_code)
-            scope = nodes[scope_code]
+            scope = nodes.get(scope_code)
+            if scope is None:
+                continue   # a place of a market this deployment does not serve
             phone = f'+9188000000{index:02d}'
             # No usable password on a NEW account: these exist for scope
             # tests, not to be signed into with a guessable credential. An

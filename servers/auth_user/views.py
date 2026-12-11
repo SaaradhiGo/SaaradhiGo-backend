@@ -129,6 +129,15 @@ def request_otp(request):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        # Phase 3: a number of a market this deployment does not serve is sent to its own host,
+        # before any SMS leaves (base/deployment_markets.py).
+        from base.deployment_markets import MarketNotServed, phone_market, require
+        try:
+            require(phone_market(phone_number), 'This phone number')
+        except MarketNotServed as exc:
+            return error_response(code='MARKET_NOT_SERVED', message=str(exc.detail), field='phone_number',
+                                  issue=f'Market {exc.market} is not served here', status=status.HTTP_403_FORBIDDEN)
+
         # Module 15: a build below the minimum supported version is told to update (426), but ONLY
         # when it sends X-App-Version; an absent header is allowed so current apps keep working.
         from servers.platform_ops import versions as app_versions

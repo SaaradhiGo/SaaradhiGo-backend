@@ -236,6 +236,9 @@ class Trip(CurrencyStampedModel, models.Model):
                     setattr(self, f'{side}_label', label)
             if fields is not None:
                 kwargs['update_fields'] = set(fields) | {'pickup_label', 'destination_label'}
+        if self._state.adding and self.zone_id:
+            from base.deployment_markets import require
+            require(self.zone.country, 'This trip')
         return super().save(*args, **kwargs)
 
     def __str__(self):

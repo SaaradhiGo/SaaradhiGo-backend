@@ -140,6 +140,9 @@ class GeoNode(models.Model):
     def save(self, *args, **kwargs):
         self.full_clean(exclude=['path'])
         self.path = self.build_path()
+        if self._state.adding and self.kind == CITY:
+            from base.deployment_markets import node_market, require
+            require(node_market(self.path), 'This city')
         with transaction.atomic():
             super().save(*args, **kwargs)
             # A rename or re-parent must not leave descendants pointing at

@@ -322,6 +322,9 @@ class ServiceZone(models.Model):
             from django.core.exceptions import ValidationError
             raise ValidationError({'country': 'A service zone needs a country.'})
         self.apply_country_defaults()
+        if self._state.adding:
+            from base.deployment_markets import require
+            require(str(self.country).upper().strip(), 'This service zone')
         super().save(*args, **kwargs)
 
     @property

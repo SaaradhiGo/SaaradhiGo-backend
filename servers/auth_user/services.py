@@ -80,7 +80,7 @@ def send_push_notification_task(self, user_id, title, body, data=None):
             return False
 
 
-_PUSH_PHONE = re.compile(r'\+\d[\d \-]{7,}\d|\b\d{10,}\b')
+_PUSH_PHONE = re.compile(r'\+\d[\d \-]{7,}\d|\b\d{10,}\b|\b\d{5} \d{5}\b')
 
 
 def push_safe(text):

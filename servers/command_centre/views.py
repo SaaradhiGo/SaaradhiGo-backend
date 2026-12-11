@@ -581,7 +581,7 @@ def admin_today(request):
     return success_response(today(request.user, cities, date_range=date_range, remote=remote), status.HTTP_200_OK)
 
 
-@api_view(['GET'])
+@api_view(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
 @authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([])
@@ -593,7 +593,7 @@ def federation_totals(request):
 
     from .federation import local_totals, verify
 
-    if not verify(request):
+    if request.method != 'GET' or not verify(request):
         return error_response(code='NOT_FOUND', message='Not found.', field='', issue='Not found',
                               status=status.HTTP_404_NOT_FOUND)
     raw_from, raw_to = request.query_params.get('date_from'), request.query_params.get('date_to')
@@ -604,5 +604,8 @@ def federation_totals(request):
         except ValueError:
             return error_response(code='INVALID_RANGE', message='Give date_from and date_to as YYYY-MM-DD.',
                                   field='date_from', issue='Not a date', status=status.HTTP_400_BAD_REQUEST)
+        if date_range[1] < date_range[0] or (date_range[1] - date_range[0]).days + 1 > 366:
+            return error_response(code='INVALID_RANGE', message='The range is ordered and at most 12 months.',
+                                  field='date_to', issue='Out of order or too long', status=status.HTTP_400_BAD_REQUEST)
     from django.http import JsonResponse
     return JsonResponse({'markets': local_totals(date_range)})

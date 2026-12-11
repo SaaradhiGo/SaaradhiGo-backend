@@ -7,6 +7,7 @@ from unittest import mock
 import pytest
 
 from base.sentry_scrub import before_breadcrumb, before_send
+from notifications_support import geo  # noqa: F401
 from servers.auth_user.services import push_safe, send_push_notification
 from servers.notifications import seed_data
 from servers.notifications.template_workflow import PUSH_PLACE_VARIABLES
@@ -108,3 +109,33 @@ def test_push_template_with_a_place_cannot_be_activated():
                        return_value=[]):
         problems = activation_problems(template)
     assert any('{scope}' in p['message'] for p in problems)
+
+
+def test_the_driver_offer_push_names_no_rider():
+    from servers.ride import dispatch
+    from pathlib import Path
+    assert 'request from {rider_name}' not in Path(dispatch.__file__).read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('text', ['Call 98765 43210', 'Call +91 98765 43210'])
+def test_indian_spacing_is_masked(text):
+    assert '43210' not in push_safe(text)
+
+
+@pytest.mark.django_db
+def test_a_saved_push_template_with_a_place_never_shows_it(geo):
+    from notifications_support import make_rider_user, make_template
+    from servers.notifications import dispatcher
+    template = make_template(geo, channel='push', title='Fee change', variables=('scope', 'rate'),
+                             body='The fee for {scope} is {rate}. Call +919876543210.')
+    message = dispatcher.enqueue(make_rider_user(geo), template, {'scope': 'Hyderabad', 'rate': '10%'},
+                                 idempotency_key='t-1', source='test')
+    assert message.body == 'The fee for your area is 10%. Call a number.'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('phone', ['', 'invite-abc', 'inv-abc', 'email-abc'])
+def test_placeholders_and_empty_phones_are_not_refused_when_markets_are_set(settings, phone):
+    from base.deployment_markets import require_phone
+    settings.DEPLOYMENT_MARKETS = 'IN'
+    require_phone(phone)

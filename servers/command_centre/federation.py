@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 PATH = 'command-centre/federation/totals/'
 MAX_SKEW_SECONDS = 300
 CACHE_SECONDS = 60
-TIMEOUT_SECONDS = 5
+TIMEOUT_SECONDS = (2, 4)  # connect, read: a down peer costs seconds, then it is cached
 #: The only keys a tile may carry across deployments: counts and money totals.
 TILE_KEYS = ('code', 'name', 'currency', 'requests', 'completed', 'completion_rate', 'sos_open',
              'payouts_waiting', 'payouts_waiting_minor', 'revenue_minor', 'live_cities')
@@ -71,7 +71,7 @@ def _fetch(code, entry, date_range):
     parts = urlsplit(url)
     path_qs = parts.path + (f'?{parts.query}' if parts.query else '')
     ts = str(int(time.time()))
-    response = requests.get(url, timeout=TIMEOUT_SECONDS, headers={
+    response = requests.get(url, timeout=TIMEOUT_SECONDS, allow_redirects=False, headers={
         'X-SG-Timestamp': ts, 'X-SG-Signature': signature(keys()[0], ts, 'GET', path_qs)})
     response.raise_for_status()
     tiles = (response.json() or {}).get('markets') or []
@@ -99,8 +99,9 @@ def remote_tiles(money, date_range=None):
                     tile = _fetch(code, entry, date_range)
                 except (requests.RequestException, ValueError):
                     logger.warning('federation: totals for %s unavailable', code)
-                if tile is not None:
-                    cache.set(key, tile, CACHE_SECONDS)
+                # A down peer is remembered too, so each page load does not wait on it again.
+                cache.set(key, tile or {}, CACHE_SECONDS)
+            tile = tile or None
         base = {'code': code, 'name': country.name, 'currency': country.currency,
                 'remote': True, 'admin': entry['admin']}
         if tile is None:
@@ -109,5 +110,6 @@ def remote_tiles(money, date_range=None):
         tile = {**tile, **base, 'unavailable': False}
         if not money:
             tile['revenue_minor'] = tile['payouts_waiting_minor'] = None
+            tile['payouts_waiting'] = 0  # as a local tile without finance.read
         out.append(tile)
     return out

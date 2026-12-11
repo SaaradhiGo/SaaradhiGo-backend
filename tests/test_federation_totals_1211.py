@@ -125,3 +125,32 @@ def test_qa_serves_both_markets_and_calls_nobody(geo, world, settings):
         data = sa.get(TODAY).json()['data']
     get.assert_not_called()
     assert not any(c.get('remote') for c in data['countries'])
+
+
+# Review of c1cf755.
+US_TILE = {'code': 'US', 'name': 'United States', 'currency': 'USD', 'requests': 7, 'completed': 5,
+           'completion_rate': 71, 'sos_open': 0, 'payouts_waiting': 3, 'payouts_waiting_minor': 900,
+           'revenue_minor': 12345, 'live_cities': 1}
+
+
+def test_without_finance_a_remote_tile_carries_no_payout_figures(geo, world, keyed):
+    keyed.DEPLOYMENT_MARKETS = 'IN'
+    with mock.patch.object(fed.requests, 'get', return_value=_remote_response([US_TILE])) as get:
+        tile = fed.remote_tiles(money=False)[0]
+    assert tile['revenue_minor'] is None and tile['payouts_waiting_minor'] is None
+    assert tile['payouts_waiting'] == 0
+    assert get.call_args[1]['allow_redirects'] is False
+
+
+def test_a_down_deployment_is_asked_once_per_cache_window(geo, world, keyed):
+    keyed.DEPLOYMENT_MARKETS = 'IN'
+    with mock.patch.object(fed.requests, 'get', side_effect=fed.requests.ConnectionError('down')) as get:
+        first, second = fed.remote_tiles(money=True), fed.remote_tiles(money=True)
+    assert get.call_count == 1
+    assert first[0]['unavailable'] is True and second[0]['unavailable'] is True
+
+
+def test_other_methods_are_404_and_a_range_is_checked(client, geo, world, keyed):
+    assert client.post(PATH).status_code == 404
+    q = PATH + '?date_from=2026-12-11&date_to=2026-12-01'
+    assert _signed(client, path=q).status_code == 400

@@ -81,13 +81,12 @@ def require(code, what='This'):
         raise MarketNotServed(normalize(code) or None, what)
 
 
-#: Account placeholders that are not phone numbers (email sign-up, invitations).
-PLACEHOLDER_PREFIXES = ('email-', 'inv-')
 
 
 def require_phone(phone, what='This phone number'):
     """A rider's or driver's number must belong to a served market; an unknown country is refused."""
-    if str(phone or '').startswith(PLACEHOLDER_PREFIXES):
+    from servers.auth_user.phone_identity import PLACEHOLDER_PREFIXES
+    if not phone or str(phone).startswith(PLACEHOLDER_PREFIXES):
         return
     require(phone_market(phone), what)
 

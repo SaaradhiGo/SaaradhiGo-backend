@@ -997,13 +997,11 @@ def _check_markets():
         if _m not in _countries:
             raise ImproperlyConfigured(f'DEPLOYMENT_MARKETS names an unknown market: {_m}')
     if MARKETS_DIRECTORY:
-        import json as _json
+        from base.deployment_markets import validate_directory
         try:
-            _data = _json.loads(MARKETS_DIRECTORY)
-            assert isinstance(_data, dict) and all(
-                isinstance(e, dict) and {'api_base', 'web', 'admin'} <= set(e) for e in _data.values())
-        except (ValueError, AssertionError):
-            raise ImproperlyConfigured('MARKETS_DIRECTORY must be JSON {code: {api_base, web, admin}}') from None
+            validate_directory(MARKETS_DIRECTORY)
+        except ValueError as exc:
+            raise ImproperlyConfigured(f'MARKETS_DIRECTORY: {exc}') from None
 _check_markets()
 # The service key other deployments sign their totals requests with (comma-separated for rotation;
 # the first signs). Unset: no totals are served or fetched (servers/command_centre/federation.py).

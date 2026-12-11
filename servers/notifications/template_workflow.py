@@ -144,8 +144,7 @@ def registration_problems(channel, country, body, registrations):
     return problems
 
 
-# Variables that put a place on a locked screen.
-PUSH_PLACE_VARIABLES = frozenset({'scope', 'city', 'zone', 'address', 'pickup', 'destination'})
+PUSH_PLACE_VARIABLES = templating.PUSH_PLACE_VARIABLES
 
 
 def activation_problems(template):

@@ -51,7 +51,8 @@ def test_trip_207_adds_up_with_gst_included():
     _check(inv)
     assert inv['taxable'] == '174.29'
     assert inv['tax'] == {'label': 'GST', 'percent': '5', 'amount': '8.71', 'included': True}
-    assert [x['amount'] for x in inv['lines']] == ['57.14', '116.76', '0.39']
+    # 10 Dec (owner): rounding sits inside the largest fare line, never a line of its own.
+    assert [x['amount'] for x in inv['lines']] == ['57.14', '117.15']
 
 
 def test_thousands_of_fares_add_up_in_both_markets():

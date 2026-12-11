@@ -72,7 +72,7 @@ def build(*, components, total, tax_amount, tax_mode, tax_percent, tax_label, cu
     tax = _d(tax_amount)
     extras = [(x[0], x[1], _d(x[2]), x[3] if len(x) > 3 else '') for x in extras if _d(x[2])]
     extras_sum = sum((x[2] for x in extras), ZERO)
-    components = [(c, l, _d(a)) for c, l, a in components]
+    components = _fold_rounding([(c, l, _d(a)) for c, l, a in components])
     inclusive = (tax_mode or 'inclusive') != 'additive'
     taxable = total - extras_sum - tax
     # Inclusive: the gross components contain the tax, so this scales them down to before tax.
@@ -91,6 +91,27 @@ def build(*, components, total, tax_amount, tax_mode, tax_percent, tax_label, cu
         'total': str(total),
         'currency': currency,
     }
+
+
+def _fold_rounding(components):
+    """Rounding is never its own line (owner, 10 Dec: "put rounding inside the fare lines"): a
+    `rounding` component is added to the largest other line, so the lines still sum to the same
+    amount and the rider never reads "Rounding" or "Fare adjustment -1"."""
+    rounding = sum((a for c, _, a in components if c == 'rounding'), ZERO)
+    rest = [x for x in components if x[0] != 'rounding']
+    if not rest:
+        return components
+    if rounding:
+        i = max(range(len(rest)), key=lambda k: abs(rest[k][2]))
+        code, label, amount = rest[i]
+        rest[i] = (code, label, amount + rounding)
+    return rest
+
+
+def _rounding_tolerance(currency):
+    """The most that rounding each line to the rider-facing unit can leave over: up to two whole
+    rupees in India (base, metered and demand each rounded, then the total); under one unit elsewhere."""
+    return Decimal(2) if whole_units(currency) else Decimal('0.99')
 
 
 def _percent(value):
@@ -174,9 +195,11 @@ def from_receipt(trip, receipt, fare_pricing, tax_percent, tax_label):
             gross -= _d(receipt.gst_amount)
         residual = gross - sum((a for _, _, a in components), ZERO)
         if residual:
-            label = ('Rounding' if abs(residual) < 1
+            # Within rounding: folded into the fare lines by `build`. Beyond it: a named line.
+            small = abs(residual) <= _rounding_tolerance(currency)
+            label = ('Rounding' if small
                      else 'Minimum fare adjustment' if residual > 0 else 'Fare adjustment')
-            components.append(('rounding' if abs(residual) < 1 else 'adjustment', label, residual))
+            components.append(('rounding' if small else 'adjustment', label, residual))
     elif total:
         components = [('fare', 'Fare', total)]
     return build(components=components, total=total, tax_amount=receipt.gst_amount, tax_mode=tax_mode,

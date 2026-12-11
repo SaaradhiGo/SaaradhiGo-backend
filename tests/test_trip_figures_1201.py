@@ -186,9 +186,12 @@ def test_receipt_pdf_type_scale(auth_client_rider, auth_client_driver, settings,
     receipt = Receipt.objects.get(trip_id=trip)
     with mock.patch('reportlab.rl_config.pageCompression', 0):
         pdf = _build_receipt_pdf(receipt)
-    sizes = [float(x) for x in re.findall(rb'/F\d+ ([\d.]+) Tf', pdf)]
+    # 10 Dec: an India receipt embeds Noto Sans (the rupee sign), whose subset fonts read "/F2+0".
+    sizes = [float(x) for x in re.findall(rb'/F\d+\+?\d* ([\d.]+) Tf', pdf)]
     assert sizes and min(sizes) >= 10, sizes
     assert 15 in sizes                         # the total is larger than the rows
     assert sizes.count(12) > sizes.count(10.5)  # rows and running text at 12 pt
-    for words in (b'Fare breakdown', b'Here is your receipt', b'Total fare'):
-        assert words in pdf
+    assert b'NotoSans' in pdf or b'SG-Sans' in pdf
+    # Embedded-font text is glyph codes, so the words are checked on the same receipt's HTML.
+    for words in ('Fare breakdown', 'Here is your receipt', 'Total fare'):
+        assert words in receipt.html_body

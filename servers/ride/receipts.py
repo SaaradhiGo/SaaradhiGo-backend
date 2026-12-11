@@ -31,10 +31,29 @@ from django.utils import timezone
 from django.utils.html import escape
 from base.countries import get_country
 from base.money import (
-    DEFAULT_CURRENCY, currency_for_trip, format_money, quantize,
+    DEFAULT_CURRENCY, currency_for_trip, quantize, whole_units,
 )
+from base.money import format_money as _format_money
 
 logger = logging.getLogger(__name__)
+
+
+def format_money(amount, currency=DEFAULT_CURRENCY, with_symbol=True):
+    """An amount on a receipt (PDF, email, web). India (owner, 10 Dec): whole rupees with the rupee
+    sign, never "INR" or paise ("₹919", "-₹1"). A receipt issued before whole rupees, whose tax
+    carries paise, keeps them so its lines still add up. Other currencies are unchanged."""
+    if not whole_units(currency):
+        return _format_money(amount, currency, with_symbol=with_symbol)
+    value = Decimal(str(amount if amount is not None else 0))
+    if value != value.to_integral_value():
+        return _format_money(value, currency)
+    text = _format_money(abs(value), currency).removesuffix('.00')
+    return f'-{text}' if value < 0 else text
+
+
+def amount_heading(currency):
+    """The amount column's heading: "Amount" where every amount carries its sign (India)."""
+    return 'Amount' if whole_units(currency) else f'Amount ({currency})'
 
 
 # ---------------------------------------------------------------------------
@@ -526,7 +545,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     rider would have received a dollar fare labelled in rupees with an Indian tax
     name on it.
     """
-    from base.money import DEFAULT_CURRENCY, format_money
+    from base.money import DEFAULT_CURRENCY
     currency = currency or DEFAULT_CURRENCY
     tax_label = tax_label or 'Tax'
     rider_name = _rider_name(rider)
@@ -617,8 +636,10 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
         title=f'{_brand()} receipt {receipt.receipt_number}',
         author=_legal_entity(receipt.trip_id) or _brand(),
     )
-    # 18 Nov (owner): the product standard; the same layout as the web receipt.
-    st = sg.styles()
+    # 18 Nov (owner): the product standard; the same layout as the web receipt. 10 Dec: Noto Sans
+    # where amounts carry the rupee sign (Helvetica has no ₹).
+    rupee = whole_units(getattr(receipt, 'currency', None) or DEFAULT_CURRENCY)
+    st = sg.styles(rupee=rupee)
     # 1 Dec review: the standard type scale, as the web receipt reads: running text and rows at
     # 12 pt (the web's 16 px), section titles at 15 pt, the total at 15 pt, notes at 10.5 pt.
     h1, body, small, text = st['heading'], st['value'], st['note'], st['text']
@@ -664,7 +685,7 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
         ['Vehicle', vehicle or '—'],
     ]
     meta_table = Table(meta_rows, colWidths=[45 * mm, 129 * mm])
-    meta_table.setStyle(sg.facts(size=sg.BODY))
+    meta_table.setStyle(sg.facts(size=sg.BODY, rupee=rupee))
     story.append(meta_table)
     story.append(Paragraph('Fare breakdown', st['title']))
 
@@ -681,7 +702,7 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
                               currency=_currency, fare_pricing=fp)
     _m = lambda v: format_money(Decimal(v), _currency, with_symbol=False)  # noqa: E731
     fare_rows = [
-        ['Description', f'Amount ({_currency})'],
+        ['Description', amount_heading(_currency)],
         *[[x['label'], _m(x['amount'])] for x in invoice['lines']],
         *([['Taxable value', _m(invoice['taxable'])]] if invoice['tax_shown'] and invoice.get('taxable') is not None else []),
         *([[invoice_tax_label(invoice), _m(invoice['tax']['amount'])]] if invoice['tax_shown'] else []),
@@ -700,7 +721,7 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     fare_table = Table(fare_rows, colWidths=[119 * mm, 55 * mm])
     totals = [i for i, r in enumerate(fare_rows) if r[0] in ('Total fare', 'Total charged', 'Amount charged', 'Net charged')]
     fare_table.setStyle(sg.table(totals=totals or [len(fare_rows) - 1], right_from=1,
-                                 size=sg.BODY, total_size=sg.TITLE))
+                                 size=sg.BODY, total_size=sg.TITLE, rupee=rupee))
     story.append(fare_table)
     story.append(Spacer(1, 10))
     story.append(Paragraph(
@@ -718,7 +739,7 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     ))
 
     try:
-        doc.build(story, onFirstPage=sg.band(doc_title), onLaterPages=sg.band(doc_title))
+        doc.build(story, onFirstPage=sg.band(doc_title, rupee=rupee), onLaterPages=sg.band(doc_title, rupee=rupee))
     except Exception as exc:  # noqa: BLE001
         logger.exception('reportlab PDF build failed for receipt=%s: %s', receipt.id, exc)
         return None

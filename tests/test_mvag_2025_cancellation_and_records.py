@@ -162,8 +162,8 @@ class TestTheNextBooking:
         nxt = make_trip(market.hyd, market.rider, market.driver, fare='200')
         cp.attach_to_trip(nxt)
         rows = _due_rows_pdf(nxt, 'INR')
-        assert rows[0][0] == f'Cancellation fee (trip {old.id})' and rows[0][1] == '+44.00'
-        assert rows[-1] == ['Amount charged', '244.00']
+        assert rows[0][0] == f'Cancellation fee (trip {old.id})' and rows[0][1] == '+₹44'
+        assert rows[-1] == ['Amount charged', '₹244']
 
 
 class TestDriverRecordsGate:

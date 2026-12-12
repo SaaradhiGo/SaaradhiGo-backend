@@ -23,7 +23,8 @@ def may(user, permission, owner=None):
         return True
     if owner is None:
         return False
-    if has_permission_at(user, permission, owner_node(owner)):
+    node = owner_node(owner)  # None would mean "any of the user's places": fail closed
+    if node is not None and has_permission_at(user, permission, node):
         return True
     return permission in fleet_permissions(user, owner.pk)
 

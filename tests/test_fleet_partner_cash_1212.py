@@ -14,7 +14,7 @@ from servers.admin_access.models import AdminAssignment, AdminRole
 from servers.admin_audit.models import AdminAuditLog
 from finance_world import User
 from servers.fleet import shifts as svc
-from servers.fleet.models import CashShortfall, HandoverPhoto, HandoverRecord
+from servers.fleet.models import CashShortfall, FleetOwner, HandoverPhoto, HandoverRecord
 from servers.fleet.tasks import raise_cash_shortfalls
 from servers.ride.models import Trip
 from test_driver_active_trip_invariant import _make_trip, _status, accept
@@ -368,7 +368,7 @@ def test_read_only_fleet_role_reads_but_cannot_write(world, fleet):  # noqa: F81
 # --- cash confirmation by City Ops (their cities) and Finance (owner, 12 Dec) ----------------
 
 def _in_city(fleet_owner, geo, code='IN-TG-HYD'):
-    type(fleet_owner).objects.filter(pk=fleet_owner.pk).update(home_node=geo[code])
+    FleetOwner.objects.filter(pk=fleet_owner.pk).update(home_node=geo[code])
     fleet_owner.refresh_from_db()
     return fleet_owner
 
@@ -408,3 +408,18 @@ def test_only_the_agreed_roles_hold_cash_confirmation():
     from servers.admin_access.roles import ROLE_TEMPLATES
     holders = {t['code'] for t in ROLE_TEMPLATES if 'fleet.cash_confirm' in t['permissions']}
     assert holders - {'super_admin'} == {'city_ops_manager', 'finance', 'fleet_manager'}
+
+
+def test_a_fleet_without_a_home_city_is_country_level(world, fleet):  # noqa: F811
+    _d, _e, _car, shift = _returned(world, fleet, 'HN')
+    city, _ = operator('city_ops_manager', world.geo, 'IN-TG-HYD')
+    country, _ = operator('finance', world.geo, 'IN')
+    assert city.get(f'/api/v1/fleet/admin/shifts/{shift.id}/').status_code == 404
+    assert country.get(f'/api/v1/fleet/admin/shifts/{shift.id}/').status_code == 200
+
+
+def test_no_place_for_the_fleet_means_no_place_access(world, fleet, monkeypatch):  # noqa: F811
+    from servers.fleet import access
+    _client, staff = operator('city_ops_manager', world.geo, 'IN-TG-HYD')
+    monkeypatch.setattr(access, 'owner_node', lambda owner: None)
+    assert not access.may(staff, 'fleet.cash_confirm', fleet)

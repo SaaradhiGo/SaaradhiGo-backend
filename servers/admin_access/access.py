@@ -31,18 +31,45 @@ from rest_framework.permissions import BasePermission
 from base.permissions import is_operator
 
 from .models import GLOBAL, AdminAssignment
-from .roles import ALL_PERMISSIONS, SUPER_ADMIN
+from .roles import ALL_PERMISSIONS, FLEET_PARTNER_PERMISSIONS, SUPER_ADMIN
+
+
+def _live(user):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return AdminAssignment.objects.none()
+    return AdminAssignment.objects.filter(admin=user, is_active=True, role__is_active=True)
 
 
 def active_assignments(user):
-    """Every live assignment this admin holds, with role and scope loaded."""
-    if not user or not getattr(user, 'is_authenticated', False):
-        return AdminAssignment.objects.none()
-    return (
-        AdminAssignment.objects
-        .filter(admin=user, is_active=True, role__is_active=True)
-        .select_related('role', 'scope')
-    )
+    """Every live place assignment this admin holds, with role and scope loaded. A partner's
+    fleet-scoped assignment is not one: it grants nothing at any place (see `fleet_permissions`)."""
+    return _live(user).filter(fleet_owner__isnull=True).select_related('role', 'scope')
+
+
+def holds_any_assignment(user):
+    """A live assignment, or any partner row ever (live or revoked): a partner account must never
+    fall back to the legacy grants, which would make an outside fleet's login an unscoped operator."""
+    if _live(user).exists():
+        return True
+    return bool(user and getattr(user, 'is_authenticated', False)
+                and AdminAssignment.objects.filter(admin=user, fleet_owner__isnull=False).exists())
+
+
+def fleet_permissions(user, owner_id=None):
+    """What fleet-scoped assignments grant, capped at FLEET_PARTNER_PERMISSIONS; one owner if given."""
+    rows = (_live(user).filter(fleet_owner__isnull=False, fleet_owner__status__in=('onboarding', 'active'))
+            .select_related('role'))
+    if owner_id is not None:
+        rows = rows.filter(fleet_owner_id=owner_id)
+    granted = set()
+    for row in rows:
+        granted.update(row.role.permissions or [])
+    return granted & FLEET_PARTNER_PERMISSIONS
+
+
+def fleet_owner_ids(user):
+    """The fleet owners this account is a partner user of (empty for SaaradhiGo staff)."""
+    return set(_live(user).filter(fleet_owner__isnull=False).values_list('fleet_owner_id', flat=True))
 
 
 def permissions_at(user, node=None):

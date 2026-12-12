@@ -40,7 +40,7 @@ from rest_framework.permissions import BasePermission
 
 from base.permissions import ALL_CAPABILITIES, has_capability, is_operator
 
-from .access import active_assignments, has_permission_at, permissions_at
+from .access import fleet_permissions, has_permission_at, holds_any_assignment, permissions_at
 from .roles import ALL_PERMISSIONS, SUPER_ADMIN
 
 logger = logging.getLogger(__name__)
@@ -139,7 +139,7 @@ def is_migrated(user):
     superuser is not "migrated" by virtue of being a superuser — break-glass
     bypasses scope through `scope_paths`, not through this.
     """
-    return active_assignments(user).exists()
+    return holds_any_assignment(user)
 
 
 def granted(user, permission, node=None):
@@ -153,6 +153,10 @@ def granted(user, permission, node=None):
 
     if has_permission_at(user, permission, node):
         return True, 'new'
+
+    if node is None and permission in fleet_permissions(user):
+        # A partner holds fleet permissions for one fleet; the fleet API checks which (fleet.access.may).
+        return True, 'fleet'
 
     if strict_mode():
         return False, 'denied'
@@ -361,7 +365,7 @@ def capabilities_of(user):
     """
     if not is_operator(user):
         return set()
-    allowed = set(permissions_at(user))
+    allowed = set(permissions_at(user)) | fleet_permissions(user)
     if strict_mode() or is_migrated(user):
         return allowed
     allowed |= set(LEGACY_OPEN_TO_ANY_OPERATOR)

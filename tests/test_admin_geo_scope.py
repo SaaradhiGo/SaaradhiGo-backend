@@ -41,7 +41,7 @@ from servers.admin_access.models import (
     GeoNode,
 )
 from servers.admin_access.roles import (
-    MIN_SUPER_ADMINS, ROLE_TEMPLATES, SUPER_ADMIN, validate_templates,
+    FLEET_SCOPED_ROLES, MIN_SUPER_ADMINS, ROLE_TEMPLATES, SUPER_ADMIN, validate_templates,
 )
 from servers.admin_access.services import (
     WouldLeaveTooFewSuperAdmins,
@@ -128,7 +128,7 @@ class TestTheHierarchy:
 
 class TestRoles:
     def test_all_nine_are_seeded(self, geo):
-        assert AdminRole.objects.filter(is_template=True).count() == 9
+        assert AdminRole.objects.filter(is_template=True).count() == 10
 
     def test_every_seeded_permission_exists(self):
         """A permission string that is not in the catalogue grants nothing
@@ -443,7 +443,8 @@ class TestTheSeed:
             AdminAssignment.objects.values_list('role__code', flat=True)
         )
         assert SUPER_ADMIN not in roles
-        assert roles == {t['code'] for t in ROLE_TEMPLATES} - {SUPER_ADMIN}
+        # The partner fleet role has no seeded test login: it needs a fleet owner.
+        assert roles == {t['code'] for t in ROLE_TEMPLATES} - {SUPER_ADMIN} - FLEET_SCOPED_ROLES
         # And none of them can be signed into with a guessable password.
         for assignment in AdminAssignment.objects.select_related('admin'):
             assert not assignment.admin.has_usable_password()

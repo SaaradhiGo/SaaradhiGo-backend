@@ -102,19 +102,23 @@ def alert_overdue(now=None):
 
 
 def raise_cash_shortfalls(now=None):
-    """Cash expected but not handed over within `cash_window_hours` becomes a pending shortfall."""
+    """Cash nobody confirmed receiving within `cash_window_hours` becomes a pending shortfall (all of it)."""
     now = now or timezone.now()
     raised = 0
     rows = (HandoverRecord.objects.select_related('shift__vehicle__fleet_owner', 'shift__driver')
-            .filter(kind__in=(CHECK_IN, OPS_CLOSE), cash_expected_minor__gt=0, shift__cash_shortfall__isnull=True))
+            .filter(kind__in=(CHECK_IN, OPS_CLOSE), cash_expected_minor__gt=0, cash_received_at__isnull=True,
+                    shift__cash_shortfall__isnull=True))
     for record in rows:
         owner = record.shift.vehicle.fleet_owner
         if record.created_at + timedelta(hours=owner.cash_window_hours) > now:
             continue
-        short = record.cash_expected_minor - (record.cash_handed_minor or 0)
-        if short <= 0:
-            continue
+        short = record.cash_expected_minor   # nobody confirmed receiving any of it
         with transaction.atomic():
+            # Same lock as confirm_cash: a confirmation that won the race leaves nothing to raise.
+            locked = HandoverRecord.objects.select_for_update().filter(pk=record.pk,
+                                                                       cash_received_at__isnull=True).first()
+            if locked is None:
+                continue
             shortfall, created = CashShortfall.objects.get_or_create(
                 shift=record.shift, defaults={'driver': record.shift.driver, 'fleet_owner': owner,
                                               'currency': record.currency, 'amount_minor': short})

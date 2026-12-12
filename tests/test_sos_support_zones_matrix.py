@@ -37,7 +37,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from servers.admin_access.models import GLOBAL, AdminAssignment, AdminRole, GeoNode
-from servers.admin_access.roles import ROLE_TEMPLATES, SUPER_ADMIN
+from servers.admin_access.roles import FLEET_SCOPED_ROLES, ROLE_TEMPLATES, SUPER_ADMIN
 from servers.admin_audit.models import AdminAuditLog
 from servers.driver.models import Driver, VehicleType
 from servers.pricing.models import RateCard, ServiceZone
@@ -51,7 +51,8 @@ pytestmark = pytest.mark.django_db
 
 User = get_user_model()
 
-ROLES = [t['code'] for t in ROLE_TEMPLATES]
+# Place roles only: the partner fleet role is held for one fleet (test_fleet_partner_cash_1212).
+ROLES = [t['code'] for t in ROLE_TEMPLATES if t['code'] not in FLEET_SCOPED_ROLES]
 assert len(ROLES) == 9
 
 # --- the matrix, as data ----------------------------------------------------

@@ -52,7 +52,7 @@ from servers.admin_access.masking import (
 )
 from servers.admin_access.models import AdminAssignment, AdminRole, GeoNode
 from servers.admin_access.rendering import SELF_DESCRIBING, MaskingJSONRenderer, is_operator_path
-from servers.admin_access.roles import ROLE_TEMPLATES
+from servers.admin_access.roles import FLEET_SCOPED_ROLES, ROLE_TEMPLATES
 from servers.admin_audit.models import AdminAuditLog
 from servers.approvals.models import ApprovalRequest
 from servers.command_centre.models import OperatorAlert
@@ -398,7 +398,15 @@ def operator(role_code, geo, scope_code='IN-TG-HYD'):
     )
     role = AdminRole.objects.get(code=role_code)
     scope = geo['GLOBAL'] if role.is_global_only else geo[scope_code]
-    AdminAssignment.objects.create(admin=user, role=role, scope=scope)
+    fleet_owner = None
+    if role_code in FLEET_SCOPED_ROLES:
+        # A partner is swept as one: held for a fleet owner in India, against every endpoint.
+        from servers.fleet.models import FleetOwner
+
+        fleet_owner = FleetOwner.objects.create(kind='partner', legal_name='Sweep Cabs', country='IN',
+                                                status='active')
+        scope = geo['IN']
+    AdminAssignment.objects.create(admin=user, role=role, scope=scope, fleet_owner=fleet_owner)
     return _client_for(user), user
 
 
@@ -477,6 +485,7 @@ def _ids(world):
         # Platform Settings (module 15) and the audit viewer.
         'city_code': 'IN-TG-HYD', 'key': _platform_flag().key,
         'entry_id': AdminAuditLog.objects.order_by('id').first().id,
+        'shift_id': 999999,
     }
 
 
@@ -689,6 +698,9 @@ INVENTORY = {
     'api/v1/fleet/admin/engagements/': False,
     'api/v1/fleet/admin/shifts/': False,
     'api/v1/fleet/admin/shortfalls/': False,
+    # L6 (12 Dec): drivers engaged by a fleet (none in this world) and one shift by id (none: 404).
+    'api/v1/fleet/admin/drivers/': False,
+    'api/v1/fleet/admin/shifts/<int:shift_id>/': False,
 }
 
 #: GET routes in the namespace that are deliberately not swept. The DRF

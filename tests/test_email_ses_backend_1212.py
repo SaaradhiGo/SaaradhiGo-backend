@@ -41,3 +41,12 @@ def test_a_refusal_raises_unless_fail_silently(ses):
     with pytest.raises(RuntimeError):
         SesEmailBackend().send_messages([_message()])
     assert SesEmailBackend(fail_silently=True).send_messages([_message()]) == 0
+
+
+def test_ses_counts_as_configured_on_a_role_only_host(settings):
+    from servers.notifications.config import credentials_present
+    settings.SES_AWS_ACCESS_KEY_ID = settings.SES_AWS_SECRET_ACCESS_KEY = ''
+    settings.SES_AWS_REGION, settings.SES_FROM_EMAIL = 'ap-south-1', 'no-reply@qa.saaradhigo.com'
+    assert credentials_present('ses')
+    settings.SES_FROM_EMAIL = ''
+    assert not credentials_present('ses')

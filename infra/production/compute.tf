@@ -121,7 +121,8 @@ resource "aws_iam_role_policy" "instance" {
       Resource = aws_db_instance.main.master_user_secret[0].secret_arn },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
       Resource = [aws_s3_bucket.media.arn, "${aws_s3_bucket.media.arn}/*"] },
-      { Effect = "Allow", Action = ["ses:SendEmail", "ses:SendRawEmail"], Resource = "*" },
+      { Effect = "Allow", Action = ["ses:SendEmail", "ses:SendRawEmail"], Resource = "*",
+      Condition = { StringLike = { "ses:FromAddress" = ["*@saaradhigo.in", "*@saaradhigo.com"] } } },
       { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], Resource = "*" },
     ]
   })

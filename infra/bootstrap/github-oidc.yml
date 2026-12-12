@@ -422,15 +422,35 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: [ap-south-1]
-              - Sid: EmailInMumbai
-                # 12 Dec (Srini): one SES account in ap-south-1 for QA, India and the US; the QA job
-                # applies infra/email (the three domain identities) and the QA configuration set.
+              - Sid: EmailIdentitiesInMumbai
+                # 12 Dec (Srini): one SES account in ap-south-1 for QA, India and the US. The QA job
+                # creates the three domain identities (infra/email) but never deletes, re-keys or shares them.
+                Effect: Allow
+                Action: [ses:CreateEmailIdentity, ses:GetEmailIdentity, ses:PutEmailIdentityMailFromAttributes,
+                         ses:TagResource, ses:UntagResource, ses:ListTagsForResource]
+                Resource:
+                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/qa.saaradhigo.com
+                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/saaradhigo.in
+                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/saaradhigo.com
+              - Sid: QaEmailConfigurationSetOnly
                 Effect: Allow
                 Action: ses:*
+                Resource: !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:configuration-set/saaradhigo-qa*
+              - Sid: EmailAccountReadAndProductionAccessRequest
+                Effect: Allow
+                Action: [ses:GetAccount, ses:ListEmailIdentities, ses:ListConfigurationSets, ses:PutAccountDetails]
                 Resource: '*'
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: [ap-south-1]
+              - Sid: EmailNeverSendPauseOrShare
+                # The shared account's sending, suppression and identities serve production too.
+                Effect: Deny
+                Action: [ses:SendEmail, ses:SendRawEmail, ses:SendBulkEmail, ses:PutAccountSendingAttributes,
+                         ses:PutAccountSuppressionAttributes, ses:DeleteSuppressedDestination,
+                         ses:PutEmailIdentityPolicy, ses:CreateEmailIdentityPolicy, ses:DeleteEmailIdentity,
+                         ses:PutEmailIdentityDkimSigningAttributes, ses:PutEmailIdentityDkimAttributes]
+                Resource: '*'
               - Sid: QaBucketsOnly
                 Effect: Allow
                 Action: s3:*

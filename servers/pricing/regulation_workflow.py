@@ -128,9 +128,9 @@ def _parse(name, value):
                                  code='INVALID_VALUE', field=name)
         return value
     if kind == 'requirements':
-        from servers.driver.requirements import ITEMS, OFF, OPTIONAL, REQUIRED
+        from servers.driver.requirements import ITEMS, OFF, ONLINE_ONLY, OPTIONAL, REQUIRED
 
-        if not isinstance(value, dict) or any(k not in ITEMS for k in value):
+        if not isinstance(value, dict) or any(k not in ITEMS or k in ONLINE_ONLY for k in value):
             raise InvalidRequest('driver_requirements names an unknown item.', code='INVALID_VALUE', field=name)
         out = {}
         for key, v in value.items():

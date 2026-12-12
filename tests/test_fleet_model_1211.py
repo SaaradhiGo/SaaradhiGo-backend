@@ -385,8 +385,9 @@ class TestJobsAndOps:
     def test_cash_shortfall_after_the_window_decided_by_another_person(self, world, fleet):  # noqa: F811
         d, e = engaged(world, fleet)
         shift = svc.check_out(d, GOOD, shift_id=planned(e, fleet_car(world, fleet)).id)
-        svc.check_in(d, {'odometer_km': 1200, 'fuel_percent': 30, 'cash_expected_minor': 50000})
         maker_client, maker = operator('super_admin', world.geo)
+        maker_client.post(f'{API}admin/shifts/{shift.id}/close/', {'odometer_km': 1200, 'fuel_percent': 30,
+                          'cash_expected_minor': 50000, 'reason': 'driver left the car'}, format='json')
         maker_client.post(f'{API}admin/shifts/{shift.id}/cash/', {'amount_minor': 20000}, format='json')
         assert fleet_tasks.raise_cash_shortfalls() == 0                   # still inside the window
         HandoverRecord.objects.filter(shift=shift).update(created_at=timezone.now() - timedelta(hours=25))
@@ -409,6 +410,41 @@ class TestJobsAndOps:
         sf.refresh_from_db()
         assert (sf.status, sf.decided_by_id) == ('waived', checker.id)
 
+
+    def test_the_driver_cannot_state_the_cash_expected(self, world, fleet):  # noqa: F811
+        d, e = engaged(world, fleet)
+        shift = svc.check_out(d, GOOD, shift_id=planned(e, fleet_car(world, fleet)).id)
+        svc.check_in(d, {'odometer_km': 1200, 'fuel_percent': 30, 'cash_expected_minor': 0, 'cash_handed_minor': 0})
+        assert HandoverRecord.objects.get(shift=shift, kind='check_in').cash_expected_minor is None
+
+    def test_ops_close_and_check_in_lock_the_driver_first(self, world, fleet):  # noqa: F811
+        d, e = engaged(world, fleet)
+        shift = svc.check_out(d, GOOD, shift_id=planned(e, fleet_car(world, fleet)).id)
+        with mock.patch.object(Driver.objects, 'select_for_update', wraps=Driver.objects.select_for_update) as lock:
+            svc.ops_close(None, shift, {'odometer_km': 1100, 'fuel_percent': 40, 'reason': 'left at depot'})
+        assert lock.called
+
+    def test_a_driver_is_engaged_only_in_their_own_country(self, world):  # noqa: F811
+        fleet_on('IN')
+        us = FleetOwner.objects.create(kind='partner', legal_name='US Cabs', country='US', status='active')
+        fleet_on('US')
+        d = fleet_driver(world, 'XC')
+        with mock.patch.object(svc, 'fleet_enabled', return_value=True):
+            refused('FLEET_OTHER_COUNTRY', svc.engage, None, driver=d, owner=us, kind='renter', terms={'x': 1},
+                    starts_on=date.today())
+
+    def test_the_market_editor_cannot_require_the_fleet_item(self, world):  # noqa: F811
+        from servers.pricing.regulation_workflow import _parse
+
+        with pytest.raises(Exception) as exc:
+            _parse('driver_requirements', {'assigned_vehicle': {'need': 'required', 'blocks_online': True}})
+        assert 'unknown item' in str(exc.value)
+        row = MarketRegulation.objects.get(country='IN', state_code='')
+        row.driver_requirements = {**(row.driver_requirements or {}),
+                                   'assigned_vehicle': {'need': 'required', 'blocks_online': True}}
+        row.save(update_fields=['driver_requirements'])          # even if a row names it, no own-car driver is held
+        out = req.checklist(fleet_driver(world, 'NV'))
+        assert 'assigned_vehicle' not in [r['key'] for r in out['items']] + out['blocking']
 
 # ---------------------------------------------------------------------------
 # The country switch, permissions, photos and retention

@@ -335,7 +335,7 @@ def checklist(driver, today=None):
 
     engaged = active_engagement(driver) is not None
     for key, (section, label, help_text) in ITEMS.items():
-        if engaged and section == 'vehicle':
+        if key in ONLINE_ONLY or (engaged and section == 'vehicle'):
             continue            # the fleet's car replaces the driver's own vehicle items
         need = config['items'][key]
         if need['need'] == OFF:

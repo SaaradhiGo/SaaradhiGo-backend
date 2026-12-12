@@ -36,8 +36,12 @@ def engage(actor, *, driver, owner, kind, terms, starts_on, agreement_version=''
     with transaction.atomic():
         from servers.driver.models import Driver
 
+        from servers.driver.requirements import market_of
+
         driver = Driver.objects.select_for_update().get(pk=driver.pk)
         _country_on(owner)
+        if (market_of(driver)[0] or 'IN') != owner.country:
+            raise FleetRefusal('FLEET_OTHER_COUNTRY', 'The driver and the fleet are in different countries.')
         refuse_engagement(driver)
         if active_engagement(driver) is not None:
             raise FleetRefusal('FLEET_ALREADY_ENGAGED', 'This driver already has an active engagement.')
@@ -136,7 +140,7 @@ def _damage(data):
     return out
 
 
-def _handover(shift, kind, data, *, actor, request, previous_km=None):
+def _handover(shift, kind, data, *, actor, request, previous_km=None, staff=False):
     electric = shift.vehicle.fuel_type == 'electric'
     odometer = _int(data, 'odometer_km', required=True)
     if previous_km is not None and odometer < previous_km:
@@ -151,7 +155,7 @@ def _handover(shift, kind, data, *, actor, request, previous_km=None):
         shift=shift, kind=kind, odometer_km=odometer, fuel_percent=fuel, battery_percent=battery,
         range_km=_int(data, 'range_km', required=False), checklist=checklist, damage=damage,
         currency=currency_for(shift.vehicle.fleet_owner.country) or '',
-        cash_expected_minor=_int(data, 'cash_expected_minor', required=False),
+        cash_expected_minor=_int(data, 'cash_expected_minor', required=False) if staff else None,
         cash_handed_minor=_int(data, 'cash_handed_minor', required=False), recorded_by=actor)
     save_photos(request, record, damage)
     return record
@@ -254,7 +258,10 @@ def ops_close(actor, shift, data, *, request=None):
     reason = str(data.get('reason') or '').strip()
     if len(reason) < 5:
         raise FleetRefusal('REASON_REQUIRED', 'Say why the shift is closed (at least 5 characters).', 400, 'reason')
+    from servers.driver.models import Driver
+
     with transaction.atomic():
+        Driver.objects.select_for_update().filter(pk=shift.driver_id).first()   # same lock order as check_in
         shift = (Shift.objects.select_for_update(of=('self',)).select_related('vehicle__fleet_owner', 'driver')
                  .get(pk=shift.pk))
         if shift.status != ACTIVE:
@@ -263,7 +270,7 @@ def ops_close(actor, shift, data, *, request=None):
             raise FleetRefusal('FLEET_TRIP_IN_PROGRESS', 'The driver is on a trip; close it after the trip.')
         out = shift.handovers.filter(kind=CHECK_OUT).first()
         record = _handover(shift, OPS_CLOSE, data, actor=actor, request=request,
-                           previous_km=out.odometer_km if out else None)
+                           previous_km=out.odometer_km if out else None, staff=True)
         _release(shift, shift.driver, status=CLOSED_BY_OPS, actor=actor, reason=reason)
         record_admin_action(request, action='fleet_shift_closed_by_ops', target_type='fleet_shift',
                             target_id=shift.id, before={'status': ACTIVE},

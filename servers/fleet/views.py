@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, parser_classes, permission_class
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 
+from base.countries import currency_for
 from base.utils import error_response, success_response
 from servers.admin_audit.services import record_admin_action
 from servers.approvals.models import REQUESTED
@@ -68,7 +69,8 @@ def _vehicle_out(v):
 
 
 def _engagement_out(e):
-    return {'id': e.id, 'driver_id': e.driver_id, 'fleet_owner_id': e.fleet_owner_id, 'type': e.type,
+    return {'id': e.id, 'driver_id': e.driver_id, 'fleet_owner_id': e.fleet_owner_id,
+            'fleet_owner_name': str(e.fleet_owner), 'type': e.type,
             'version': e.version, 'terms': e.terms, 'currency': e.currency, 'status': e.status,
             'starts_on': e.starts_on.isoformat(), 'ends_on': e.ends_on.isoformat() if e.ends_on else None}
 
@@ -87,6 +89,7 @@ def _shift_out(s, *, staff=False):
     extra = {'vehicle': {'plate': v.vehicle_number, 'make': v.brand, 'model': v.model, 'colour': v.color,
                          'fuel_type': v.fuel_type, 'vehicle_type': v.vehicle_type_id.type if v.vehicle_type_id else None},
              'fleet_owner': {'id': owner.id, 'name': str(owner)} if owner else None,
+             'currency': (currency_for(owner.country) or '') if owner else '',
              'cash_collected_minor': _cash_collected_minor(s) if s.checked_out_at else 0}
     if staff:
         user = s.driver.user_id

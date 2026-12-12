@@ -1,4 +1,5 @@
 """Engagements, shifts and handovers (FLEET-MODEL.md §1.3-1.4, §2, §2.1)."""
+import json
 import logging
 
 from django.db import IntegrityError, transaction
@@ -126,8 +127,19 @@ def _int(data, key, *, required, low=0, high=None):
     return value
 
 
+def _json_field(data, key, default):
+    """A JSON field, or its text in a multipart form (the app sends photos and these together)."""
+    raw = data.get(key)
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw) if raw.strip() else default
+        except ValueError:
+            return raw
+    return raw or default
+
+
 def _damage(data):
-    raw = data.get('damage') or []
+    raw = _json_field(data, 'damage', [])
     if not isinstance(raw, list):
         raise FleetRefusal('INVALID_DAMAGE', 'damage is a list of {ref, notes}.', 400, 'damage')
     out = []
@@ -148,7 +160,7 @@ def _handover(shift, kind, data, *, actor, request, previous_km=None, staff=Fals
     fuel = _int(data, 'fuel_percent', required=not electric, high=100)
     battery = _int(data, 'battery_percent', required=electric, high=100)
     damage = _damage(data)
-    checklist = data.get('checklist') or {}
+    checklist = _json_field(data, 'checklist', {})
     if not isinstance(checklist, dict):
         raise FleetRefusal('INVALID_CHECKLIST', 'checklist is {question: answer}.', 400, 'checklist')
     record = HandoverRecord.objects.create(

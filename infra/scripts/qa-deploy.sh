@@ -22,7 +22,10 @@ for _ in $(seq 1 120); do
     --query Status --output text 2>/dev/null || echo Pending)
   case "$STATUS" in Pending|InProgress|Delayed) ;; *) break ;; esac
 done
+# Stdout and stderr apart: docker's progress on stderr would push migrate and role-sync lines out of a joint tail.
 aws ssm get-command-invocation --region "$REGION" --command-id "$CMD" --instance-id "$ID" \
-  --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -40
+  --query StandardOutputContent --output text | grep -vE '^\s*$' | tail -40  || true
+aws ssm get-command-invocation --region "$REGION" --command-id "$CMD" --instance-id "$ID" \
+  --query StandardErrorContent --output text | grep -E 'role sync|rror' | tail -20 || true
 echo "QA deploy: $STATUS"
 [ "$STATUS" = "Success" ]

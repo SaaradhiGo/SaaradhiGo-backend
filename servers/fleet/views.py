@@ -19,6 +19,7 @@ from servers.approvals.models import REQUESTED
 from servers.approvals.service import ApprovalError
 from servers.driver.models import Driver, Vehicle, VehicleType
 from servers.driver.permissions import IsDriver
+from servers.ride.admin_trips import charged_minor
 
 from . import shifts as svc
 from .access import FleetPermission, may
@@ -389,7 +390,7 @@ def _shift_detail_body(shift_id):
            .prefetch_related('handovers__photos', 'handovers__cash_received_by').get(pk=shift_id))
     body = _shift_out(row, staff=True)
     body['trips'] = [{'ref': t.public_ref, 'status': t.status_id.status_code if t.status_id_id else None,
-                      'payment_method': t.payment_method, 'fare_minor': t.final_fare_minor,
+                      'payment_method': t.payment_method, 'fare_minor': charged_minor(t),
                       'completed_at': t.completed_at.isoformat() if t.completed_at else None}
                      for t in row.trips.select_related('status_id').order_by('id')]
     return body

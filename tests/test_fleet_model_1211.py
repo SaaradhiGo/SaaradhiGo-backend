@@ -476,7 +476,7 @@ class TestSwitchAccessAndPhotos:
                 starts_on=date.today())
 
     def test_only_fleet_staff_reach_the_admin_api(self, world, fleet):  # noqa: F811
-        ops, _ = operator('city_ops_manager', world.geo)
+        ops, _ = operator('support_agent', world.geo)
         assert ops.get(API + 'admin/owners/').status_code == 403
         sa, _ = operator('super_admin', world.geo)
         r = sa.post(API + 'admin/owners/', {'kind': 'partner', 'country': 'IN', 'legal_name': 'Zip Fleet'},

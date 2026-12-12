@@ -352,7 +352,7 @@ def confirm_cash(actor, shift, received_minor, *, request=None):
     if actor.pk == shift.driver.user_id_id:
         raise FleetRefusal('CASH_SELF_CONFIRM', 'The driver cannot confirm their own cash.', 403)
     with transaction.atomic():
-        record = (HandoverRecord.objects.select_for_update().select_related('shift__vehicle__fleet_owner')
+        record = (HandoverRecord.objects.select_for_update(of=('self',)).select_related('shift__vehicle__fleet_owner')
                   .filter(shift=shift, kind__in=(CHECK_IN, OPS_CLOSE)).first())
         if record is None:
             raise FleetRefusal('FLEET_NOT_CHECKED_IN', 'The shift has not been checked in.')

@@ -123,3 +123,18 @@ resource "aws_cloudwatch_metric_alarm" "worker_running" {
   treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
+
+# The domain identities moved to infra/email (12 Dec); never destroy one this stack might hold.
+removed {
+  from = aws_sesv2_email_identity.domain
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_sesv2_email_identity_mail_from_attributes.domain
+  lifecycle {
+    destroy = false
+  }
+}

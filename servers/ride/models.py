@@ -30,6 +30,10 @@ class Trip(CurrencyStampedModel, models.Model):
     user_id=models.ForeignKey(User,on_delete=models.CASCADE,related_name='trips')
     driver_id=models.ForeignKey(Driver,on_delete=models.DO_NOTHING,related_name='trips',blank=True,null=True)
     vehicle_id=models.ForeignKey(Vehicle,on_delete=models.DO_NOTHING,related_name='trips',blank=True,null=True)
+    #: Fleet model (11 Dec): the shift a fleet car's trip ran in, and the car as it was at accept.
+    #: Null on older trips; the trip screen then reads the vehicle as before.
+    shift=models.ForeignKey('fleet.Shift',on_delete=models.PROTECT,related_name='trips',blank=True,null=True)
+    vehicle_snapshot=models.JSONField(blank=True,null=True)
     requested_vehicle_type=models.ForeignKey(VehicleType,on_delete=models.SET_NULL,null=True,blank=True,related_name='requested_trips')
     status_id=models.ForeignKey(TripStatus,on_delete=models.DO_NOTHING,related_name='trips',default=get_default_trip_status)
     requested_at=models.DateTimeField(auto_now_add=True)

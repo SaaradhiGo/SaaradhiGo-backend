@@ -42,12 +42,13 @@ def block_expired_driver_licenses():
         license_expiry__lt=today,
     )
     # Drivers whose ACTIVE vehicle has at least one expired credential.
+    # Fleet model (11 Dec): a FLEET car's lapse suspends the car, not the driver (fleet.tasks).
     vehicle_expired = (
         Q(active_vehicle__insurance_expiry__lt=today)
         | Q(active_vehicle__permit_expiry__lt=today)
         | Q(active_vehicle__fitness_expiry__lt=today)
         | Q(active_vehicle__puc_expiry__lt=today)
-    )
+    ) & Q(active_vehicle__owner_kind='driver')
 
     expired = (
         Driver.objects

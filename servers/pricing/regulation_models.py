@@ -94,6 +94,9 @@ class MarketRegulation(models.Model):
     service_agent = models.JSONField(null=True, blank=True)
     #: The statute behind each rule, shown in the console: {"cash_allowed": "Idaho Code 49-3712"}.
     citations = models.JSONField(null=True, blank=True)
+    #: Fleet cars in this country (fleet model §6.1). Country row only; changed through the
+    #: `market.fleet_toggle` maker-checker, never the regulation form. Off: driver-owned only.
+    fleet_enabled = models.BooleanField(default=False)
     note = models.CharField(max_length=255, blank=True, default='')
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)

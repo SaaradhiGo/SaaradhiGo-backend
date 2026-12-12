@@ -222,12 +222,31 @@ class VehicleType(models.Model):
     seats = models.PositiveSmallIntegerField(null=True, blank=True)
     def __str__(self):
         return self.type
+FUEL_TYPES = [('petrol', 'Petrol'), ('diesel', 'Diesel'), ('cng', 'CNG'), ('electric', 'Electric')]
+VEHICLE_APPROVAL = [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected'),
+                    ('suspended', 'Suspended')]
+
+
 class Vehicle(models.Model):
 
+    # Fleet model (11 Dec): a car belongs to a driver or to a fleet owner, never both (check below).
+    # PROTECT: a car with trips, fines or shifts never vanishes with an account.
     driver_id = models.ForeignKey(
         Driver,
-        on_delete=models.CASCADE
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
     )
+    owner_kind = models.CharField(max_length=10, choices=[('driver', 'Driver'), ('fleet', 'Fleet')],
+                                  default='driver')
+    fleet_owner = models.ForeignKey('fleet.FleetOwner', null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name='vehicles')
+    #: Null on cars added before 11 Dec; the driver app asks once. Fleet cars must have it.
+    fuel_type = models.CharField(max_length=10, choices=FUEL_TYPES, null=True, blank=True)
+    battery_kwh = models.DecimalField(max_digits=6, decimal_places=1, null=True, blank=True)
+    rated_range_km = models.PositiveIntegerField(null=True, blank=True)
+    #: Fleet cars are approved per vehicle. A driver-owned car's gate stays the driver's approval.
+    approval_status = models.CharField(max_length=10, choices=VEHICLE_APPROVAL, default='pending')
 
     rc_doc = models.FileField(
         blank=True,
@@ -417,10 +436,14 @@ class Vehicle(models.Model):
                                     name='vehicle_one_active_per_driver'),
             models.UniqueConstraint(normalised_plate_expression(), condition=models.Q(status='active'),
                                     name='vehicle_active_plate_unique'),
+            models.CheckConstraint(
+                condition=(models.Q(owner_kind='driver', driver_id__isnull=False, fleet_owner__isnull=True)
+                           | models.Q(owner_kind='fleet', driver_id__isnull=True, fleet_owner__isnull=False)),
+                name='vehicle_one_owner'),
         ]
 
     def __str__(self) -> str:
-        return f'{self.vehicle_number} - {self.driver_id}'
+        return f'{self.vehicle_number} - {self.driver_id or self.fleet_owner}'
 class DriverSession(models.Model):
     """One row per online -> offline interval for fatigue tracking.
 

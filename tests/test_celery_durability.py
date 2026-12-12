@@ -372,6 +372,11 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # 1 Dec (owner): the routine per-minute tasks in one run (settings.CELERY_MINUTE_BATCH).
         # No retry: each member is guarded and converges, and the next minute is the retry.
         'platform_ops.minute_batch',
+        # Fleet (11 Dec). Beat: sweep every 5 minutes, daily at 02:20. No retry: one alert per source,
+        # one shortfall per shift, a suspended car stays suspended and a deleted photo stays deleted,
+        # so a doubled run converges and a lost run is repaired by the next one.
+        'fleet.sweep',
+        'fleet.daily',
     }
     actual = set(tasks)
     added = actual - expected

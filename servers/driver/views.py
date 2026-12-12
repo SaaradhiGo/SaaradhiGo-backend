@@ -1030,6 +1030,22 @@ def _send_to_review(driver):
     driver.save(update_fields=['doc_status', 'approved', 'doc_rejection_reason', 'doc_status_updated_at'])
 
 
+def _fleet_refusal(driver, *, clearing=False):
+    """Fleet model §2: an engaged driver cannot add or switch on their own car, and nobody on a
+    fleet shift changes their active vehicle except by checking the car in."""
+    from servers.fleet.rules import FleetRefusal, active_shift, refuse_own_car
+
+    try:
+        if active_shift(driver) is not None:
+            raise FleetRefusal('FLEET_SHIFT_OPEN', 'You are on a fleet shift. Return the car to change it.')
+        if not clearing:
+            refuse_own_car(driver)
+    except FleetRefusal as exc:
+        return error_response(code=exc.code, message=exc.message, field='vehicle', issue=exc.message,
+                              status=exc.status)
+    return None
+
+
 @api_view(['POST'])
 @permission_classes([IsDriver])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
@@ -1064,6 +1080,9 @@ def create_vehicle(request):
 
     data = serializer.validated_data
     driver = request.user.driver
+    refusal = _fleet_refusal(driver)
+    if refusal is not None:
+        return refusal
     vt = VehicleType.objects.get(type=data['vehicle_type'])
 
     try:
@@ -1337,6 +1356,9 @@ def update_driver_profile(request):
 
     if 'active_vehicle' in request.data:
         vehicle_id = request.data.get('active_vehicle')
+        refusal = _fleet_refusal(driver, clearing=vehicle_id in EMPTY_FILE_VALUES or vehicle_id is None)
+        if refusal is not None:
+            return refusal
         if vehicle_id in EMPTY_FILE_VALUES or vehicle_id is None:
             update_data['active_vehicle'] = None
         else:

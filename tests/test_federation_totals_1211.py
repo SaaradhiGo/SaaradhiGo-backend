@@ -154,3 +154,18 @@ def test_other_methods_are_404_and_a_range_is_checked(client, geo, world, keyed)
     assert client.post(PATH).status_code == 404
     q = PATH + '?date_from=2026-12-11&date_to=2026-12-01'
     assert _signed(client, path=q).status_code == 400
+
+
+
+# 11 Dec (Srini): an unreachable country shows only if it was last seen launched.
+def test_an_unreachable_country_carries_its_last_known_live_cities(geo, world, keyed):
+    from datetime import date
+    keyed.DEPLOYMENT_MARKETS = 'IN'
+    down = fed.requests.ConnectionError('down')
+    with mock.patch.object(fed.requests, 'get', side_effect=down):
+        assert fed.remote_tiles(money=True)[0]['live_cities'] is None      # never seen: not launched
+    with mock.patch.object(fed.requests, 'get', return_value=_remote_response([US_TILE])):
+        fed.remote_tiles(money=True, date_range=(date(2026, 12, 1), date(2026, 12, 1)))
+    with mock.patch.object(fed.requests, 'get', side_effect=down):
+        tile = fed.remote_tiles(money=True, date_range=(date(2026, 12, 2), date(2026, 12, 2)))[0]
+    assert tile['unavailable'] is True and tile['live_cities'] == 1

@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 PATH = 'command-centre/federation/totals/'
 MAX_SKEW_SECONDS = 300
 CACHE_SECONDS = 60
+LAST_KNOWN_SECONDS = 7 * 24 * 3600
 TIMEOUT_SECONDS = (2, 4)  # connect, read: a down peer costs seconds, then it is cached
 #: The only keys a tile may carry across deployments: counts and money totals.
 TILE_KEYS = ('code', 'name', 'currency', 'requests', 'completed', 'completion_rate', 'sos_open',
@@ -104,9 +105,12 @@ def remote_tiles(money, date_range=None):
             tile = tile or None
         base = {'code': code, 'name': country.name, 'currency': country.currency,
                 'remote': True, 'admin': entry['admin']}
+        last_key = f'federation:live_cities:{code}'
         if tile is None:
-            out.append({**base, 'unavailable': True})
+            # Its last known live cities decide whether an unreachable country counts as launched.
+            out.append({**base, 'unavailable': True, 'live_cities': cache.get(last_key)})
             continue
+        cache.set(last_key, tile.get('live_cities') or 0, LAST_KNOWN_SECONDS)
         tile = {**tile, **base, 'unavailable': False}
         if not money:
             tile['revenue_minor'] = tile['payouts_waiting_minor'] = None

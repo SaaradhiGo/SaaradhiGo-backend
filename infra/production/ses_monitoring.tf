@@ -126,3 +126,18 @@ resource "aws_cloudwatch_metric_alarm" "worker_running" {
   treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
+
+# Root disk at 80% on any instance of a group (CloudWatch agent, user_data.sh.tftpl).
+resource "aws_cloudwatch_metric_alarm" "disk" {
+  for_each            = local.roles
+  alarm_name          = "${local.name}-${each.key}-disk"
+  namespace           = "CWAgent"
+  metric_name         = "disk_used_percent"
+  dimensions          = { AutoScalingGroupName = aws_autoscaling_group.role[each.key].name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 2
+  threshold           = 80
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}

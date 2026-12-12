@@ -583,7 +583,7 @@ jobs:
           [ "$ID" != "None" ] || { echo "::error::no worker instance in service"; exit 1; }
           REGISTRY="${IMAGE%%/*}"
           CMD=$(aws ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript --timeout-seconds 1800 \
-            --parameters "commands=[\"set -e\",\"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py migrate --noinput\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py check_deployment_markets\"]" \
+            --parameters "commands=[\"set -e\",\"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py migrate --noinput\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py check_deployment_markets\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py sync_role_permissions\"]" \
             --query Command.CommandId --output text)
           STATUS=Pending
           for _ in $(seq 1 180); do
@@ -593,7 +593,7 @@ jobs:
           done
           aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
             --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -40
-          [ "$STATUS" = "Success" ] || { echo "::error::migration $STATUS; nothing was rolled out (snapshot kept)"; exit 1; }
+          [ "$STATUS" = "Success" ] || { echo "::error::migration or role sync $STATUS; nothing was rolled out (snapshot kept)"; exit 1; }
 
       - name: Roll out by digest, smoke test, roll back on failure
         if: steps.preflight.outputs.configured == 'true'

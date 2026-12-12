@@ -46,6 +46,20 @@ def admin_list_trips(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
+
+def _fleet_payload(trip):
+    """The shift and fleet owner a fleet car's trip ran under (None for a driver-owned car)."""
+    snap = trip.vehicle_snapshot or {}
+    if not trip.shift_id and snap.get('owner_kind') != 'fleet':
+        return None
+    shift = trip.shift
+    owner = shift.vehicle.fleet_owner if shift else None
+    return {'shift_id': trip.shift_id, 'shift_status': shift.status if shift else None,
+            'planned_start': shift.planned_start.isoformat() if shift else None,
+            'planned_end': shift.planned_end.isoformat() if shift else None,
+            'fleet_owner_id': owner.id if owner else snap.get('fleet_owner_id'),
+            'fleet_owner_name': str(owner) if owner else None, 'plate': snap.get('plate')}
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, ScopedPermission('trip.read')])
 def admin_trip_detail(request, trip_id):
@@ -71,7 +85,7 @@ def admin_trip_detail(request, trip_id):
         trip = scoped_or_none(request.user, Trip.objects.select_related(
             'status_id', 'driver_id', 'driver_id__user_id',
             'vehicle_id', 'vehicle_id__vehicle_type_id', 'user_id',
-            'requested_vehicle_type', 'zone', 'zone__geo_node',
+            'requested_vehicle_type', 'zone', 'zone__geo_node', 'shift__vehicle__fleet_owner',
         ), id=trip_id)
         if trip is None:
             raise Trip.DoesNotExist
@@ -321,6 +335,7 @@ def admin_trip_detail(request, trip_id):
             'rider': rider_payload,
             'driver': driver_payload,
             'vehicle': vehicle_payload,
+            'fleet': _fleet_payload(trip),
             'fare': fare_payload,
             'payments': payments_payload,
             'ratings': ratings_payload,

@@ -73,7 +73,28 @@ def _engagement_out(e):
             'starts_on': e.starts_on.isoformat(), 'ends_on': e.ends_on.isoformat() if e.ends_on else None}
 
 
-def _shift_out(s):
+def _cash_collected_minor(shift):
+    """Fares of completed cash trips in the shift: what the driver should hand over (display only)."""
+    from django.db.models import Sum
+
+    total = shift.trips.filter(payment_method='cash', status_id__status_code='completed').aggregate(
+        t=Sum('final_fare_minor'))['t']
+    return total or 0
+
+
+def _shift_out(s, *, staff=False):
+    v, owner = s.vehicle, s.vehicle.fleet_owner
+    extra = {'vehicle': {'plate': v.vehicle_number, 'make': v.brand, 'model': v.model, 'colour': v.color,
+                         'fuel_type': v.fuel_type, 'vehicle_type': v.vehicle_type_id.type if v.vehicle_type_id else None},
+             'fleet_owner': {'id': owner.id, 'name': str(owner)} if owner else None,
+             'cash_collected_minor': _cash_collected_minor(s) if s.checked_out_at else 0}
+    if staff:
+        user = s.driver.user_id
+        extra['driver'] = {'id': s.driver_id, 'name': user.full_name if user else '', 'ref': s.driver.public_ref}
+    return {**extra, **_shift_core(s)}
+
+
+def _shift_core(s):
     return {'id': s.id, 'driver_id': s.driver_id, 'vehicle_id': s.vehicle_id, 'plate': s.vehicle.vehicle_number,
             'engagement_id': s.engagement_id, 'status': s.status, 'planned_start': s.planned_start.isoformat(),
             'planned_end': s.planned_end.isoformat(),
@@ -102,8 +123,8 @@ def _when(data, key):
 def my_shift(request):
     driver = request.user.driver
     engagement = active_engagement(driver)
-    rows = (Shift.objects.select_related('vehicle').prefetch_related('handovers__photos')
-            .filter(driver=driver, status__in=('planned', 'active')).order_by('planned_start'))
+    rows = (Shift.objects.select_related('vehicle__vehicle_type_id', 'vehicle__fleet_owner')
+            .prefetch_related('handovers__photos').filter(driver=driver, status__in=('planned', 'active')).order_by('planned_start'))
     return success_response({'engagement': _engagement_out(engagement) if engagement else None,
                              'shifts': [_shift_out(s) for s in rows]}, status.HTTP_200_OK)
 
@@ -308,12 +329,12 @@ def engagement_end(request, engagement_id):
 @permission_classes([IsAuthenticated, MANAGE])
 def shifts(request):
     if request.method == 'GET':
-        qs = (Shift.objects.select_related('vehicle__fleet_owner').prefetch_related('handovers__photos')
-              .order_by('-planned_start'))
+        qs = (Shift.objects.select_related('vehicle__fleet_owner', 'vehicle__vehicle_type_id', 'driver__user_id')
+              .prefetch_related('handovers__photos').order_by('-planned_start'))
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
         rows = [s for s in qs[:200] if may(request.user, 'fleet.read', s.vehicle.fleet_owner)]
-        return success_response([_shift_out(s) for s in rows], status.HTTP_200_OK)
+        return success_response([_shift_out(s, staff=True) for s in rows], status.HTTP_200_OK)
     d = request.data
     engagement = _engagement_for(request, d.get('engagement_id'))
     vehicle = Vehicle.objects.filter(pk=d.get('vehicle_id')).first()

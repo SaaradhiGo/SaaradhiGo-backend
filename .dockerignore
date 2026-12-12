@@ -1,0 +1,6 @@
+# Kept out of the image: Terraform providers from CI's terraform init (hundreds of MB filled the QA disk, 12 Dec),
+# git history and local virtualenvs. .build-revision must stay in: /version reads it.
+.git
+**/.terraform
+.venv*
+**/__pycache__

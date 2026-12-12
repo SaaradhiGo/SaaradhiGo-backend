@@ -1,4 +1,4 @@
-"""The permission catalogue and the eight seeded roles.
+"""The permission catalogue and the seeded roles.
 
 PERMISSIONS ARE STRINGS, AND THE LIST IS CLOSED
 -----------------------------------------------
@@ -128,9 +128,10 @@ PERMISSIONS = {
     'approval.check': 'Act as the second approver on a maker-checker request',
     # Super Admin only: handles data export and erasure requests (erasure needs a checker).
     'privacy.manage': 'Handle rider and driver data export and erasure requests',
-    # Fleet model (11 Dec): Super Admin only until partner and fleet-ops roles exist (L6).
+    # Fleet model (11 Dec): staff hold these at a place; a partner's fleet_manager holds them for one fleet.
     'fleet.read': 'View fleet owners, fleet cars, engagements, shifts and handover photos',
     'fleet.manage': 'Create fleet owners, cars, engagements and shifts; close shifts; fleet switch',
+    'fleet.cash_confirm': 'Confirm the cash a fleet driver handed over at the end of a shift',
 }
 
 ALL_PERMISSIONS = frozenset(PERMISSIONS)
@@ -144,8 +145,13 @@ SUPER_ADMIN = 'super_admin'
 #: account to reach it.
 MIN_SUPER_ADMINS = 2
 
+#: Roles held for ONE fleet owner (AdminAssignment.fleet_owner), never for a place.
+FLEET_SCOPED_ROLES = frozenset({'fleet_manager'})
+#: The most a fleet-scoped assignment can ever grant, whatever its role row says.
+FLEET_PARTNER_PERMISSIONS = frozenset({'fleet.read', 'fleet.cash_confirm'})
 
-# --- the eight seeded roles ----------------------------------------------
+
+# --- the seeded roles ------------------------------------------------------
 
 ROLE_TEMPLATES = [
     {
@@ -274,6 +280,13 @@ ROLE_TEMPLATES = [
             # Templates and campaigns, each through a checker (module 11).
             'notify.read', 'notify.template', 'notify.campaign',
         ],
+    },
+    {
+        'code': 'fleet_manager',
+        'name': 'Fleet Manager (partner)',
+        'description': "A partner fleet's own staff: its cars, drivers, shifts and cash, for that "
+                       'fleet only. No rider personal data and no other console section.',
+        'permissions': sorted(FLEET_PARTNER_PERMISSIONS),
     },
     {
         'code': 'analyst',

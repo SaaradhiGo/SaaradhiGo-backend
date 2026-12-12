@@ -387,12 +387,13 @@ class TestJobsAndOps:
         shift = svc.check_out(d, GOOD, shift_id=planned(e, fleet_car(world, fleet)).id)
         maker_client, maker = operator('super_admin', world.geo)
         maker_client.post(f'{API}admin/shifts/{shift.id}/close/', {'odometer_km': 1200, 'fuel_percent': 30,
-                          'cash_expected_minor': 50000, 'reason': 'driver left the car'}, format='json')
-        maker_client.post(f'{API}admin/shifts/{shift.id}/cash/', {'amount_minor': 20000}, format='json')
+                          'reason': 'driver left the car'}, format='json')
+        # Expected comes from the shift's cash trips (12 Dec); set it as if ₹500 had been collected.
+        HandoverRecord.objects.filter(shift=shift, kind='ops_close').update(cash_expected_minor=50000)
         assert fleet_tasks.raise_cash_shortfalls() == 0                   # still inside the window
+        maker_client.post(f'{API}admin/shifts/{shift.id}/cash/', {'received_minor': 20000}, format='json')
         HandoverRecord.objects.filter(shift=shift).update(created_at=timezone.now() - timedelta(hours=25))
-        assert fleet_tasks.raise_cash_shortfalls() == 1
-        assert fleet_tasks.raise_cash_shortfalls() == 0
+        assert fleet_tasks.raise_cash_shortfalls() == 0                   # the confirmation already raised it
         sf = CashShortfall.objects.get(shift=shift)
         assert (sf.status, sf.amount_minor) == ('pending', 30000)
         assert OperatorAlert.objects.filter(kind=fleet_tasks.CASH_SHORTFALL_PENDING).exists()
@@ -414,8 +415,9 @@ class TestJobsAndOps:
     def test_the_driver_cannot_state_the_cash_expected(self, world, fleet):  # noqa: F811
         d, e = engaged(world, fleet)
         shift = svc.check_out(d, GOOD, shift_id=planned(e, fleet_car(world, fleet)).id)
-        svc.check_in(d, {'odometer_km': 1200, 'fuel_percent': 30, 'cash_expected_minor': 0, 'cash_handed_minor': 0})
-        assert HandoverRecord.objects.get(shift=shift, kind='check_in').cash_expected_minor is None
+        svc.check_in(d, {'odometer_km': 1200, 'fuel_percent': 30, 'cash_expected_minor': 90000,
+                         'cash_handed_minor': 0})
+        assert HandoverRecord.objects.get(shift=shift, kind='check_in').cash_expected_minor == 0   # no cash trips
 
     def test_ops_close_and_check_in_lock_the_driver_first(self, world, fleet):  # noqa: F811
         d, e = engaged(world, fleet)
@@ -528,12 +530,13 @@ class TestSwitchAccessAndPhotos:
             r = sa.get(url)
             assert r.status_code == 200 and r.json()['data']['url'] == 'https://signed.example/x'
             assert operator('city_ops_manager', world.geo)[0].get(url).status_code == 404
-            own_user = make_rider('MB', '91')
-            FleetOwnerMember.objects.create(fleet_owner=fleet, user=own_user)
-            assert client_for(own_user).get(url).status_code == 200
-            rival = make_rider('RV', '91')
-            FleetOwnerMember.objects.create(fleet_owner=owner(name='Rival'), user=rival)
-            assert client_for(rival).get(url).status_code == 404
+            from test_fleet_partner_cash_1212 import _partner
+
+            assert _partner(world, fleet, 1)[0].get(url).status_code == 200            # its own partner user
+            assert _partner(world, owner(name='Rival'), 2)[0].get(url).status_code == 404
+            member = make_rider('MB', '91')                           # a bare member row grants nothing now
+            FleetOwnerMember.objects.create(fleet_owner=fleet, user=member)
+            assert client_for(member).get(url).status_code in (403, 404)
         assert AdminAuditLog.objects.filter(action='fleet_photo_viewed').count() == 2
         assert not AdminAuditLog.objects.filter(after__icontains='signed.example').exists()
 

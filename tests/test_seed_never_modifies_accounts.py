@@ -56,7 +56,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 
 from servers.admin_access.models import AdminAssignment, AdminRole, GeoNode
-from servers.admin_access.roles import ROLE_TEMPLATES
+from servers.admin_access.roles import FLEET_SCOPED_ROLES, ROLE_TEMPLATES
 
 User = get_user_model()
 
@@ -294,6 +294,8 @@ def build_world():
         return user
 
     for index, template in enumerate(ROLE_TEMPLATES):
+        if template['code'] in FLEET_SCOPED_ROLES:
+            continue   # held for a fleet owner, not seeded
         role = AdminRole.objects.get(code=template['code'])
         user = operator(f'existing.{template["code"]}@saaradhigo.test', f'+91966600{index:04d}')
         scope = nodes['GLOBAL'] if role.is_global_only else hyd

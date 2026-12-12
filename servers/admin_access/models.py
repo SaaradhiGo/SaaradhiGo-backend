@@ -46,7 +46,7 @@ from django.db import models, transaction
 
 from servers.admin_audit.access_audit import AccessAuditedManager, AccessAuditedQuerySet
 
-from .roles import SUPER_ADMIN
+from .roles import FLEET_SCOPED_ROLES, SUPER_ADMIN
 
 # EVERY WRITE HERE IS AUDITED, AND NOT BY THE CALLER
 # --------------------------------------------------
@@ -209,7 +209,7 @@ class AdminRole(models.Model):
 GLOBAL_IS_SUPER_ADMIN_ONLY = 'GLOBAL_IS_SUPER_ADMIN_ONLY'
 
 
-def check_role_at_scope(role, scope):
+def check_role_at_scope(role, scope, fleet_owner=None):
     """Refuse a (role, scope) pair the access model does not allow.
 
     GLOBAL IS UNRESTRICTED, SO ONLY SUPER ADMIN MAY HOLD IT
@@ -242,6 +242,24 @@ def check_role_at_scope(role, scope):
             f'{role.name} may only be held globally, not at {scope.code}.',
             code='GLOBAL_ONLY_ROLE',
         )
+    check_fleet_scope(role, scope, fleet_owner)
+
+
+def check_fleet_scope(role, scope, fleet_owner):
+    """A partner role is held for exactly one fleet owner, inside that owner's place; no other role
+    may carry a fleet owner. Access ignores fleet-scoped rows everywhere except the fleet API."""
+    partner = role.code in FLEET_SCOPED_ROLES
+    if partner and fleet_owner is None:
+        raise ValidationError(f'{role.name} must be held for one fleet owner.', code='FLEET_OWNER_REQUIRED')
+    if fleet_owner is None:
+        return
+    if not partner:
+        raise ValidationError(f'{role.name} cannot be held for a fleet owner.', code='FLEET_ROLE_ONLY')
+    from servers.fleet.access import owner_node
+
+    node = owner_node(fleet_owner)
+    if node is None or not scope.covers(node):
+        raise ValidationError(f'{scope.code} does not cover that fleet owner.', code='FLEET_SCOPE_MISMATCH')
 
 
 class AdminAssignmentQuerySet(AccessAuditedQuerySet):
@@ -262,18 +280,23 @@ class AdminAssignmentQuerySet(AccessAuditedQuerySet):
         return None
 
     def update(self, **kwargs):
-        if any(key in kwargs for key in ('role', 'role_id', 'scope', 'scope_id')):
+        if any(key in kwargs for key in ('role', 'role_id', 'scope', 'scope_id', 'fleet_owner', 'fleet_owner_id')):
+            from servers.fleet.models import FleetOwner
+
             new_role = self._resolve(kwargs, 'role', AdminRole)
             new_scope = self._resolve(kwargs, 'scope', GeoNode)
-            for row in self._chain().select_related('role', 'scope'):
-                check_role_at_scope(new_role or row.role, new_scope or row.scope)
+            touches_owner = 'fleet_owner' in kwargs or 'fleet_owner_id' in kwargs
+            new_owner = self._resolve(kwargs, 'fleet_owner', FleetOwner) if touches_owner else None
+            for row in self._chain().select_related('role', 'scope', 'fleet_owner'):
+                check_role_at_scope(new_role or row.role, new_scope or row.scope,
+                                    new_owner if touches_owner else row.fleet_owner)
         return super().update(**kwargs)
 
     update.alters_data = True
 
     def bulk_create(self, objs, *args, **kwargs):
         for obj in objs:
-            check_role_at_scope(obj.role, obj.scope)
+            check_role_at_scope(obj.role, obj.scope, obj.fleet_owner)
         return super().bulk_create(objs, *args, **kwargs)
 
     bulk_create.alters_data = True
@@ -298,6 +321,9 @@ class AdminAssignment(models.Model):
     scope = models.ForeignKey(GeoNode, on_delete=models.PROTECT,
                               related_name='assignments')
     is_active = models.BooleanField(default=True)
+    #: L6 (12 Dec): set only for a partner role; the assignment then reaches that one fleet and nothing else.
+    fleet_owner = models.ForeignKey('fleet.FleetOwner', null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name='staff_assignments')
 
     # Who granted this, and why. An assignment is itself a privileged act.
     granted_by = models.ForeignKey(
@@ -323,7 +349,7 @@ class AdminAssignment(models.Model):
 
     def clean(self):
         if self.role_id and self.scope_id:
-            check_role_at_scope(self.role, self.scope)
+            check_role_at_scope(self.role, self.scope, self.fleet_owner)
 
     def save(self, *args, **kwargs):
         self.full_clean(exclude=['granted_by', 'reason'])

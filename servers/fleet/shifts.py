@@ -9,7 +9,7 @@ from base.countries import currency_for
 from servers.admin_audit.services import record_admin_action
 
 from .models import (ACTIVE, CANCELLED, CHECK_IN, CHECK_OUT, CLOSED, CLOSED_BY_OPS, OPS_CLOSE, PLANNED,
-                     DriverEngagement, HandoverRecord, Shift)
+                     CashShortfall, DriverEngagement, HandoverRecord, Shift)
 from .photos import save_photos
 from .rules import (FLEET_DISABLED, FleetRefusal, active_engagement, document_problems, fleet_enabled,
                     refuse_engagement, vehicle_problems)
@@ -152,7 +152,16 @@ def _damage(data):
     return out
 
 
-def _handover(shift, kind, data, *, actor, request, previous_km=None, staff=False):
+def cash_collected_minor(shift):
+    """Fares of completed cash trips in the shift: what the driver owes the fleet owner at check-in."""
+    from django.db.models import Sum
+
+    total = shift.trips.filter(payment_method='cash', status_id__status_code='completed').aggregate(
+        t=Sum('final_fare_minor'))['t']
+    return total or 0
+
+
+def _handover(shift, kind, data, *, actor, request, previous_km=None):
     electric = shift.vehicle.fuel_type == 'electric'
     odometer = _int(data, 'odometer_km', required=True)
     if previous_km is not None and odometer < previous_km:
@@ -167,8 +176,9 @@ def _handover(shift, kind, data, *, actor, request, previous_km=None, staff=Fals
         shift=shift, kind=kind, odometer_km=odometer, fuel_percent=fuel, battery_percent=battery,
         range_km=_int(data, 'range_km', required=False), checklist=checklist, damage=damage,
         currency=currency_for(shift.vehicle.fleet_owner.country) or '',
-        cash_expected_minor=_int(data, 'cash_expected_minor', required=False) if staff else None,
-        cash_handed_minor=_int(data, 'cash_handed_minor', required=False), recorded_by=actor)
+        cash_expected_minor=cash_collected_minor(shift) if kind in (CHECK_IN, OPS_CLOSE) else None,
+        cash_handed_minor=_int(data, 'cash_handed_minor', required=False) if kind != CHECK_OUT else None,
+        recorded_by=actor)
     save_photos(request, record, damage)
     return record
 
@@ -282,7 +292,7 @@ def ops_close(actor, shift, data, *, request=None):
             raise FleetRefusal('FLEET_TRIP_IN_PROGRESS', 'The driver is on a trip; close it after the trip.')
         out = shift.handovers.filter(kind=CHECK_OUT).first()
         record = _handover(shift, OPS_CLOSE, data, actor=actor, request=request,
-                           previous_km=out.odometer_km if out else None, staff=True)
+                           previous_km=out.odometer_km if out else None)
         _release(shift, shift.driver, status=CLOSED_BY_OPS, actor=actor, reason=reason)
         record_admin_action(request, action='fleet_shift_closed_by_ops', target_type='fleet_shift',
                             target_id=shift.id, before={'status': ACTIVE},
@@ -309,19 +319,68 @@ def end_for_suspension(shift, reason='vehicle_suspended'):
     return 'ended'
 
 
-def record_cash(actor, shift, amount_minor, *, request=None):
-    """Staff record the cash a driver handed over after check-in."""
+def cash_state(record):
+    """The cash line of a check-in or ops close: expected, what the driver says they handed over,
+    and what the receiver confirmed. Until confirmed it is not received and all of it is pending."""
+    expected = record.cash_expected_minor or 0
+    received = record.cash_confirmed_minor
+    if not expected and received is None:
+        state = 'none'
+    elif received is None:
+        state = 'not_received'
+    else:
+        state = 'received' if received >= expected else 'short'
+    return {'expected_minor': expected, 'declared_minor': record.cash_handed_minor, 'received_minor': received,
+            'state': state, 'pending_shortfall_minor': max(expected - (received or 0), 0),
+            'received_by': (record.cash_received_by.full_name or '').strip() if record.cash_received_by_id else None,
+            'received_at': record.cash_received_at.isoformat() if record.cash_received_at else None,
+            'currency': record.currency}
+
+
+def _open_request(shortfall):
+    from servers.approvals.models import REQUESTED, ApprovalRequest
+
+    return bool(shortfall.approval_request_id) and ApprovalRequest.objects.filter(
+        pk=shortfall.approval_request_id, status=REQUESTED).exists()
+
+
+def confirm_cash(actor, shift, received_minor, *, request=None):
+    """The receiver (staff or the fleet's partner user, never the driver) confirms the cash received,
+    once. A difference becomes or updates the pending shortfall, which a checker decides (§2.1)."""
+    from .tasks import CASH_SHORTFALL_PENDING, _alert
+
+    if actor.pk == shift.driver.user_id_id:
+        raise FleetRefusal('CASH_SELF_CONFIRM', 'The driver cannot confirm their own cash.', 403)
     with transaction.atomic():
-        record = (HandoverRecord.objects.select_for_update()
+        record = (HandoverRecord.objects.select_for_update(of=('self',)).select_related('shift__vehicle__fleet_owner')
                   .filter(shift=shift, kind__in=(CHECK_IN, OPS_CLOSE)).first())
         if record is None:
             raise FleetRefusal('FLEET_NOT_CHECKED_IN', 'The shift has not been checked in.')
-        before = record.cash_handed_minor
-        record.cash_handed_minor = (record.cash_handed_minor or 0) + amount_minor
+        if record.cash_received_at is not None:
+            raise FleetRefusal('CASH_ALREADY_CONFIRMED', 'The cash for this shift is already confirmed.')
+        shortfall = CashShortfall.objects.select_for_update().filter(shift=shift).first()
+        if shortfall is not None and (shortfall.status != 'pending' or _open_request(shortfall)):
+            raise FleetRefusal('CASH_SHORTFALL_IN_REVIEW', 'The shortfall is already with a checker.')
+        record.cash_confirmed_minor = received_minor
         record.cash_received_by, record.cash_received_at = actor, timezone.now()
-        record.save(update_fields=['cash_handed_minor', 'cash_received_by', 'cash_received_at'])
-        record_admin_action(request, action='fleet_cash_received', target_type='fleet_shift', target_id=shift.id,
-                            before={'cash_handed_minor': before},
-                            after={'cash_handed_minor': record.cash_handed_minor, 'currency': record.currency},
-                            reason='cash handed over')
+        record.save(update_fields=['cash_confirmed_minor', 'cash_received_by', 'cash_received_at'])
+        short = max((record.cash_expected_minor or 0) - received_minor, 0)
+        owner = record.shift.vehicle.fleet_owner
+        if shortfall is not None:
+            shortfall.amount_minor = short
+            shortfall.status = 'pending' if short else 'cleared'
+            shortfall.approval_request_id = None   # any earlier request was rejected or expired
+            shortfall.save(update_fields=['amount_minor', 'status', 'approval_request_id'])
+        elif short:
+            shortfall = CashShortfall.objects.create(shift=shift, driver_id=shift.driver_id, fleet_owner=owner,
+                                                     currency=record.currency, amount_minor=short)
+            _alert(CASH_SHORTFALL_PENDING, title=f'Cash short for shift {shift.id}', source_type='fleet_cash_shortfall',
+                   source_id=shortfall.id, owner=owner,
+                   payload={'shortfall_id': shortfall.id, 'shift_id': shift.id, 'amount_minor': short,
+                            'currency': record.currency})
+        record_admin_action(request, action='fleet_cash_confirmed', target_type='fleet_shift', target_id=shift.id,
+                            before={'cash_expected_minor': record.cash_expected_minor,
+                                    'cash_declared_minor': record.cash_handed_minor},
+                            after={'cash_received_minor': received_minor, 'shortfall_minor': short,
+                                   'currency': record.currency}, reason='cash received at check-in')
     return record

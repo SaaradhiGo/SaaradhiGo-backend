@@ -31,7 +31,7 @@ from django.utils import timezone
 
 from conftest import seed_actor
 from servers.admin_access.models import AdminAssignment, AdminRole
-from servers.admin_access.roles import ROLE_TEMPLATES, SUPER_ADMIN, validate_templates
+from servers.admin_access.roles import FLEET_SCOPED_ROLES, ROLE_TEMPLATES, SUPER_ADMIN, validate_templates
 from servers.admin_audit.models import AdminAuditLog
 from servers.approvals.models import REQUESTED, ApprovalRequest
 from servers.rider.models import Rider
@@ -50,7 +50,8 @@ MY_TICKETS = '/api/v1/support/tickets/'
 READ_ROLES = {'support_agent', 'finance', 'safety_officer', 'city_ops_manager', SUPER_ADMIN}
 WRITE_ROLES = {'support_agent', 'support_lead', SUPER_ADMIN}
 NO_ACCESS = ['marketing', 'analyst', 'kyc_verifier']
-ROLES = [t['code'] for t in ROLE_TEMPLATES]
+# Place roles: the partner fleet role needs a fleet owner (test_fleet_partner_cash_1212).
+ROLES = [t['code'] for t in ROLE_TEMPLATES if t['code'] not in FLEET_SCOPED_ROLES]
 
 
 def url(ticket, tail=''):

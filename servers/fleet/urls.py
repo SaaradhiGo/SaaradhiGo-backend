@@ -14,6 +14,8 @@ urlpatterns = [
     path('admin/engagements/<int:engagement_id>/terms/', views.engagement_terms),
     path('admin/engagements/<int:engagement_id>/end/', views.engagement_end),
     path('admin/shifts/', views.shifts),
+    path('admin/shifts/<int:shift_id>/', views.shift_detail),
+    path('admin/drivers/', views.drivers),
     path('admin/shifts/<int:shift_id>/close/', views.shift_close),
     path('admin/shifts/<int:shift_id>/cash/', views.shift_cash),
     path('admin/shortfalls/', views.shortfalls),

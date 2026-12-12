@@ -1,6 +1,6 @@
-"""Fleet API, L2: the driver's check-out and check-in, and a minimal admin API so QA can exercise
-the rules (owners, cars, engagements, planned shifts, ops close, cash, the switch, photo links).
-No console or app screens here: those are L3 and L5."""
+"""Fleet API: the driver's check-out and check-in, and the admin API behind the console's Fleet
+section. GETs need fleet.read, writes fleet.manage, and every row passes `may` for its owner, so a
+partner's fleet_manager (L6) sees only its own fleet and never a rider's personal data."""
 from datetime import date
 
 from django.db import transaction
@@ -26,7 +26,9 @@ from .models import (ENGAGEMENT_TYPES, OWNER_KINDS, CashShortfall, DriverEngagem
                      Shift)
 from .rules import FleetRefusal, active_engagement
 
-MANAGE = FleetPermission('fleet.manage')
+MANAGE = FleetPermission('fleet.manage', read='fleet.read')
+READ = FleetPermission('fleet.read')
+CASH = FleetPermission('fleet.cash_confirm')
 UPLOADS = [MultiPartParser, FormParser, JSONParser]
 
 
@@ -75,22 +77,13 @@ def _engagement_out(e):
             'starts_on': e.starts_on.isoformat(), 'ends_on': e.ends_on.isoformat() if e.ends_on else None}
 
 
-def _cash_collected_minor(shift):
-    """Fares of completed cash trips in the shift: what the driver should hand over (display only)."""
-    from django.db.models import Sum
-
-    total = shift.trips.filter(payment_method='cash', status_id__status_code='completed').aggregate(
-        t=Sum('final_fare_minor'))['t']
-    return total or 0
-
-
 def _shift_out(s, *, staff=False):
     v, owner = s.vehicle, s.vehicle.fleet_owner
     extra = {'vehicle': {'plate': v.vehicle_number, 'make': v.brand, 'model': v.model, 'colour': v.color,
                          'fuel_type': v.fuel_type, 'vehicle_type': v.vehicle_type_id.type if v.vehicle_type_id else None},
              'fleet_owner': {'id': owner.id, 'name': str(owner)} if owner else None,
              'currency': (currency_for(owner.country) or '') if owner else '',
-             'cash_collected_minor': _cash_collected_minor(s) if s.checked_out_at else 0}
+             'cash_collected_minor': svc.cash_collected_minor(s) if s.checked_out_at else 0}
     if staff:
         user = s.driver.user_id
         extra['driver'] = {'id': s.driver_id, 'name': user.full_name if user else '', 'ref': s.driver.public_ref}
@@ -107,9 +100,17 @@ def _shift_core(s):
             'handovers': [{'id': h.id, 'kind': h.kind, 'odometer_km': h.odometer_km, 'fuel_percent': h.fuel_percent,
                            'battery_percent': h.battery_percent, 'range_km': h.range_km, 'damage': h.damage,
                            'cash_expected_minor': h.cash_expected_minor, 'cash_handed_minor': h.cash_handed_minor,
-                           'currency': h.currency, 'photos': [{'id': p.id, 'kind': p.kind, 'damage_ref': p.damage_ref}
-                                                              for p in h.photos.all()]}
+                           'currency': h.currency, 'cash': svc.cash_state(h) if h.kind != 'check_out' else None,
+                           'photos': [{'id': p.id, 'kind': p.kind, 'damage_ref': p.damage_ref}
+                                      for p in h.photos.all()]}
                           for h in s.handovers.all()]}
+
+
+def _readable(user, qs, owner_field):
+    """Narrow to the fleets this user may read BEFORE slicing, so a small partner's rows are not
+    cut off by other fleets' newer ones; `may` still checks every row afterwards."""
+    ids = [o.pk for o in FleetOwner.objects.select_related('home_node') if may(user, 'fleet.read', o)]
+    return qs.filter(**{f'{owner_field}__in': ids})
 
 
 def _when(data, key):
@@ -266,7 +267,8 @@ def vehicle_approval(request, vehicle_id):
 @permission_classes([IsAuthenticated, MANAGE])
 def engagements(request):
     if request.method == 'GET':
-        rows = [e for e in DriverEngagement.objects.select_related('fleet_owner').order_by('-id')[:500]
+        rows = [e for e in _readable(request.user, DriverEngagement.objects.select_related('fleet_owner'),
+                                       'fleet_owner_id').order_by('-id')[:500]
                 if may(request.user, 'fleet.read', e.fleet_owner)]
         return success_response([_engagement_out(e) for e in rows], status.HTTP_200_OK)
     d = request.data
@@ -336,7 +338,7 @@ def shifts(request):
               .prefetch_related('handovers__photos').order_by('-planned_start'))
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
-        rows = [s for s in qs[:200] if may(request.user, 'fleet.read', s.vehicle.fleet_owner)]
+        rows = [s for s in _readable(request.user, qs, 'vehicle__fleet_owner_id')[:200] if may(request.user, 'fleet.read', s.vehicle.fleet_owner)]
         return success_response([_shift_out(s, staff=True) for s in rows], status.HTTP_200_OK)
     d = request.data
     engagement = _engagement_for(request, d.get('engagement_id'))
@@ -372,28 +374,76 @@ def shift_close(request, shift_id):
     return success_response(_shift_out(row), status.HTTP_200_OK)
 
 
-@api_view(['POST'])
-@permission_classes([IsAuthenticated, MANAGE])
-def shift_cash(request, shift_id):
-    row = _shift_for(request, shift_id)
-    if row is None:
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, READ])
+def shift_detail(request, shift_id):
+    """One shift with its trips by reference and amount: no pickup, drop or rider (L6)."""
+    row = Shift.objects.select_related('vehicle__fleet_owner').filter(pk=shift_id).first()
+    if row is None or not may(request.user, 'fleet.read', row.vehicle.fleet_owner):
         return _not_yours()
+    return success_response(_shift_detail_body(shift_id), status.HTTP_200_OK)
+
+
+def _shift_detail_body(shift_id):
+    row = (Shift.objects.select_related('vehicle__fleet_owner', 'vehicle__vehicle_type_id', 'driver__user_id')
+           .prefetch_related('handovers__photos', 'handovers__cash_received_by').get(pk=shift_id))
+    body = _shift_out(row, staff=True)
+    body['trips'] = [{'ref': t.public_ref, 'status': t.status_id.status_code if t.status_id_id else None,
+                      'payment_method': t.payment_method, 'fare_minor': t.final_fare_minor,
+                      'completed_at': t.completed_at.isoformat() if t.completed_at else None}
+                     for t in row.trips.select_related('status_id').order_by('id')]
+    return body
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, READ])
+def drivers(request):
+    """Drivers engaged by fleets the caller may read: name, photo, document status (L6)."""
+    rows = (DriverEngagement.objects.select_related('fleet_owner', 'driver__user_id')
+            .exclude(status='superseded').order_by('-id'))
+    rows = _readable(request.user, rows, 'fleet_owner_id')[:500]
+    out, seen = [], set()
+    for e in rows:
+        key = (e.driver_id, e.fleet_owner_id)
+        if key in seen or not may(request.user, 'fleet.read', e.fleet_owner):
+            continue
+        seen.add(key)
+        d, user = e.driver, e.driver.user_id
+        avatar = getattr(user, 'avatar', None)
+        out.append({'id': d.id, 'ref': d.public_ref, 'name': (user.full_name or '').strip(),
+                    'photo_url': avatar.url if avatar else None, 'fleet_owner_id': e.fleet_owner_id,
+                    'engagement_id': e.id, 'engagement_type': e.type, 'engagement_status': e.status,
+                    'documents': {'status': d.doc_status,
+                                  'licence_expiry': d.license_expiry.isoformat() if d.license_expiry else None}})
+    return success_response(out, status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, CASH])
+def shift_cash(request, shift_id):
+    """The receiver confirms the cash received at check-in (staff, or the fleet's partner user)."""
+    row = Shift.objects.select_related('vehicle__fleet_owner', 'driver').filter(pk=shift_id).first()
+    if row is None or not may(request.user, 'fleet.cash_confirm', row.vehicle.fleet_owner):
+        return _not_yours()
+    raw = request.data.get('received_minor', request.data.get('amount_minor'))
     try:
-        amount = int(request.data.get('amount_minor'))
-        if amount <= 0:
+        if isinstance(raw, (bool, float)) or not str(raw).strip().isdigit():
             raise ValueError
-        svc.record_cash(request.user, row, amount, request=request)
+        amount = int(str(raw).strip())
     except (TypeError, ValueError):
-        return _bad('INVALID_AMOUNT', 'amount_minor is a positive whole number.', 'amount_minor')
+        return _bad('INVALID_AMOUNT', 'received_minor is a whole number, 0 or more.', 'received_minor')
+    try:
+        svc.confirm_cash(request.user, row, amount, request=request)
     except FleetRefusal as exc:
         return _refuse(exc)
-    return success_response(_shift_out(row), status.HTTP_200_OK)
+    return success_response(_shift_detail_body(shift_id), status.HTTP_200_OK)
 
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, MANAGE])
 def shortfalls(request):
-    rows = [s for s in CashShortfall.objects.select_related('fleet_owner').order_by('-id')[:200]
+    rows = [s for s in _readable(request.user, CashShortfall.objects.select_related('fleet_owner'),
+                                    'fleet_owner_id').order_by('-id')[:200]
             if may(request.user, 'fleet.read', s.fleet_owner)]
     return success_response([{'id': s.id, 'shift_id': s.shift_id, 'driver_id': s.driver_id,
                               'fleet_owner_id': s.fleet_owner_id, 'amount_minor': s.amount_minor,
@@ -438,8 +488,8 @@ def fleet_toggle(request, country):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def photo_url(request, photo_id):
-    """A short-lived signed link to one handover photo, for fleet staff (fleet.read) and that fleet
-    owner's own users only; anyone else gets 404. The view is audited; the URL is never logged."""
+    """A short-lived signed link to one handover photo, for whoever may read that fleet (staff at its
+    place, or its partner users); anyone else gets 404. The view is audited; the URL is never logged."""
     from .photos import may_view, signed_url
 
     photo = get_object_or_404(HandoverPhoto.objects.select_related('handover__shift__vehicle__fleet_owner'),

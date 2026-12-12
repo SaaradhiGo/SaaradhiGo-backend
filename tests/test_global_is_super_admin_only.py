@@ -23,12 +23,13 @@ from servers.admin_access.management.commands.migrate_operators import plan_viol
 from servers.admin_access.models import (
     GLOBAL_IS_SUPER_ADMIN_ONLY, AdminAssignment, AdminRole, GeoNode, check_role_at_scope,
 )
-from servers.admin_access.roles import ROLE_TEMPLATES, SUPER_ADMIN
+from servers.admin_access.roles import FLEET_SCOPED_ROLES, ROLE_TEMPLATES, SUPER_ADMIN
 
 pytestmark = pytest.mark.django_db
 
 User = get_user_model()
-OTHER_ROLES = sorted(t['code'] for t in ROLE_TEMPLATES if t['code'] != SUPER_ADMIN)
+OTHER_ROLES = sorted(t['code'] for t in ROLE_TEMPLATES
+                     if t['code'] != SUPER_ADMIN and t['code'] not in FLEET_SCOPED_ROLES)
 
 _n = iter(range(1, 9999))
 

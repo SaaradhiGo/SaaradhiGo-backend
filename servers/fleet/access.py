@@ -1,6 +1,8 @@
-"""Who may read and manage fleets. For now `fleet.read`/`fleet.manage` belong to Super Admin only
-(the role template carries every permission); partner logins scoped to their own fleet are L6."""
-from servers.admin_access.access import has_permission_at, is_super_admin
+"""Who may read and manage fleets. Staff hold `fleet.*` at a place (the owner's node); a partner's
+`fleet_manager` assignment holds `fleet.read`/`fleet.cash_confirm` for its one fleet owner only."""
+from rest_framework.permissions import SAFE_METHODS
+
+from servers.admin_access.access import fleet_permissions, has_permission_at, is_super_admin
 from servers.admin_access.bridge import ScopedPermission
 
 
@@ -19,11 +21,24 @@ def may(user, permission, owner=None):
         return False
     if is_super_admin(user):
         return True
-    return has_permission_at(user, permission, owner_node(owner)) if owner is not None else False
+    if owner is None:
+        return False
+    if has_permission_at(user, permission, owner_node(owner)):
+        return True
+    return permission in fleet_permissions(user, owner.pk)
 
 
 class FleetPermission(ScopedPermission):
-    """`ScopedPermission` that also lets a Super Admin in before the role rows are re-seeded."""
+    """`ScopedPermission` with a read permission for GET; also lets a Super Admin in before the role
+    rows are re-seeded. Each view still filters every row through `may` for its owner."""
+
+    def __init__(self, permission, read=None):
+        super().__init__(permission)
+        self.read = read
 
     def has_permission(self, request, view):
-        return is_super_admin(request.user) or super().has_permission(request, view)
+        if is_super_admin(request.user):
+            return True
+        if self.read and request.method in SAFE_METHODS:
+            return ScopedPermission(self.read).has_permission(request, view)
+        return super().has_permission(request, view)

@@ -140,7 +140,9 @@ class HandoverRecord(models.Model):
     damage = models.JSONField(default=list, blank=True)
     currency = models.CharField(max_length=3, blank=True, default='')
     cash_expected_minor = models.BigIntegerField(null=True, blank=True)
+    #: What the driver says they handed over; only `cash_confirmed_minor` (the receiver's) counts.
     cash_handed_minor = models.BigIntegerField(null=True, blank=True)
+    cash_confirmed_minor = models.BigIntegerField(null=True, blank=True)
     cash_received_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                          on_delete=models.SET_NULL, related_name='+')
     cash_received_at = models.DateTimeField(null=True, blank=True)
@@ -191,7 +193,8 @@ class FleetPhotoRetention(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
-SHORTFALL_STATUS = [('pending', 'Pending'), ('confirmed', 'Confirmed'), ('waived', 'Waived')]
+SHORTFALL_STATUS = [('pending', 'Pending'), ('confirmed', 'Confirmed'), ('waived', 'Waived'),
+                    ('cleared', 'Cleared: received in full')]
 
 
 class CashShortfall(models.Model):

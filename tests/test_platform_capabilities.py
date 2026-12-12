@@ -9,7 +9,7 @@ from io import StringIO
 import pytest
 from django.core.management import call_command
 
-from servers.admin_access.roles import ALL_PERMISSIONS, ROLE_TEMPLATES
+from servers.admin_access.roles import ALL_PERMISSIONS, FLEET_SCOPED_ROLES, ROLE_TEMPLATES
 from servers.approvals.actions import ACTIONS
 from servers.approvals.models import ApprovalPolicy
 from servers.approvals.management.commands.seed_approval_policies import (
@@ -21,7 +21,8 @@ pytestmark = pytest.mark.django_db
 
 BASE = '/api/v1/platform/admin'
 SA, OPS = 'super_admin', 'city_ops_manager'
-ROLES = [t['code'] for t in ROLE_TEMPLATES]
+# Place roles: the partner fleet role needs a fleet owner (test_fleet_partner_cash_1212).
+ROLES = [t['code'] for t in ROLE_TEMPLATES if t['code'] not in FLEET_SCOPED_ROLES]
 
 #: (method, path, body, roles allowed through the door)
 MATRIX = [

@@ -42,13 +42,10 @@ def save_photos(request, handover, damage):
 
 
 def may_view(user, photo):
-    """Fleet staff (`fleet.read` at the owner's place) and that fleet owner's own users only."""
+    """Whoever may read that fleet: staff at its place, or its partner users (fleet_manager)."""
     from .access import may
 
-    owner = photo.handover.shift.vehicle.fleet_owner
-    if may(user, 'fleet.read', owner):
-        return True
-    return owner.members.filter(user=user, is_active=True).exists()
+    return may(user, 'fleet.read', photo.handover.shift.vehicle.fleet_owner)
 
 
 def signed_url(photo):

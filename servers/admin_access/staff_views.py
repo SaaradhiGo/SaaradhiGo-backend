@@ -89,6 +89,7 @@ def _assignment(a):
         'scope': a.scope.code,
         'scope_name': a.scope.name,
         'scope_kind': a.scope.kind,
+        'fleet_owner': {'id': a.fleet_owner_id, 'name': str(a.fleet_owner)} if a.fleet_owner_id else None,
         'is_active': a.is_active,
         'granted_by': (a.granted_by.full_name or a.granted_by.email) if a.granted_by_id else None,
         'reason': a.reason,
@@ -117,7 +118,7 @@ def _person(user, assignments):
 def _with_assignments(queryset):
     return queryset.prefetch_related(Prefetch(
         'admin_assignments',
-        queryset=AdminAssignment.objects.select_related('role', 'scope', 'granted_by')
+        queryset=AdminAssignment.objects.select_related('role', 'scope', 'granted_by', 'fleet_owner')
         .order_by('-is_active', 'scope__path'),
     ))
 
@@ -252,7 +253,18 @@ def staff_grant(request, pk):
     scope = GeoNode.objects.filter(code=request.data.get('scope')).first()
     if role is None or scope is None:
         return _refuse('INVALID', 'Choose a role and a place.', field='role')
+    fleet_owner = None
+    if request.data.get('fleet_owner_id') not in (None, ''):
+        from servers.fleet.models import FleetOwner
+
+        fleet_owner = FleetOwner.objects.filter(pk=request.data.get('fleet_owner_id')).first()
+        if fleet_owner is None:
+            return _refuse('INVALID', 'No fleet owner matches that id.', field='fleet_owner_id')
     existing = AdminAssignment.objects.filter(admin=user, role=role, scope=scope).first()
+    if existing and existing.fleet_owner_id != (fleet_owner.pk if fleet_owner else None):
+        # One partner row per person and place: never silently re-point an old row to another fleet.
+        return _refuse('DUPLICATE', f'{user.full_name or user.email} already has {role.name} at {scope.name} '
+                                    'for another fleet.')
     if existing and existing.is_active:
         return _refuse('DUPLICATE', f'{user.full_name or user.email} already holds {role.name} '
                                     f'at {scope.name}.')
@@ -267,7 +279,7 @@ def staff_grant(request, pk):
                 existing.save(update_fields=['is_active', 'granted_by', 'reason'])
                 row = existing
             else:
-                row = AdminAssignment.objects.create(admin=user, role=role, scope=scope,
+                row = AdminAssignment.objects.create(admin=user, role=role, scope=scope, fleet_owner=fleet_owner,
                                                      granted_by=request.user, reason=reason)
     except ValidationError as exc:
         return _refuse('INVALID', ' '.join(exc.messages), field='scope')

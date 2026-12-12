@@ -38,6 +38,15 @@ from .bridge import capabilities_of, is_migrated, strict_mode
 from .models import GeoNode
 
 
+def _partner_fleets(user):
+    from servers.fleet.models import FleetOwner
+
+    from .access import fleet_owner_ids
+
+    ids = fleet_owner_ids(user)
+    return [{'id': o.id, 'name': str(o)} for o in FleetOwner.objects.filter(pk__in=ids).order_by('id')] if ids else []
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def admin_whoami(request):
@@ -101,6 +110,9 @@ def admin_whoami(request):
             # something over, plus its descendants, so a country-scoped
             # operator can narrow to one city.
             'scopes': _selectable_scopes(user),
+
+            # L6: the partner fleets this account works for; the console then shows only Fleet.
+            'fleet_owners': _partner_fleets(user),
 
             # The Super Admin floor, for the console's warning banner.
             #

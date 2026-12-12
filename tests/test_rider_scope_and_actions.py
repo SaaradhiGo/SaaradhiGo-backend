@@ -22,7 +22,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from servers.admin_access.models import AdminRole
-from servers.admin_access.roles import ROLE_TEMPLATES, SUPER_ADMIN, validate_templates
+from servers.admin_access.roles import FLEET_SCOPED_ROLES, ROLE_TEMPLATES, SUPER_ADMIN, validate_templates
 from servers.ride.models import Trip, TripStatus
 from servers.rider.models import Rider, RiderBlock
 from servers.rider.scope import riders_visible_to
@@ -154,7 +154,8 @@ class TestMultiAnchorScope:
         assert 'Seq Scan on ride_trip' not in plan, plan
 
 
-ROLES = [t['code'] for t in ROLE_TEMPLATES]
+# Place roles: the partner fleet role needs a fleet owner (test_fleet_partner_cash_1212).
+ROLES = [t['code'] for t in ROLE_TEMPLATES if t['code'] not in FLEET_SCOPED_ROLES]
 
 
 class TestOneRuleEverywhere:

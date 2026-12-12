@@ -1458,6 +1458,13 @@ def admin_vehicle_status(request, driver_id, vehicle_id):
             return success_response({'driver_id': driver.id, 'vehicle_id': vehicle.id,
                                      'status': wanted, 'changed': False}, status.HTTP_200_OK)
         before = {'vehicle_status': vehicle.status, 'active_vehicle_id': driver.active_vehicle_id}
+        if wanted == 'active':
+            from servers.fleet.rules import FleetRefusal, refuse_own_car
+            try:
+                refuse_own_car(driver)
+            except FleetRefusal as exc:
+                return error_response(code=exc.code, message=exc.message, field='status', issue=exc.message,
+                                      status=exc.status)
         if wanted == 'active' and not _make_room_to_activate(driver, vehicle):
             return error_response(code='PLATE_TAKEN',
                                   message="That number plate is on another driver's active vehicle.",

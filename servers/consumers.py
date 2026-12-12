@@ -2370,6 +2370,13 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 # the same thing, so what was shown and what is on the record
                 # cannot drift apart.
                 trip.vehicle_id = driver.active_vehicle
+                # Fleet model §1.5: the car as it is now, and the fleet shift it runs in.
+                from servers.fleet.shifts import snapshot as vehicle_snapshot
+                trip.vehicle_snapshot = vehicle_snapshot(driver.active_vehicle)
+                if driver.active_vehicle.owner_kind == 'fleet':
+                    from servers.fleet.models import Shift
+                    trip.shift = Shift.objects.filter(driver=driver, vehicle=driver.active_vehicle,
+                                                      status='active').first()
 
                 # Generate and save OTP for the trip
                 otp = generate_otp(6)

@@ -683,6 +683,12 @@ INVENTORY = {
     'api/v1/admin-access/staff/': False,
     'api/v1/admin-access/staff/options/': False,
     'api/v1/admin-access/staff/<int:pk>/': False,
+    # Fleet (11 Dec, Super Admin only): owners, cars, engagements, shifts and shortfalls by id; no person.
+    'api/v1/fleet/admin/owners/': False,
+    'api/v1/fleet/admin/vehicles/': False,
+    'api/v1/fleet/admin/engagements/': False,
+    'api/v1/fleet/admin/shifts/': False,
+    'api/v1/fleet/admin/shortfalls/': False,
 }
 
 #: GET routes in the namespace that are deliberately not swept. The DRF

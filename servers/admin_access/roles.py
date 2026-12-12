@@ -128,6 +128,9 @@ PERMISSIONS = {
     'approval.check': 'Act as the second approver on a maker-checker request',
     # Super Admin only: handles data export and erasure requests (erasure needs a checker).
     'privacy.manage': 'Handle rider and driver data export and erasure requests',
+    # Fleet model (11 Dec): Super Admin only until partner and fleet-ops roles exist (L6).
+    'fleet.read': 'View fleet owners, fleet cars, engagements, shifts and handover photos',
+    'fleet.manage': 'Create fleet owners, cars, engagements and shifts; close shifts; fleet switch',
 }
 
 ALL_PERMISSIONS = frozenset(PERMISSIONS)

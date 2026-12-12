@@ -233,6 +233,13 @@ UPLOAD_KINDS = {
         "types": ALLOWED_DOCUMENT_TYPES,
         "file_validator": validate_document_file,
     },
+    # Fleet handover and damage photos (11 Dec): private, opened only by signed URL.
+    "fleet_photo": {
+        "prefix": "fleet_photos",
+        "visibility": "private",
+        "types": ALLOWED_IMAGE_TYPES,
+        "file_validator": validate_image_file,
+    },
     "avatar": {
         "prefix": "avatars",
         "visibility": "public",

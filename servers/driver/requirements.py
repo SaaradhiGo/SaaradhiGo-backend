@@ -59,7 +59,11 @@ ITEMS = {
     'puc': ('vehicle', 'Pollution Under Control (PUC)', 'A valid PUC certificate.'),
     'inspection': ('vehicle', 'Vehicle inspection', 'Where your state requires one.'),
     'payout_method': ('payouts', 'Payout method', 'Where we send your earnings.'),
+    # Fleet model (11 Dec): only for a driver with a fleet engagement, in place of the vehicle items.
+    'assigned_vehicle': ('vehicle', 'Assigned car', 'An approved car from your fleet, checked out for your shift.'),
 }
+#: Items that gate going online but never approval (a fleet driver is approved before any shift).
+ONLINE_ONLY = ('assigned_vehicle',)
 
 VEHICLE_DOCS = ('rc', 'registration', 'insurance', 'permit', 'fitness', 'puc', 'inspection')
 PHOTO_COLUMNS = (('front', 'vehicle_pic'), ('back', 'photo_back'), ('left', 'photo_left'),
@@ -171,8 +175,11 @@ def age_on(dob, today):
 def _vehicle(driver):
     from .models import Vehicle
 
-    return driver.active_vehicle or (Vehicle.objects.filter(driver_id=driver).exclude(status='archived')
-                                     .order_by('id').first())
+    own = driver.active_vehicle
+    if own is not None and own.owner_kind == 'fleet':
+        own = None              # a fleet car is reviewed per vehicle, never as the driver's own
+    return own or (Vehicle.objects.filter(driver_id=driver).exclude(status='archived')
+                   .order_by('id').first())
 
 
 def item_status(driver, key, config, *, vehicle=None, reviews=None, today=None):
@@ -324,7 +331,12 @@ def checklist(driver, today=None):
     reviews = _latest_reviews(driver, vehicle)
     rows = []
     labels = LABELS_BY_COUNTRY.get(config['country'], {})
+    from servers.fleet.rules import active_engagement, assigned_vehicle_unmet
+
+    engaged = active_engagement(driver) is not None
     for key, (section, label, help_text) in ITEMS.items():
+        if key in ONLINE_ONLY or (engaged and section == 'vehicle'):
+            continue            # the fleet's car replaces the driver's own vehicle items
         need = config['items'][key]
         if need['need'] == OFF:
             continue
@@ -333,6 +345,13 @@ def checklist(driver, today=None):
         rows.append({'key': key, 'section': section, 'label': label, 'help': help_text,
                      'need': need['need'], 'blocks_online': need['blocks_online'], **st,
                      'step': STEP_OF[key], 'files': item_files(driver, key, vehicle, reviews)})
+    if engaged:
+        problems = assigned_vehicle_unmet(driver)
+        section, label, help_text = ITEMS['assigned_vehicle']
+        rows.append({'key': 'assigned_vehicle', 'section': section, 'label': label, 'help': help_text,
+                     'need': REQUIRED, 'blocks_online': True, 'status': 'missing' if problems else 'done',
+                     'reason': problems[0] if problems else None, 'expires': None,
+                     'step': STEP_OF['assigned_vehicle'], 'files': []})
     if config['country'] == 'US':
         # 14 Nov (owner): US drivers read US English ("License, front"); India keeps UK English.
         from base.us_english import us_english
@@ -368,7 +387,7 @@ STEPS = (
     ('contact', ('emergency_contact',)),
     ('identity', ('driving_licence', 'aadhaar', 'pan', 'police_verification', 'background_consent',
                   'background_check')),
-    ('vehicle', ('vehicle',)),
+    ('vehicle', ('vehicle', 'assigned_vehicle')),
     ('vehicle_docs', ('vehicle_photos', 'rc', 'registration', 'insurance', 'permit', 'fitness', 'puc', 'inspection')),
     ('payouts', ('payout_method',)),
 )
@@ -483,10 +502,11 @@ def summary(driver, data=None):
             'expiring': [r['label'] for r in required if r['status'] == 'expiring']}
 
 
-def blocking_unmet(driver):
-    """Labels of the items that keep this driver from being approved (missing, rejected, expired)."""
+def blocking_unmet(driver, *, online=False):
+    """Labels of the items that keep this driver from being approved (missing, rejected, expired);
+    with `online`, also those that only keep them offline (`ONLINE_ONLY`)."""
     data = checklist(driver)
-    return [ITEMS[k][1] for k in data['blocking']]
+    return [ITEMS[k][1] for k in data['blocking'] if online or k not in ONLINE_ONLY]
 
 
 def market_gates_unmet(driver):

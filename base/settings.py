@@ -90,6 +90,8 @@ INSTALLED_APPS = [
     'servers.platform_ops',
     # Console search: trip id, phone, plate, name -- indexed and scoped.
     'servers.search',
+    # Fleet model (11 Dec): fleet owners, engagements, shifts and handovers.
+    'servers.fleet',
     # Operator MFA. django-otp is the established Django implementation: TOTP
     # (RFC 6238) and single-use static recovery codes, with the cryptography done
     # by the library. Nothing here implements an algorithm.
@@ -737,6 +739,17 @@ CELERY_BEAT_SCHEDULE = {
         # the push, once per event. Two bounded index scans when idle.
         'task': 'safety.escalation_sweep',
         'schedule': 60.0,
+    },
+    'fleet-sweep-every-5-minutes': {
+        # Fleet (11 Dec): ends shifts of suspended cars after the trip, raises overdue-shift alerts and
+        # pending cash shortfalls. Idempotent: one alert per source, one shortfall per shift.
+        'task': 'fleet.sweep',
+        'schedule': 300.0,
+    },
+    'fleet-daily': {
+        # Fleet: suspends fleet cars with lapsed papers, 30/7/1-day notices, photo retention.
+        'task': 'fleet.daily',
+        'schedule': _crontab(hour=2, minute=20),
     },
     'safety-coverage-sweep-every-5-minutes': {
         # Safety: a LIVE city with fewer Safety Officers than its country's

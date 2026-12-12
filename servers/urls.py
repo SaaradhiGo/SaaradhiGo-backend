@@ -58,4 +58,5 @@ urlpatterns = [
     path('sharing/', include('servers.sharing.urls')),
     # Masked rider-driver calls (2026-11-09).
     path('calls/', include('servers.callbridge.urls')),
+    path('fleet/', include('servers.fleet.urls')),
 ]

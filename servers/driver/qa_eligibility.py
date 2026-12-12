@@ -91,8 +91,11 @@ def requirements_unmet(driver) -> list:
     # 14 Nov: the market's own gates (fee plan, platform insurance) hold for everyone, QA too.
     market = requirements.market_gates_unmet(driver)
     if not getattr(driver, 'approved', False) and requirements_bypass_allowed():
-        return market
-    return requirements.blocking_unmet(driver) + market
+        # Fleet model (11 Dec): the assigned car's checks hold for QA-simulated drivers too.
+        from servers.fleet.rules import assigned_vehicle_unmet
+
+        return assigned_vehicle_unmet(driver) + market
+    return requirements.blocking_unmet(driver, online=True) + market
 
 
 def requirements_bypass_allowed() -> bool:

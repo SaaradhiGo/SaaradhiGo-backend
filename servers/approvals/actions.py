@@ -76,6 +76,9 @@ PRIVACY_ERASURE = 'privacy.erasure'
 DRIVER_PAYOUT_DETAILS = 'driver.payout_details'
 # Step 3 (29 Nov): a toll the driver paid that was not in the fare, paid back on approval.
 FINANCE_TOLL_CLAIM = 'finance.toll_claim'
+# Fleet model (11 Dec): the per-country fleet switch, and a cash shortfall confirmed or waived.
+MARKET_FLEET_TOGGLE = 'market.fleet_toggle'
+FLEET_CASH_SHORTFALL = 'fleet.cash_shortfall'
 
 ACTIONS = {
     action.key: action for action in (
@@ -150,6 +153,11 @@ ACTIONS = {
         # 25 Nov (owner): where a driver's money goes. Always a second person, who also holds
         # finance.payout there; the change pauses payouts for 24 hours and tells the driver.
         Action(DRIVER_PAYOUT_DETAILS, "Change a driver's bank or UPI payout details", 'finance.payout',
+               always_checker=True),
+        # Fleet model §6.1 and §2.1: always a second person who also holds fleet.manage.
+        Action(MARKET_FLEET_TOGGLE, 'Switch fleet cars on or off in a country', 'fleet.manage',
+               always_checker=True),
+        Action(FLEET_CASH_SHORTFALL, "Confirm or waive a fleet driver's cash shortfall", 'fleet.manage',
                always_checker=True),
     )
 }

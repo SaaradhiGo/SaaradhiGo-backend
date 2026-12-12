@@ -11,7 +11,7 @@ if [ "$ID" = "None" ] || [ -z "$ID" ]; then
   exit 1
 fi
 CMD=$(aws ssm send-command --region "$REGION" --instance-ids "$ID" --document-name AWS-RunShellScript \
-  --parameters 'commands=["set -e","/opt/saaradhigo/deploy.sh","cd /opt/saaradhigo && docker compose run --rm --no-deps backend python manage.py sync_role_permissions"]' \
+  --parameters 'commands=["set -e","/opt/saaradhigo/deploy.sh","cd /opt/saaradhigo","if [ -f .env ]; then docker compose run --rm --no-deps backend python manage.py sync_role_permissions; fi"]' \
   --timeout-seconds 1200 \
   --query Command.CommandId --output text)
 # `aws ssm wait` gives up after 100 s; a migration can take longer.

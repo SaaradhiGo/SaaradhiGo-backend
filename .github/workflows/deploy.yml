@@ -593,7 +593,7 @@ jobs:
           done
           aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
             --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -40
-          [ "$STATUS" = "Success" ] || { echo "::error::migration $STATUS; nothing was rolled out (snapshot kept)"; exit 1; }
+          [ "$STATUS" = "Success" ] || { echo "::error::migration or role sync $STATUS; nothing was rolled out (snapshot kept)"; exit 1; }
 
       - name: Roll out by digest, smoke test, roll back on failure
         if: steps.preflight.outputs.configured == 'true'

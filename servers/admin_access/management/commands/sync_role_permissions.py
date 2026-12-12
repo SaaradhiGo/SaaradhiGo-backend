@@ -17,15 +17,19 @@ REASON = 'Deploy: add permissions new in code to the built-in roles (owner rulin
 
 
 def plan():
-    """[(code, role or None, permissions to add)] for every template that needs a write."""
+    """[(template, role or None, permissions to add)] for every built-in role that needs a write.
+
+    Only permissions new in code since the last sync are added; the first sync offers the whole template."""
     out = []
     for template in ROLE_TEMPLATES:
-        role = AdminRole.objects.filter(code=template['code']).first()
+        role = AdminRole.objects.select_for_update().filter(code=template['code']).first()
         if role is not None and not role.is_template:
             continue   # a custom role that shares the code: never ours to change
+        wanted = set(template['permissions'])
+        offered = set(role.synced_permissions or []) if role else set()
         have = set(role.permissions or []) if role else set()
-        missing = sorted(set(template['permissions']) - have)
-        if role is None or missing:
+        missing = sorted(wanted - offered - have)
+        if role is None or missing or offered != wanted:
             out.append((template, role, missing))
     return out
 
@@ -43,17 +47,16 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             todo = plan()
-            if not todo:
+            if not any(role is None or missing for _, role, missing in todo):
                 self.stdout.write('role sync: nothing to add')
-                return
+            verb = 'would add' if options['dry_run'] else 'added'
             for template, role, missing in todo:
-                verb = 'would add' if options['dry_run'] else 'added'
                 if role is None:
                     self.stdout.write(f'role sync: {template["code"]}: {verb} role '
                                       f'({len(template["permissions"])} permissions)')
-                else:
+                elif missing:
                     self.stdout.write(f'role sync: {role.code}: {verb} {", ".join(missing)}')
-            if options['dry_run']:
+            if options['dry_run'] or not todo:
                 return
             with audit_context(actor_label=ACTOR_LABEL, reason=REASON):
                 for template, role, missing in todo:
@@ -64,8 +67,12 @@ class Command(BaseCommand):
                             permissions=sorted(template['permissions']),
                             is_global_only=template.get('is_global_only', False),
                             is_template=True, is_active=True,
+                            synced_permissions=sorted(template['permissions']),
                         )
                     else:
                         role.permissions = sorted(set(role.permissions or []) | set(missing))
-                        role.save(update_fields=['permissions', 'updated_at'])
-        self.stdout.write(f'role sync: {len(todo)} role(s) changed')
+                        role.synced_permissions = sorted(template['permissions'])
+                        role.save(update_fields=['permissions', 'synced_permissions', 'updated_at'])
+        changed = sum(1 for _, role, missing in todo if role is None or missing)
+        if changed:
+            self.stdout.write(f'role sync: {changed} role(s) changed')

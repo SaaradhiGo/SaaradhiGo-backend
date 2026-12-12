@@ -116,3 +116,26 @@ def test_assignments_are_never_touched(django_user_model):
 
     assert AdminAssignment.objects.filter(pk=a.pk).values().get() == snapshot
     assert AdminAssignment.objects.count() == 1
+
+
+def test_permission_removed_on_purpose_stays_removed():
+    _seed_all()
+    _run()                                                   # first sync records what it offered
+    analyst = AdminRole.objects.get(code='analyst')
+    dropped = analyst.permissions[0]
+    analyst.permissions = analyst.permissions[1:]
+    analyst.save()
+
+    assert 'nothing to add' in _run()
+    assert dropped not in AdminRole.objects.get(code='analyst').permissions
+
+
+def test_permission_new_in_code_is_added(monkeypatch):
+    _seed_all()
+    _run()
+    assert 'fleet.manage' not in TEMPLATE['analyst']['permissions']
+    monkeypatch.setitem(TEMPLATE['analyst'], 'permissions',
+                        list(TEMPLATE['analyst']['permissions']) + ['fleet.manage'])
+
+    assert 'analyst: added fleet.manage' in _run()
+    assert 'fleet.manage' in AdminRole.objects.get(code='analyst').permissions

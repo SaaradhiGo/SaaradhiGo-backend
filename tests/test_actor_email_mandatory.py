@@ -32,6 +32,10 @@ can create the first operator in an empty database (owner, 2026-10-28:
 "Allowed only while zero active operators exist. The account it creates is
 audited with actor 'system:genesis', and the exemption closes the moment
 one active operator exists.").
+
+One command writes access with no actor at all, by ruling (owner, 12 Dec): the deploy step
+`sync_role_permissions`, which only adds permissions new in code to built-in roles; its rows say
+`system:deploy`. It is deliberately absent from WRITING_COMMANDS; no other command may copy it.
 """
 
 import pathlib

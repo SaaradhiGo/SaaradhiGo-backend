@@ -181,6 +181,9 @@ class AdminRole(models.Model):
     is_global_only = models.BooleanField(default=False)
     is_template = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    #: The template permissions the deploy sync has already offered: it adds only ones new
+    #: since, so a permission removed from a built-in role on purpose stays removed.
+    synced_permissions = models.JSONField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -186,7 +186,7 @@ def check_out(driver, data, *, shift_id=None, request=None):
         engagement = active_engagement(driver)
         if engagement is None or engagement.pk != shift.engagement_id:
             raise FleetRefusal('FLEET_ENGAGEMENT_NOT_ACTIVE', 'Your fleet engagement is not active.')
-        vehicle = Vehicle.objects.select_for_update().select_related('fleet_owner').get(pk=shift.vehicle_id)
+        vehicle = Vehicle.objects.select_for_update(of=('self',)).select_related('fleet_owner').get(pk=shift.vehicle_id)
         if vehicle.fleet_owner_id != engagement.fleet_owner_id:
             raise FleetRefusal('FLEET_OWNER_MISMATCH', "This car belongs to another fleet.")
         _country_on(engagement.fleet_owner)
@@ -235,7 +235,7 @@ def check_in(driver, data, *, request=None):
 
     with transaction.atomic():
         driver = Driver.objects.select_for_update().get(pk=driver.pk)
-        shift = (Shift.objects.select_for_update().select_related('vehicle__fleet_owner')
+        shift = (Shift.objects.select_for_update(of=('self',)).select_related('vehicle__fleet_owner')
                  .filter(driver=driver, status=ACTIVE).first())
         if shift is None:
             raise FleetRefusal('FLEET_NO_OPEN_SHIFT', 'You have no open shift.', 404)
@@ -255,7 +255,7 @@ def ops_close(actor, shift, data, *, request=None):
     if len(reason) < 5:
         raise FleetRefusal('REASON_REQUIRED', 'Say why the shift is closed (at least 5 characters).', 400, 'reason')
     with transaction.atomic():
-        shift = (Shift.objects.select_for_update().select_related('vehicle__fleet_owner', 'driver')
+        shift = (Shift.objects.select_for_update(of=('self',)).select_related('vehicle__fleet_owner', 'driver')
                  .get(pk=shift.pk))
         if shift.status != ACTIVE:
             raise FleetRefusal('FLEET_SHIFT_NOT_ACTIVE', 'Only an active shift can be closed.')
@@ -276,7 +276,7 @@ def ops_close(actor, shift, data, *, request=None):
 def end_for_suspension(shift, reason='vehicle_suspended'):
     """The expiry job suspended the car: end its shift now, or after the current trip (§2)."""
     with transaction.atomic():
-        shift = Shift.objects.select_for_update().select_related('driver').get(pk=shift.pk)
+        shift = Shift.objects.select_for_update(of=('self',)).select_related('driver').get(pk=shift.pk)
         if shift.status != ACTIVE:
             return 'not_active'
         if _on_trip(shift.driver):

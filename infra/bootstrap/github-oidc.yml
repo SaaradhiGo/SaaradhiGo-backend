@@ -448,8 +448,9 @@ Resources:
                 Effect: Deny
                 Action: [ses:SendEmail, ses:SendRawEmail, ses:SendBulkEmail, ses:PutAccountSendingAttributes,
                          ses:PutAccountSuppressionAttributes, ses:DeleteSuppressedDestination,
-                         ses:PutEmailIdentityPolicy, ses:CreateEmailIdentityPolicy, ses:DeleteEmailIdentity,
-                         ses:PutEmailIdentityDkimSigningAttributes, ses:PutEmailIdentityDkimAttributes]
+                         ses:CreateEmailIdentityPolicy, ses:UpdateEmailIdentityPolicy, ses:PutIdentityPolicy,
+                         ses:DeleteEmailIdentity, ses:DeleteIdentity, ses:PutEmailIdentityDkimSigningAttributes,
+                         ses:PutEmailIdentityDkimAttributes, ses:SetIdentityDkimEnabled]
                 Resource: '*'
               - Sid: QaBucketsOnly
                 Effect: Allow

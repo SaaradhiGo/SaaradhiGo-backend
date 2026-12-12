@@ -363,3 +363,48 @@ def test_read_only_fleet_role_reads_but_cannot_write(world, fleet):  # noqa: F81
     assert r.status_code == 200 and [o['id'] for o in r.json()['data']] == [fleet.id]
     assert client.post('/api/v1/fleet/admin/owners/', {'kind': 'partner', 'country': 'IN', 'legal_name': 'Y'},
                        format='json').status_code == 403
+
+
+# --- cash confirmation by City Ops (their cities) and Finance (owner, 12 Dec) ----------------
+
+def _in_city(fleet_owner, geo, code='IN-TG-HYD'):
+    type(fleet_owner).objects.filter(pk=fleet_owner.pk).update(home_node=geo[code])
+    fleet_owner.refresh_from_db()
+    return fleet_owner
+
+
+@pytest.mark.parametrize('role', ['city_ops_manager', 'finance'])
+def test_city_ops_and_finance_confirm_cash_in_their_city(world, fleet, role):  # noqa: F811
+    _in_city(fleet, world.geo)
+    _d, _e, _car, shift = _returned(world, fleet, f'K{role[:2]}', fare=80000, handed=80000)
+    client, staff = operator(role, world.geo, 'IN-TG-HYD')
+    assert client.get(f'/api/v1/fleet/admin/shifts/{shift.id}/').status_code == 200
+    r = client.post(f'/api/v1/fleet/admin/shifts/{shift.id}/cash/', {'received_minor': 50000}, format='json')
+    assert r.status_code == 200, r.content[:300]
+    assert r.json()['data']['handovers'][-1]['cash']['received_by'] == staff.full_name
+    assert CashShortfall.objects.get(shift=shift).amount_minor == 30000
+    assert AdminAuditLog.objects.get(action='fleet_cash_confirmed').actor_id == staff.id
+
+
+@pytest.mark.parametrize('role', ['city_ops_manager', 'finance'])
+def test_another_citys_staff_cannot_see_or_confirm(world, fleet, role):  # noqa: F811
+    _in_city(fleet, world.geo)
+    _d, _e, _car, shift = _returned(world, fleet, f'O{role[:2]}')
+    client, _staff = operator(role, world.geo, 'IN-TG-WGL')
+    assert client.get(f'/api/v1/fleet/admin/shifts/{shift.id}/').status_code == 404
+    assert client.post(f'/api/v1/fleet/admin/shifts/{shift.id}/cash/', {'received_minor': 80000},
+                       format='json').status_code == 404
+    assert not HandoverRecord.objects.filter(shift=shift, cash_received_at__isnull=False).exists()
+
+
+def test_city_ops_cannot_manage_fleets(world, fleet):  # noqa: F811
+    _in_city(fleet, world.geo)
+    client, _staff = operator('city_ops_manager', world.geo, 'IN-TG-HYD')
+    assert client.post('/api/v1/fleet/admin/owners/', {'kind': 'partner', 'country': 'IN', 'legal_name': 'Z'},
+                       format='json').status_code == 403
+
+
+def test_only_the_agreed_roles_hold_cash_confirmation():
+    from servers.admin_access.roles import ROLE_TEMPLATES
+    holders = {t['code'] for t in ROLE_TEMPLATES if 'fleet.cash_confirm' in t['permissions']}
+    assert holders - {'super_admin'} == {'city_ops_manager', 'finance', 'fleet_manager'}

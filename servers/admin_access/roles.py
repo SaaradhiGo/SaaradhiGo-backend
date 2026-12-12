@@ -192,6 +192,8 @@ ROLE_TEMPLATES = [
             'platform.read', 'platform.city_pause',
             # The audit trail of what was done in their own scope, read-only (module 15).
             'audit.read',
+            # Fleet shifts in their scope; confirms the cash a driver handed over (owner, 12 Dec).
+            'fleet.read', 'fleet.cash_confirm',
         ],
     },
     {
@@ -266,6 +268,8 @@ ROLE_TEMPLATES = [
             # Second approver on finance requests only: a checker also needs the
             # action's own capability (approvals.actions), owner 2026-11-04.
             'approval.check',
+            # Fleet shifts in their scope; confirms the cash a driver handed over (owner, 12 Dec).
+            'fleet.read', 'fleet.cash_confirm',
         ],
     },
     {

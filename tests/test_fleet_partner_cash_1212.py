@@ -423,3 +423,14 @@ def test_no_place_for_the_fleet_means_no_place_access(world, fleet, monkeypatch)
     _client, staff = operator('city_ops_manager', world.geo, 'IN-TG-HYD')
     monkeypatch.setattr(access, 'owner_node', lambda owner: None)
     assert not access.may(staff, 'fleet.cash_confirm', fleet)
+
+
+def test_expected_cash_is_the_quote_when_no_promo_applied(world, fleet):  # noqa: F811
+    """Ordinary trips keep final_fare NULL and charge the quote (found on QA, trip 1413)."""
+    d, e = engaged(world, fleet, 'Q1')
+    shift = svc.check_out(d, GOOD, shift_id=planned(e, fleet_car(world, fleet, vt=world.auto)).id)
+    trip = _cash_trip(d, world, 42300, 'RQ1')
+    Trip.objects.filter(pk=trip.pk).update(final_fare_minor=None, estimated_fare_minor=42300)
+    assert svc.cash_collected_minor(shift) == 42300
+    client, _ = operator('super_admin', world.geo)
+    assert client.get(f'/api/v1/fleet/admin/shifts/{shift.id}/').json()['data']['trips'][0]['fare_minor'] == 42300

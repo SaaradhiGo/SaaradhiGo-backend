@@ -156,8 +156,11 @@ def cash_collected_minor(shift):
     """Fares of completed cash trips in the shift: what the driver owes the fleet owner at check-in."""
     from django.db.models import Sum
 
+    from base.money import charged_fare
+
+    # The quote, or the promo fare when one applied: final_fare alone is NULL on ordinary trips.
     total = shift.trips.filter(payment_method='cash', status_id__status_code='completed').aggregate(
-        t=Sum('final_fare_minor'))['t']
+        t=Sum(charged_fare()))['t']
     return total or 0
 
 

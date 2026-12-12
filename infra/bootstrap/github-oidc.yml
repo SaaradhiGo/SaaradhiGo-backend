@@ -8,7 +8,7 @@
 #     ap-south-1 only, allowed only QA-named resources for data and images, denied production;
 #   - one permissions boundary per stack: every role a deploy role creates must carry its
 #     stack's boundary, so a deploy role can never mint a role stronger than its instances need.
-# Updating it (10 Dec, size caps and the budget stop): CloudFormation > saaradhigo-github-deploy >
+# Updating it (10 Dec, size caps and the budget stop; again 12 Dec for SES in Mumbai): CloudFormation > saaradhigo-github-deploy >
 # Update > Replace existing template > Upload this file > Next to the end > tick the IAM box > Submit.
 # US launch (not now): add `environment:production-us` to the trust list, and us-west-2 plus
 # us-east-2 (Ohio, backup copies) to the region lists marked "US launch" below.
@@ -121,6 +121,9 @@ Resources:
               - logs:DescribeLogStreams
               - logs:PutRetentionPolicy
               - ecr:GetAuthorizationToken
+              # 12 Dec: QA mail goes out through SES Mumbai with the server's role, never a stored key.
+              - ses:SendEmail
+              - ses:SendRawEmail
             Resource: '*'
           - Sid: OwnImages
             Effect: Allow
@@ -415,6 +418,15 @@ Resources:
                   - ssm:ListCommands
                   - ecr:GetAuthorizationToken
                   - ecr:DescribeRepositories
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: [ap-south-1]
+              - Sid: EmailInMumbai
+                # 12 Dec (Srini): one SES account in ap-south-1 for QA, India and the US; the QA job
+                # applies infra/email (the three domain identities) and the QA configuration set.
+                Effect: Allow
+                Action: ses:*
                 Resource: '*'
                 Condition:
                   StringEquals:

@@ -27,6 +27,15 @@ provider "aws" {
   }
 }
 
+# Email for both markets goes through SES in Mumbai (12 Dec, Srini): one account, one region.
+provider "aws" {
+  alias  = "ses"
+  region = "ap-south-1"
+  default_tags {
+    tags = { project = "saaradhigo", environment = "production", market = var.market, managed_by = "terraform" }
+  }
+}
+
 # The market's backup-copy region, inside the same country: ap-south-2 (Hyderabad) for India,
 # us-east-2 (Ohio) for the USA.
 provider "aws" {

@@ -2,7 +2,7 @@
 
   * Twilio: X-Twilio-Signature, HMAC-SHA1 over the URL and the sorted form fields.
   * SES: the SNS message signature. The cert URL must be https on an sns.<region>.amazonaws.com
-    host; the cert is cached; a SubscriptionConfirmation is LOGGED and never fetched.
+    host; the cert is cached; our topic's SubscriptionConfirmation is confirmed by token, never fetched.
   * MSG91: no signature exists, so a shared secret in a header or the path, compared in constant
     time.
 
@@ -326,14 +326,22 @@ class TestSes:
         settings.SES_SNS_TOPIC_ARNS = []
         assert self.post(sns_message(signer, self.delivery())).status_code == 403
 
-    def test_a_subscription_confirmation_is_logged_and_never_fetched(
-            self, signer, ses_message, caplog):
-        with caplog.at_level(logging.WARNING):
+    def test_a_subscription_confirmation_for_our_topic_is_confirmed_by_token_not_url(
+            self, signer, ses_message):
+        with mock.patch('boto3.client') as factory:
             response = self.post(sns_message(signer, type_='SubscriptionConfirmation'))
         assert response.status_code == 200 and response.json() == {'applied': 0, 'ignored': 0}
-        assert 'ses_sns_subscription_confirmation_received' in ' '.join(
-            r.getMessage() for r in caplog.records)
+        factory.return_value.confirm_subscription.assert_called_once_with(TopicArn=TOPIC, Token='tok')
+        assert factory.call_args.kwargs['config'].signature_version is not None  # unsigned
         self.get.assert_called_once()           # only the CERT, never the SubscribeURL
+
+    def test_confirmation_refuses_a_topic_that_is_not_ours(self, settings):
+        settings.SES_SNS_TOPIC_ARNS = [TOPIC]
+        with mock.patch('boto3.client') as factory:
+            assert not ses_module.confirm_subscription(
+                {'TopicArn': 'arn:aws:sns:ap-south-1:000000000000:other', 'Token': 'tok'})
+            assert not ses_module.confirm_subscription({'TopicArn': TOPIC, 'Token': ''})
+        factory.assert_not_called()
 
     def test_a_forged_subscription_confirmation_is_403(self, signer, ses_message):
         message = sns_message(signer, type_='SubscriptionConfirmation')

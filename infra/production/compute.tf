@@ -60,6 +60,14 @@ resource "aws_ssm_parameter" "backend" {
     NOTIFY_WEBHOOK_BASE_URL = "https://${local.api_host}"
     # 14 Nov: which market this regional deployment serves (riders and drivers are routed by it).
     DEPLOY_MARKET = upper(var.market)
+    # Email through SES Mumbai with the instance role (no stored key); sender by recipient's market.
+    EMAIL_BACKEND         = "base.email.backend.SesEmailBackend"
+    SES_AWS_REGION        = "ap-south-1"
+    SES_FROM_EMAIL        = local.email_from[upper(var.market)]
+    DEFAULT_FROM_EMAIL    = local.email_from[upper(var.market)]
+    SES_CONFIGURATION_SET = aws_sesv2_configuration_set.main.configuration_set_name
+    SES_SNS_TOPIC_ARNS    = aws_sns_topic.ses_events.arn
+    EMAIL_FROM_BY_COUNTRY = jsonencode(local.email_from)
   }
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"

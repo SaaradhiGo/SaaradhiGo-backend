@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the QA server's deploy.sh (migrate, then compose up with the digests recorded in SSM) through
-# SSM Run Command, and fail if it fails.  usage: qa-deploy.sh <region>
+# SSM Run Command, then add new permissions to the built-in roles; fail if either fails.  usage: qa-deploy.sh <region>
 set -euo pipefail
 REGION="$1"
 ID=$(aws ec2 describe-instances --region "$REGION" \
@@ -11,7 +11,8 @@ if [ "$ID" = "None" ] || [ -z "$ID" ]; then
   exit 1
 fi
 CMD=$(aws ssm send-command --region "$REGION" --instance-ids "$ID" --document-name AWS-RunShellScript \
-  --parameters 'commands=["/opt/saaradhigo/deploy.sh"]' --timeout-seconds 1200 \
+  --parameters 'commands=["set -e","/opt/saaradhigo/deploy.sh","cd /opt/saaradhigo && docker compose run --rm --no-deps backend python manage.py sync_role_permissions"]' \
+  --timeout-seconds 1200 \
   --query Command.CommandId --output text)
 # `aws ssm wait` gives up after 100 s; a migration can take longer.
 STATUS=Pending

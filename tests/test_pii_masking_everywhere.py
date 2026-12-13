@@ -457,7 +457,7 @@ def customer_body_of(response):
 
 #: Clock times with their fraction ("07:01:46.500033"): a 6-digit fixture (the PIN code) can match the
 #: microseconds by chance, so the plain-substring checks run on the body without them.
-_CLOCK_TIMES = re.compile(r'\d{2}:\d{2}:\d{2}(?:\.\d+)?')
+_CLOCK_TIMES = re.compile(r'\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?')
 
 
 def raw_pii_in(text):

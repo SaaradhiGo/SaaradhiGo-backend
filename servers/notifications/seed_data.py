@@ -69,10 +69,12 @@ COPY = {
              '\n\nYou can review your earnings in the app, or contact driver support.\n\n'
              'SaaradhiGo',
         variables=_COMMISSION_VARS, sample=_COMMISSION_SAMPLE),
+    # DLT allows two variables (TRAI, 16 Feb 2023): the new rate and the date; the rest is in the app.
     (COMMISSION, 'sms'): dict(
-        body='SaaradhiGo: from {effective_date} the driver fee for {scope} changes from '
-             '{old_rate} to {new_rate}. Contact driver support in the app for details.',
-        variables=_COMMISSION_VARS, sample=_COMMISSION_SAMPLE),
+        body='SaaradhiGo: your driver fee changes to {new_rate} from {effective_date}. '
+             'Details are in the app; contact driver support with any questions.',
+        variables=['new_rate', 'effective_date'],
+        sample={'new_rate': '18.00%', 'effective_date': '12 November 2026'}),
 
     (PAYOUT, 'in_app'): dict(
         title='Add your payout details',

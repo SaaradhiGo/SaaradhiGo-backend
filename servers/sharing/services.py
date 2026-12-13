@@ -103,7 +103,7 @@ def start_share(trip, source='manual'):
     share = TripShare.objects.select_for_update().filter(trip=trip).first()
     if share is not None and share.active:
         return share, False
-    token = secrets.token_urlsafe(32)
+    token = secrets.token_urlsafe(16)  # 128 bits; 22 characters fit one DLT variable
     if share is None:
         share = TripShare.objects.create(trip=trip, token=token, source=source)
     else:
@@ -147,10 +147,12 @@ def on_trip_started(trip_id):
     share, _ = start_share(trip, source='auto')
     name = first_name(trip.user_id.full_name, 'Your contact')
     from base import sms_templates
-    values = {'name': name, 'url': share_url(share)}
-    text = sms_templates.render('trip_share', **values)
-    return sum(1 for c in contacts if sms.send(trip.user_id, c, 'trip_share', text, trip_id=trip.id,
-                                                template=('trip_share', values)))
+    sent = 0
+    for c in contacts:
+        kind, values = _link_sms('trip_share', name, share, c)
+        sent += bool(sms.send(trip.user_id, c, 'trip_share', sms_templates.render(kind, **values),
+                              trip_id=trip.id, template=(kind, values)))
+    return sent
 
 
 def on_sos(trip, user):
@@ -165,10 +167,20 @@ def on_sos(trip, user):
     share, _ = start_share(trip, source='sos')
     name = first_name(user.full_name, 'Your contact')
     from base import sms_templates
-    values = {'name': name, 'url': share_url(share)}
-    text = sms_templates.render('sos_contact', **values)
-    return sum(1 for c in contacts if sms.send(user, c, 'sos', text, trip_id=trip.id,
-                                                template=('sos_contact', values)))
+    sent = 0
+    for c in contacts:
+        kind, values = _link_sms('sos_contact', name, share, c)
+        sent += bool(sms.send(user, c, 'sos', sms_templates.render(kind, **values),
+                              trip_id=trip.id, template=(kind, values)))
+    return sent
+
+
+def _link_sms(kind, name, share, contact):
+    """India numbers get the DLT text with the fixed saaradhigo.in link; others the full URL."""
+    from base import sms_templates
+    if sms_templates.country_of_phone(contact.phone) == 'IN':
+        return f'{kind}_in', {'name': name, 'token': share.token}
+    return kind, {'name': name, 'url': share_url(share)}
 
 
 def _target(trip, status):

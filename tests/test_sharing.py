@@ -152,7 +152,7 @@ def test_manual_share_stop_and_reissue(rider, auth_client_driver):
     first = client.post(url).json()['data']
     assert first['active'] and first['url'].endswith(TripShare.objects.get().token)
     token = TripShare.objects.get().token
-    assert len(token) >= 43                                       # 32 random bytes
+    assert len(token) == 22                                       # 16 random bytes; fits a DLT variable
     assert client.post(url).json()['data']['url'] == first['url']  # one per trip
     assert client.delete(url).json()['data']['active'] is False
     again = client.post(url).json()['data']
@@ -283,9 +283,9 @@ def test_sos_sends_every_contact_the_link(rider, auth_client_driver, settings):
 
     with mock.patch.object(sms, 'send', side_effect=spy):
         assert services.on_sos(trip, user) == 2
-    link = services.share_url(TripShare.objects.get(trip=trip))
-    assert texts == [f'Asha pressed SOS during a SaaradhiGo trip. Track the trip: {link}. '
-                     f'If you think they are in danger, call the local emergency number.'] * 2
+    token = TripShare.objects.get(trip=trip).token
+    assert texts == [f'Asha pressed SOS during a SaaradhiGo trip. Track the trip: '
+                     f'https://www.saaradhigo.in/t/{token} . If you think they are in danger, call 112.'] * 2
     assert ContactSms.objects.filter(kind='sos').count() == 2
 
 
@@ -318,3 +318,29 @@ def test_area_of():
     assert services.area_of('Banjara Hills, Hyderabad, Telangana') == 'Banjara Hills, Hyderabad'
     assert services.area_of('1600 Amphitheatre Pkwy, Mountain View, CA 94043, USA') == 'Mountain View'
     assert SharingPreference.objects.count() == 0
+
+
+def test_an_india_contact_gets_the_dlt_text_with_the_fixed_link(rider, auth_client_driver):
+    client, user = rider
+    _add(client)
+    trip = _trip(user, auth_client_driver[1], 'accepted')
+    with mock.patch.object(sms, 'send', return_value=True) as send:
+        assert services.on_sos(trip, user) == 1
+    kind, values = send.call_args.kwargs['template']
+    token = TripShare.objects.get(trip=trip).token
+    assert kind == 'sos_contact_in' and values == {'name': 'Asha', 'token': token}
+    assert f'https://www.saaradhigo.in/t/{token} ' in send.call_args.args[3]
+
+
+def test_every_dlt_template_keeps_to_two_short_variables():
+    """TRAI (16 Feb 2023 direction; Second Amendment 2025): at most two variables of 30 characters."""
+    from base import sms_templates
+    from servers.notifications import seed_data
+    for kind, t in sms_templates.TEMPLATES.items():
+        if kind in ('trip_share', 'sos_contact'):      # the US texts carry the whole URL (not DLT)
+            continue
+        assert len(sms_templates.variables(kind)) <= 2, kind
+        assert all(len(str(v)) <= 30 for v in t.sample.values()), kind
+    for key, channel, country, copy, _active in seed_data.seed_rows():
+        if channel == 'sms' and country == 'IN':
+            assert len(copy['variables']) <= 2, key

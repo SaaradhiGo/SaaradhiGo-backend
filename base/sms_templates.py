@@ -37,6 +37,16 @@ TEMPLATES = {t.kind: t for t in (
                 'If you think they are in danger, call the local emergency number.',
                 'service', 'SOS alert to a rider\'s trusted contacts',
                 {'name': 'Asha', 'url': 'https://www.saaradhigo.in/t/Ab12Cd34'}, ('url',)),
+    # India (DLT): a variable holds at most 30 characters, so the link's fixed part is in the
+    # registered text (whitelisted as a dynamic URL) and only the 22-character token varies.
+    SmsTemplate('trip_share_in', '{name} is on a SaaradhiGo trip. Follow it live: '
+                'https://www.saaradhigo.in/t/{token}',
+                'service', "A rider's trip shared with their trusted contacts in India",
+                {'name': 'Asha', 'token': 'Ab12Cd34Ef56Gh78Ij90Kl'}),
+    SmsTemplate('sos_contact_in', '{name} pressed SOS during a SaaradhiGo trip. Track the trip: '
+                'https://www.saaradhigo.in/t/{token} . If you think they are in danger, call 112.',
+                'service', "SOS alert to a rider's trusted contacts in India",
+                {'name': 'Asha', 'token': 'Ab12Cd34Ef56Gh78Ij90Kl'}),
     SmsTemplate('contact_added', '{name} added you as a trusted contact on SaaradhiGo. Reply STOP to opt out.',
                 'service', 'Telling a person they were added as a trusted contact', {'name': 'Asha'}),
     # India: a DLT header cannot take replies, so no STOP line (the US keeps it, A2P 10DLC).

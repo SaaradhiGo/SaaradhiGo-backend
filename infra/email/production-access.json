@@ -1,0 +1,7 @@
+{
+  "MailType": "TRANSACTIONAL",
+  "WebsiteURL": "https://www.qa.saaradhigo.com",
+  "ContactLanguage": "EN",
+  "UseCaseDescription": "SaaradhiGo is a ride-hailing service in two markets: Hyderabad, India (DeepTrics Software Solutions Pvt Ltd, sending from saaradhigo.in) and the Treasure Valley, Idaho, USA (DeepTrics LLC, sending from saaradhigo.com). We send only email a user's own account or trips cause: email address confirmation, password resets and security alerts, staff invites, a receipt after each trip, driver weekly and monthly statements, withdrawal and document-check results, and operational reports to our own staff. No marketing and no purchased or imported lists; every address is one the account holder entered and confirmed. Volume: under 1,000 a day at launch; we ask for 50,000 a day so receipts never stop. Bounces and complaints: a configuration set per environment publishes bounces and complaints to SNS, which calls our signature-checked webhook; a permanent bounce or complaint stops all mail to that address. The SES account suppression list (bounce, complaint) is on.",
+  "ProductionAccessEnabled": true
+}

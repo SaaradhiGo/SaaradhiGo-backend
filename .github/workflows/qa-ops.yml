@@ -1,0 +1,56 @@
+name: QA ops
+
+# 13 Dec (owner): one-off QA tasks run through CI with the QA OIDC role, never by hand.
+#   email_samples          send every email template (IN and US) to the test inbox(es) on QA
+#   ses_status             SES account and the three domain identities (no addresses printed)
+#   ses_production_access  file the SES production-access request in ap-south-1 (once)
+# Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        options: [ses_status, email_samples, ses_production_access]
+
+concurrency:
+  group: aws-qa-backend
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: QA ops (${{ inputs.task }})
+    if: github.ref == 'refs/heads/dev'
+    environment: qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Test inbox allowlist into QA's SSM
+        env:
+          ALLOWLIST: ${{ secrets.QA_AUTH_EMAIL_ALLOWLIST }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ALLOWLIST" ]; then
+            aws ssm put-parameter --name /saaradhigo/qa/backend/AUTH_EMAIL_ALLOWLIST --type SecureString \
+              --value "$ALLOWLIST" --overwrite >/dev/null
+            echo "AUTH_EMAIL_ALLOWLIST set on QA ($(tr ',' '\n' <<<"$ALLOWLIST" | grep -c .) entries)"
+          else
+            echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
+          fi
+      - name: SES status
+        run: infra/scripts/qa-ses.sh status "$AWS_REGION"
+      - name: File SES production access
+        if: inputs.task == 'ses_production_access'
+        run: infra/scripts/qa-ses.sh request "$AWS_REGION"
+      - name: Send the email samples from the QA server
+        if: inputs.task == 'email_samples'
+        run: infra/scripts/qa-ses.sh samples "$AWS_REGION"

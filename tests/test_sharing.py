@@ -152,7 +152,7 @@ def test_manual_share_stop_and_reissue(rider, auth_client_driver):
     first = client.post(url).json()['data']
     assert first['active'] and first['url'].endswith(TripShare.objects.get().token)
     token = TripShare.objects.get().token
-    assert len(token) == 22                                       # 16 random bytes; fits a DLT variable
+    assert re.fullmatch(r'[A-Za-z0-9]{22}', token)                # fits an alphanumeric DLT variable
     assert client.post(url).json()['data']['url'] == first['url']  # one per trip
     assert client.delete(url).json()['data']['active'] is False
     again = client.post(url).json()['data']

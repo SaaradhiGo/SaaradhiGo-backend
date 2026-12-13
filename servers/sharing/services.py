@@ -10,6 +10,7 @@ PRIVACY OF THE PUBLIC PAGE (/t/<token>)
 
 import re
 import secrets
+import string
 from datetime import timedelta
 
 from django.conf import settings
@@ -103,7 +104,8 @@ def start_share(trip, source='manual'):
     share = TripShare.objects.select_for_update().filter(trip=trip).first()
     if share is not None and share.active:
         return share, False
-    token = secrets.token_urlsafe(16)  # 128 bits; 22 characters fit one DLT variable
+    # 22 letters and digits (about 131 bits): fits one alphanumeric DLT variable.
+    token = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(22))
     if share is None:
         share = TripShare.objects.create(trip=trip, token=token, source=source)
     else:

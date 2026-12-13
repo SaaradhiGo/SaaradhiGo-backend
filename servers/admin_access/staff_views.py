@@ -387,5 +387,9 @@ def staff_reset_mfa(request, pk):
                             before=before, after={'authenticator': False, 'recovery_codes': 0,
                                                   'sessions_ended': revoked},
                             reason=_reason(request))
+        from django.utils import timezone
+
+        from base.emails import send_after_commit
+        send_after_commit('security.mfa_reset', user, {'when': timezone.now()})
     user = _get_operator(pk)
     return success_response(_person(user, user.admin_assignments.all()), status.HTTP_200_OK)

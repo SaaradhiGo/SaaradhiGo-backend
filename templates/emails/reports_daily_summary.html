@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}{% block content %}
+{% include "emails/_p.html" with text=s.intro %}
+{% for line in v.summary %}{% include "emails/_p.html" with text=line %}{% endfor %}
+{% include "emails/_p.html" with text=s.note small=True %}
+{% endblock %}

@@ -1,0 +1,6 @@
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border:1px solid {{ line }};border-radius:12px;border-collapse:separate;font:400 16px/24px {{ font }};">
+{% for row in rows %}{% if row.1 %}<tr>
+<td style="padding:10px 12px;color:{{ text3 }};{% if not forloop.last %}border-bottom:1px solid {{ line }};{% endif %}">{{ row.0 }}</td>
+<td class="sg-strong" align="right" style="padding:10px 12px;color:{{ ink }};font-weight:600;{% if not forloop.last %}border-bottom:1px solid {{ line }};{% endif %}">{{ row.1 }}</td>
+</tr>{% endif %}{% endfor %}
+</table>

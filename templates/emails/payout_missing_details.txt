@@ -1,0 +1,5 @@
+{% extends "emails/base.txt" %}{% block content %}{{ c.hello }}
+
+{{ s.intro }}
+
+{{ next_text }}{% endblock %}

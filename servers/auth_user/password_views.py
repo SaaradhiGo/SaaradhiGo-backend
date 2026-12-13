@@ -149,6 +149,14 @@ def _validate_new_password(password, user):
 # Change, for a signed-in user
 # ---------------------------------------------------------------------------
 
+def _security_alert(user):
+    """Tell the account holder their password changed, after the change commits."""
+    from django.utils import timezone as tz
+
+    from base.emails import send_after_commit
+    send_after_commit('security.password_changed', user, {'when': tz.now()})
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def change_password(request):
@@ -199,6 +207,7 @@ def change_password(request):
         user, request, reason='Password changed by the account holder.')
     logger.info('password_changed user_id=%s sessions_revoked=%s',
                 user.pk, revoked)
+    _security_alert(user)
     return success_response(
         data={'message': 'Your password has been changed.'},
         status_code=status.HTTP_200_OK,
@@ -296,6 +305,7 @@ def reset_password(request):
     if invalid is not None:
         return invalid
 
+    had_password = user.has_usable_password()  # an invite's first password is not a change
     user.set_password(new_password)
 
     # Using a reset link delivered to the address proves control of it, so an
@@ -316,6 +326,8 @@ def reset_password(request):
         user, request, reason='Password reset through a verified address.')
     logger.info('password_reset_ok user_id=%s sessions_revoked=%s',
                 user.pk, revoked)
+    if had_password:
+        _security_alert(user)
     return success_response(
         data={'message': 'Your password has been set. You can sign in now.'},
         status_code=status.HTTP_200_OK,

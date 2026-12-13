@@ -502,6 +502,7 @@ def update_kyc_status_admin(request, driver_id):
             # and the operator believed they had explained themselves.
             approved = serializer.validated_data.get('approved')
             if approved is not None:
+                previous_doc_status = driver.doc_status
                 driver.doc_status = 'approved' if approved else 'rejected'
                 driver.doc_rejection_reason = (
                     '' if approved else (request.data.get('reason') or '').strip()
@@ -510,6 +511,9 @@ def update_kyc_status_admin(request, driver_id):
                 driver.save(update_fields=[
                     'doc_status', 'doc_rejection_reason', 'doc_status_updated_at',
                 ])
+                if driver.doc_status != previous_doc_status:
+                    from .kyc_emails import send_kyc_decision
+                    send_kyc_decision(driver)
 
             driver.refresh_from_db()
             after = {

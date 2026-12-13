@@ -1,0 +1,7 @@
+{% extends "emails/base.txt" %}{% block content %}{{ s.intro }}
+
+{% if v.link %}{{ s.button }}:
+{{ v.link }}
+{% endif %}
+
+{{ s.note }}{% endblock %}

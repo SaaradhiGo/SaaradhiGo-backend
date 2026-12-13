@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}{% block content %}
+{% include "emails/_p.html" with text=s.intro %}
+{% include "emails/_p.html" with text=next_text %}
+{% include "emails/_p.html" with text=s.not_you %}
+{% endblock %}

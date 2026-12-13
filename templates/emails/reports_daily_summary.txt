@@ -1,0 +1,6 @@
+{% extends "emails/base.txt" %}{% block content %}{{ s.intro }}
+
+{% for line in v.summary %}{{ line }}
+{% endfor %}
+
+{{ s.note }}{% endblock %}

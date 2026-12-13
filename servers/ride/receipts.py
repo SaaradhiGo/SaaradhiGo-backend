@@ -103,30 +103,13 @@ def _rider_fee_line(trip):
     return None
 
 
-def _tip_rows_html(trip, currency):
-    """14 Nov (USA): the rider's tip, 100% to the driver, on its own line."""
-    from base.money import from_minor
-
-    try:
-        tip = trip.tips.filter(status='succeeded').first()
-    except Exception:  # noqa: BLE001 - a receipt never fails for want of a tip
-        tip = None
-    if tip is None:
-        return ''
-    return (f'<tr><td>Tip (100% to your driver)</td><td style="text-align:right;">'
-            f'+{format_money(from_minor(tip.amount_minor, tip.currency), currency)}</td></tr>')
-
-
-def _due_rows_html(trip, currency):
+def _due_rows(trip, currency):
     fee = _rider_fee_line(trip)
-    head = (f'<tr><td>{escape(fee[0])}</td><td style="text-align:right;">'
-            f'{format_money(fee[1], currency)}</td></tr>') if fee else ''
+    rows = [{'label': fee[0], 'amount': format_money(fee[1], currency)}] if fee else []
     lines, charged = _due_lines_and_charged(trip)
-    rows = head + ''.join(f'<tr><td>{escape(label)}</td><td style="text-align:right;">'
-                   f'+{format_money(amount, currency)}</td></tr>' for label, amount in lines)
+    rows += [{'label': label, 'amount': f'+{format_money(amount, currency)}'} for label, amount in lines]
     if charged is not None:
-        rows += ('<tr style="background: #F6F6F6;"><td><b>Amount charged</b></td>'
-                 f'<td style="text-align:right;"><b>{format_money(charged, currency)}</b></td></tr>')
+        rows.append({'label': 'Amount charged', 'amount': format_money(charged, currency), 'bold': True})
     return rows
 
 
@@ -237,13 +220,13 @@ def with_refunds(trip, invoice):
     return {**invoice, 'refunds': refunds, 'net_charged': str(max(net, Decimal('0')))}
 
 
-def _refund_rows_html(invoice, currency):
+def _refund_rows(invoice, currency):
     if not invoice.get('refunds'):
-        return ''
-    rows = ''.join(f'<tr><td>{escape(x["label"])} · {escape(x["date"])}</td><td style="text-align:right;">'
-                   f'-{format_money(Decimal(x["amount"]), currency)}</td></tr>' for x in invoice['refunds'])
-    return rows + ('<tr style="background: #F6F6F6;"><td><b>Net charged</b></td><td style="text-align:right;"><b>'
-                   f'{format_money(Decimal(invoice["net_charged"]), currency)}</b></td></tr>')
+        return []
+    rows = [{'label': f'{x["label"]} · {x["date"]}', 'amount': f'-{format_money(Decimal(x["amount"]), currency)}'}
+            for x in invoice['refunds']]
+    return rows + [{'label': 'Net charged', 'amount': format_money(Decimal(invoice['net_charged']), currency),
+                    'bold': True}]
 
 
 def us_receipt(trip, invoice):
@@ -307,6 +290,11 @@ def company_lines(trip=None):
             'support_phone': e.get('support_phone', '')}
 
 
+def _email_name(rider):
+    """The greeting's name: never the phone number _rider_name falls back to."""
+    return getattr(rider, 'full_name', '') or 'Rider'
+
+
 def _rider_name(rider):
     from servers.auth_user.phone_identity import is_placeholder_phone
     phone = getattr(rider, 'phone_number', '')
@@ -352,52 +340,6 @@ def operator_end_note(trip):
     if rule:
         return 'Ended by SaaradhiGo support: the fare is for the distance driven.'
     return ''
-
-
-_RECEIPT_TEMPLATE = """\
-<html>
-<body style="margin: 0; padding: 0; background: #F6F6F6;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: #F6F6F6;"><tr><td align="center" style="padding: 24px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 640px; background: #FFFFFF; border: 1px solid #E4E4E4; border-radius: 16px; border-collapse: separate;">
-<tr><td style="background: #000000; padding: 16px 24px; border-radius: 16px 16px 0 0; font: 600 20px/28px Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #F5C451;">{brand}</td></tr>
-<tr><td style="padding: 24px; font: 400 16px/24px Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #4A4A4A;">
-  <p style="margin: 0 0 4px; color: #121212;"><b>{title}</b></p>
-  <p style="margin: 0 0 16px; color: #6B6B6B; font-size: 14px; line-height: 20px;">{issuer}</p>
-  <p style="margin: 0 0 8px;">Hi {rider_name},</p>
-  <p style="margin: 0 0 16px;">Thank you for riding with {brand}. Here is your receipt.</p>
-
-  <table cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; border: 1px solid #E4E4E4; font: 400 14px/20px Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #121212;">
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Receipt number</td><td>{receipt_number}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Trip</td><td>{trip_id}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Date</td><td>{date_str}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Pickup</td><td>{pickup}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Drop</td><td>{drop}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Distance</td><td>{distance_km}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Driver</td><td>{driver_name}</td></tr>
-    <tr><td style="color: #6B6B6B; border-bottom: 1px solid #E4E4E4;">Vehicle</td><td>{vehicle}</td></tr>
-  </table>
-
-  <h3 style="margin: 24px 0 8px; font: 600 20px/28px Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #121212;">Fare breakdown</h3>
-  <table cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; border: 1px solid #E4E4E4; font: 400 14px/20px Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #121212;">
-    {fare_rows}
-    {note_row}
-    <tr style="background: #F6F6F6;"><td><b>{total_label}</b></td><td style="text-align:right;"><b>{total_fare}</b></td></tr>
-    {promo_rows}
-  </table>
-
-  <p style="margin: 16px 0 0;"><b>Payment method:</b> {payment_method} &nbsp; <b>Status:</b> {payment_status}</p>
-
-  <p style="margin: 24px 0 0; color: #6B6B6B; font-size: 14px; line-height: 20px;">
-    {aggregator_line} For any dispute
-    about this fare, please contact support within 30 days quoting the
-    Receipt number above.
-  </p>
-<!--footer-->
-</td></tr></table>
-</td></tr></table>
-</body>
-</html>
-"""
 
 
 # ---------------------------------------------------------------------------
@@ -549,7 +491,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     from base.money import DEFAULT_CURRENCY
     currency = currency or DEFAULT_CURRENCY
     tax_label = tax_label or 'Tax'
-    rider_name = _rider_name(rider)
+    rider_name = _email_name(rider)
     driver_name = ''
     vehicle = ''
     if trip.driver_id and trip.driver_id.user_id:
@@ -563,52 +505,40 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     date_str = _receipt_when(trip, trip.completed_at or timezone.now())
     invoice = receipt_invoice(trip, total=total, gst_amount=gst_amount, currency=currency,
                               fare_pricing=fare_pricing, tax_percent=gst_rate)
-    _row = '<tr><td>{}</td><td style="text-align:right;">{}</td></tr>'
-    fare_rows = ''.join(_row.format(escape(x['label']), format_money(Decimal(x['amount']), currency))
-                        for x in invoice['lines'])
+    def row(label, amount, bold=False):
+        return {'label': label, 'amount': format_money(Decimal(amount), currency), 'bold': bold}
+
+    fare_rows = [row(x['label'], x['amount']) for x in invoice['lines']]
     if invoice['tax_shown']:
         if invoice.get('taxable') is not None:
-            fare_rows += ('<tr><td><b>Taxable value</b></td><td style="text-align:right;"><b>'
-                          f"{format_money(Decimal(invoice['taxable']), currency)}</b></td></tr>")
-        fare_rows += _row.format(escape(invoice_tax_label(invoice)),
-                                 format_money(Decimal(invoice['tax']['amount']), currency))
-    fare_rows += ''.join(_row.format(escape(x['label']), format_money(Decimal(x['amount']), currency))
-                         for x in invoice['extras'])
+            fare_rows.append(row('Taxable value', invoice['taxable'], bold=True))
+        fare_rows.append(row(invoice_tax_label(invoice), invoice['tax']['amount']))
+    fare_rows += [row(x['label'], x['amount']) for x in invoice['extras']]
     us = invoice.get('market') == 'US'
     if us and invoice.get('tip'):
-        fare_rows += _row.format('Tip (100% to your driver)', format_money(Decimal(invoice['tip']), currency))
+        fare_rows.append(row('Tip (100% to your driver)', invoice['tip']))
+    after_rows = _due_rows(trip, currency)
+    for label, discount, charged in promo_lines(trip):
+        after_rows += [{'label': label, 'amount': f'-{format_money(discount, currency)}'},
+                       {'label': 'Amount charged', 'amount': format_money(charged, currency), 'bold': True}]
+    after_rows += _refund_rows(invoice, currency)
 
-    return _RECEIPT_TEMPLATE.format(
-        # Read from settings, never hardcoded: this document used to name two
-        # different brands in the same page.
-        brand=escape(str(getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo'))),
-        aggregator_line=escape(aggregator_line(trip)),
-        title=escape(invoice['title']),
-        issuer=escape(_issuer_html_line(trip)),
-        rider_name=escape(str(rider_name)),
-        receipt_number=escape(receipt_number),
-        trip_id=trip.public_ref or f'#{trip.id}',  # 24 Nov (owner): the trip's reference, never its id
-        date_str=escape(date_str),
-        pickup=escape(str(trip.pickup_address or '—')),
-        drop=escape(str(trip.destination_address or '—')),
-        distance_km=escape(_format_distance(trip)),
-        driver_name=escape(str(driver_name)),
-        vehicle=escape(str(vehicle or '—')),
-        fare_rows=fare_rows,
-        total_label='Total charged' if us else 'Total fare',
-        total_fare=format_money(Decimal(invoice['total_charged']) if us else total, currency),
-        note_row=(f'<tr><td colspan="2"><b>{escape(operator_end_note(trip))}</b></td></tr>'
-                  if operator_end_note(trip) else ''),
-        promo_rows=_due_rows_html(trip, currency) + ''.join(
-            f'<tr><td>{escape(label)}</td><td style="text-align:right;">'
-            f'-{format_money(discount, currency)}</td></tr>'
-            f'<tr style="background: #F6F6F6;"><td><b>Amount charged</b></td>'
-            f'<td style="text-align:right;"><b>{format_money(charged, currency)}</b></td></tr>'
-            for label, discount, charged in promo_lines(trip)) + ('' if us else _tip_rows_html(trip, currency))
-        + _refund_rows_html(invoice, currency),
-        payment_method=escape(str(trip.payment_method or '—')),
-        payment_status=escape(payment_status_words(trip.payment_method, trip.payment_status)),
-    )
+    from base.emails.render import render
+
+    return render('ride.receipt', country='US' if us else 'IN', facts={
+        'title': invoice['title'], 'issuer': _issuer_html_line(trip),
+        'aggregator_line': aggregator_line(trip), 'rider_name': str(rider_name),
+        'receipt_number': receipt_number,
+        'trip_ref': trip.public_ref or f'#{trip.id}',  # 24 Nov (owner): the trip's reference, never its id
+        'when': date_str, 'pickup': str(trip.pickup_address or '—'),
+        'drop': str(trip.destination_address or '—'), 'distance': _format_distance(trip),
+        'driver_name': str(driver_name), 'vehicle': str(vehicle or '—'),
+        'fare_rows': fare_rows, 'note': operator_end_note(trip),
+        'total_label': 'Total charged' if us else 'Total fare',
+        'total': format_money(Decimal(invoice['total_charged']) if us else total, currency),
+        'after_rows': after_rows, 'payment_method': str(trip.payment_method or '—'),
+        'payment_status': payment_status_words(trip.payment_method, trip.payment_status),
+    }).html
 
 
 def _build_receipt_pdf(receipt) -> Optional[bytes]:
@@ -770,6 +700,21 @@ def _attach_pdf_to_receipt(receipt) -> bool:
         return False
 
 
+def _receipt_text(receipt, country):
+    """The plain-text part: the receipt's headline facts; the full receipt is the HTML and the PDF."""
+    from base.emails.render import render
+
+    trip = getattr(receipt, 'trip_id', None)
+    facts = {'receipt_number': receipt.receipt_number, 'rider_name': _email_name(getattr(receipt, 'user_id', None))}
+    try:
+        facts.update(trip_ref=trip.public_ref or f'#{trip.id}',
+                     when=_receipt_when(trip, trip.completed_at or timezone.now()),
+                     payment_status=payment_status_words(trip.payment_method, trip.payment_status))
+    except Exception:  # noqa: BLE001 - the text part never stops a receipt going out
+        logger.warning('receipt text facts incomplete for receipt=%s', getattr(receipt, 'id', None))
+    return render('ride.receipt', country=country, facts=facts, html=False)
+
+
 def _send_receipt_email(receipt):
     """Send via the one outbound gate. Returns (sent_ok, error_str).
 
@@ -810,13 +755,15 @@ def _send_receipt_email(receipt):
         # HTML-only is a usable receipt; no PDF is not a reason to send none.
         logger.warning('attach pdf failed for receipt=%s: %s', receipt.id, exc)
 
+    country = getattr(getattr(getattr(receipt, 'trip_id', None), 'zone', None), 'country', None)
+    text = _receipt_text(receipt, country)
     sent, reason = send_message(
         to=to_addr,
-        subject=f'Your {_brand()} receipt {receipt.receipt_number}',
-        body=f'Your {_brand()} trip receipt is enclosed (HTML + PDF).',
+        subject=text.subject,
+        body=text.text,
         html=receipt.html_body,
         attachments=attachments,
-        country=getattr(getattr(getattr(receipt, 'trip_id', None), 'zone', None), 'country', None),
+        country=country,
     )
     if not sent:
         logger.warning(

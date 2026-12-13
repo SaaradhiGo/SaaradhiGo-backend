@@ -10,3 +10,4 @@ class DriverConfig(AppConfig):
         from . import admin_drivers  # noqa: F401
         from . import file_times  # noqa: F401
         from . import wallet_on_create  # noqa: F401
+        from . import withdrawal_emails  # noqa: F401

@@ -37,7 +37,6 @@ goes out with a bare token and an instruction, which is ugly but recoverable
 
 import logging
 
-from base.email_layout import action_email
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
 
@@ -81,17 +80,19 @@ def _from_address(country=None):
 
 
 def _market_of(to, country=None):
-    """The recipient's market: the caller's, else the account's country, else India."""
+    """The recipient's market: the caller's, else the account's (by its phone number), else India."""
     if country:
         return str(country).upper()[:2]
     try:
         from django.contrib.auth import get_user_model
 
-        found = (get_user_model().objects.filter(email__iexact=str(to or '').strip())
-                 .values_list('country', flat=True).first())
+        from base.emails.render import user_market
+
+        user = (get_user_model().objects.filter(email__iexact=str(to or '').strip())
+                .only('phone_number').first())
+        return user_market(user) if user else 'IN'
     except Exception:  # noqa: BLE001 - a footer never blocks a message
-        found = ''
-    return (found or 'IN').upper()
+        return 'IN'
 
 
 def entity_footer(country):
@@ -272,6 +273,22 @@ def _frontend_link(path, uid, token):
     return f'{base}{path}?uid={uid}&token={token}'
 
 
+def with_entity_footer(body, html, market):
+    """The market's entity under the text, and inside the card where the HTML marks `<!--footer-->`
+    (templates/emails/base.html), else before </body>. The preview command uses it too."""
+    footer = entity_footer(market)
+    body = f"{body.rstrip()}\n\n--\n" + '\n'.join(footer)
+    if html:
+        from django.utils.html import escape as _esc
+        foot = '<br>'.join(_esc(x) for x in footer)
+        tail = (f'<p style="margin:24px 0 0;color:#6B6B6B;font-size:14px;line-height:20px;">{foot}</p>')
+        if '<!--footer-->' in html:
+            html = html.replace('<!--footer-->', tail, 1)
+        else:
+            html = html.replace('</body>', tail + '</body>', 1) if '</body>' in html else html + tail
+    return body, html
+
+
 def send_message(*, to, subject, body, html=None, attachments=None, country=None):
     """Hand one message to the configured backend. Returns (sent, reason).
 
@@ -317,17 +334,7 @@ def send_message(*, to, subject, body, html=None, attachments=None, country=None
 
     # Every message names the entity operating the recipient's market (13 Nov).
     market = _market_of(to, country)
-    footer = entity_footer(market)
-    body = f"{body.rstrip()}\n\n--\n" + '\n'.join(footer)
-    if html:
-        from django.utils.html import escape as _esc
-        foot = '<br>'.join(_esc(x) for x in footer)
-        # Inside the card when the message uses the standard frame (base/email_layout.py), at 14px.
-        tail = (f'<p style="margin:24px 0 0;color:#6B6B6B;font-size:14px;line-height:20px;">{foot}</p>')
-        if '<!--footer-->' in html:
-            html = html.replace('<!--footer-->', tail, 1)
-        else:
-            html = html.replace('</body>', tail + '</body>', 1) if '</body>' in html else html + tail
+    body, html = with_entity_footer(body, html, market)
 
     try:
         message = EmailMultiAlternatives(
@@ -351,126 +358,37 @@ def send_message(*, to, subject, body, html=None, attachments=None, country=None
         return False, f'{type(exc).__name__}: {exc}'[:512]
 
 
-def _send(*, to, subject, body, html=None):
+def _send(*, to, subject, body, html=None, country=None):
     """Boolean form, for the auth flows whose callers only log success."""
-    sent, _reason = send_message(to=to, subject=subject, body=body, html=html)
+    sent, _reason = send_message(to=to, subject=subject, body=body, html=html, country=country)
     return sent
+
+
+def _auth_email(key, user, link, uid, token, **facts):
+    """Render an account email from its template. No FRONTEND_URL: text only, with the raw values."""
+    from base.emails.render import render, user_language, user_market
+
+    facts.update(link=link, uid='' if link else uid, token='' if link else token)
+    market = user_market(user)
+    r = render(key, country=market, language=user_language(user), facts=facts, html=bool(link))
+    return _send(to=user.email, subject=r.subject, body=r.text, html=r.html or None, country=market)
 
 
 def send_password_reset(*, user, uid, token):
     """A link to set a new password. Returns True if it was sent."""
-    brand = getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo')
-    link = _frontend_link('/reset-password', uid, token)
     minutes = int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 7200)) // 60
-
-    body = [
-        f'Someone asked to reset the password for your {brand} account.',
-        '',
-    ]
-    if link:
-        body += [f'Set a new password here:\n{link}', '']
-    else:
-        # No FRONTEND_URL. Ugly but usable, and far better than no mail.
-        body += [
-            'Use these values in the app to set a new password:',
-            f'  uid:   {uid}',
-            f'  token: {token}',
-            '',
-        ]
-    body += [
-        f'The link expires in about {minutes} minutes and can be used once.',
-        'If you did not ask for this, you can ignore this email — your '
-        'password has not changed.',
-    ]
-
-    html = action_email(
-        brand=brand, title='Reset your password',
-        lines=[f'Someone asked to reset the password for your {brand} account.'],
-        button_label='Set a new password', link=link,
-        notes=[f'The link expires in about {minutes} minutes and can be used once.',
-               'If you did not ask for this, you can ignore this email: your password has not changed.'],
-    ) if link else None
-    return _send(
-        to=user.email,
-        subject=f'Reset your {brand} password',
-        body='\n'.join(body),
-        html=html,
-    )
+    return _auth_email('auth.password_reset', user, _frontend_link('/reset-password', uid, token),
+                       uid, token, minutes=minutes)
 
 
 def send_email_verification(*, user, uid, token):
     """A link that proves the recipient controls the address."""
-    brand = getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo')
-    link = _frontend_link('/verify-email', uid, token)
-
-    body = [
-        f'Confirm this email address for your {brand} account.',
-        '',
-    ]
-    if link:
-        body += [f'Confirm here:\n{link}', '']
-    else:
-        body += [
-            'Use these values in the app to confirm:',
-            f'  uid:   {uid}',
-            f'  token: {token}',
-            '',
-        ]
-    body += [
-        'Until it is confirmed, this address cannot be used to reset your '
-        'password.',
-    ]
-
-    html = action_email(
-        brand=brand, title='Confirm your email',
-        lines=[f'Confirm this email address for your {brand} account.'],
-        button_label='Confirm email', link=link,
-        notes=['Until it is confirmed, this address cannot be used to reset your password.'],
-    ) if link else None
-    return _send(
-        to=user.email,
-        subject=f'Confirm your email for {brand}',
-        body='\n'.join(body),
-        html=html,
-    )
+    return _auth_email('auth.verify_email', user, _frontend_link('/verify-email', uid, token), uid, token)
 
 
 def send_account_invite(*, user, uid, token, role_label, invited_by):
-    """An operator-created account's first set-password link.
-
-    No password is generated, transmitted or stored anywhere. The recipient
-    chooses one through the reset flow, which is also what verifies their
-    address — so an invited account is never left with a password someone
-    else has seen.
-    """
-    brand = getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo')
-    link = _frontend_link('/reset-password', uid, token)
-
-    body = [
-        f'An account has been created for you on {brand} as {role_label}.',
-        f'Invited by: {invited_by}',
-        '',
-    ]
-    if link:
-        body += [f'Choose your password here:\n{link}', '']
-    else:
-        body += [
-            'Use these values in the app to choose a password:',
-            f'  uid:   {uid}',
-            f'  token: {token}',
-            '',
-        ]
-    body += ['This link can be used once.']
-
-    html = action_email(
-        brand=brand, title=f'Your {brand} account',
-        lines=[f'An account has been created for you on {brand} as {role_label}.', f'Invited by: {invited_by}'],
-        button_label='Choose your password', link=link,
-        notes=['This link can be used once.'],
-    ) if link else None
-    return _send(
-        to=user.email,
-        subject=f'Your {brand} account',
-        body='\n'.join(body),
-        html=html,
-    )
+    """An operator-created account's first set-password link. No password is generated or sent:
+    the recipient chooses one through the reset flow, which also verifies the address.
+    `invited_by` may be a `base.emails.Phone`, shown masked."""
+    return _auth_email('auth.staff_invite', user, _frontend_link('/reset-password', uid, token),
+                       uid, token, role=role_label, invited_by=invited_by)

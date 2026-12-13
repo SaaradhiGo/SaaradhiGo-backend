@@ -67,3 +67,34 @@ run "qa_single_server" {
     error_message = "QA uses the Valkey container"
   }
 }
+
+run "qa_email_off_until_switched_on" {
+  command = plan
+  assert {
+    condition     = length(aws_sesv2_configuration_set.qa) == 0 && length(aws_ssm_parameter.email) == 0
+    error_message = "No SES resources until email_enabled (the QA role needs the bootstrap update first)"
+  }
+}
+
+run "qa_email_on" {
+  command = plan
+  variables {
+    email_enabled = true
+  }
+  assert {
+    condition     = toset(aws_sesv2_configuration_set.qa[0].suppression_options[0].suppressed_reasons) == toset(["BOUNCE", "COMPLAINT"])
+    error_message = "Bounced and complaining addresses are suppressed"
+  }
+  assert {
+    condition     = aws_sns_topic_subscription.ses_webhook[0].endpoint == "https://api.qa.saaradhigo.com/api/v1/notifications/webhooks/ses/"
+    error_message = "Bounces and complaints go to the QA webhook"
+  }
+  assert {
+    condition     = strcontains(aws_iam_role_policy.server_email[0].policy, "*@qa.saaradhigo.com")
+    error_message = "QA may only send as qa.saaradhigo.com"
+  }
+  assert {
+    condition     = aws_ssm_parameter.email["SES_AWS_REGION"].value == "ap-south-1" && aws_ssm_parameter.email["EMAIL_BACKEND"].value == "base.email.backend.SesEmailBackend"
+    error_message = "QA sends through SES Mumbai with the SES email backend"
+  }
+}

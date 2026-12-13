@@ -11,13 +11,7 @@ output "dns_records_for_godaddy" {
       type  = o.resource_record_type, name = trimsuffix(o.resource_record_name, ".${local.domain}."),
       value = o.resource_record_value, why = "TLS certificate validation (${o.domain_name})"
     }],
-    [for t in try(aws_sesv2_email_identity.domain.dkim_signing_attributes[0].tokens, []) : {
-      type = "CNAME", name = "${t}._domainkey", value = "${t}.dkim.amazonses.com", why = "SES DKIM"
-    }],
-    [
-      { type = "MX", name = "mail", value = "10 feedback-smtp.${var.region}.amazonses.com", why = "SES MAIL FROM (bounces)" },
-      { type = "TXT", name = "mail", value = "v=spf1 include:amazonses.com ~all", why = "SPF for the MAIL FROM domain" },
-    ],
+    # Email (DKIM, MAIL FROM, DMARC) records come from infra/email for every domain.
   )
 }
 

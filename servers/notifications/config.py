@@ -21,8 +21,7 @@ from django.conf import settings
 CREDENTIALS = {
     'msg91': ('MSG91_AUTH_KEY',),
     'twilio': ('TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN'),
-    'ses': ('SES_AWS_ACCESS_KEY_ID', 'SES_AWS_SECRET_ACCESS_KEY', 'SES_AWS_REGION',
-            'SES_FROM_EMAIL'),
+    'ses': ('SES_AWS_REGION', 'SES_FROM_EMAIL'),  # the server's role sends; keys are optional
     'fcm': ('FIREBASE_CREDENTIALS_JSON',),
     'sns': ('SNS_AWS_ACCESS_KEY_ID', 'SNS_AWS_SECRET_ACCESS_KEY', 'SNS_AWS_REGION'),
     'stub': (),

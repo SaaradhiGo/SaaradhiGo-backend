@@ -1,22 +1,17 @@
-# Email: SES in each market's own region (India ap-south-1, USA us-west-2), so US addresses never
-# pass through India. DKIM CNAMEs and MAIL FROM records are outputs for GoDaddy; each region signs
-# with its own DKIM tokens and has its own domain and MAIL FROM host (mail.saaradhigo.in / mail.saaradhigo.com). Bounces and complaints go through SNS
-# to the backend's verified webhook, which suppresses the address (servers/notifications/webhooks.py).
-resource "aws_sesv2_email_identity" "domain" {
-  email_identity = local.domain
-}
-
-resource "aws_sesv2_email_identity_mail_from_attributes" "domain" {
-  email_identity         = aws_sesv2_email_identity.domain.email_identity
-  mail_from_domain       = "mail.${local.domain}"
-  behavior_on_mx_failure = "USE_DEFAULT_VALUE"
+# Email (12 Dec, Srini): both markets send through SES in Mumbai (ap-south-1); the domain identities
+# (saaradhigo.in, saaradhigo.com, DKIM, MAIL FROM) live in infra/email. This stack keeps its own
+# configuration set; bounces and complaints go through SNS to the backend's verified webhook.
+locals {
+  email_from = { IN = "SaaradhiGo <no-reply@saaradhigo.in>", US = "SaaradhiGo <no-reply@saaradhigo.com>" }
 }
 
 resource "aws_sns_topic" "ses_events" {
-  name = "${local.name}-ses-events"
+  provider = aws.ses
+  name     = "${local.name}-ses-events"
 }
 
 resource "aws_sesv2_configuration_set" "main" {
+  provider               = aws.ses
   configuration_set_name = local.name
   reputation_options {
     reputation_metrics_enabled = true
@@ -27,6 +22,7 @@ resource "aws_sesv2_configuration_set" "main" {
 }
 
 resource "aws_sesv2_configuration_set_event_destination" "sns" {
+  provider               = aws.ses
   configuration_set_name = aws_sesv2_configuration_set.main.configuration_set_name
   event_destination_name = "bounces-and-complaints"
   event_destination {
@@ -39,6 +35,7 @@ resource "aws_sesv2_configuration_set_event_destination" "sns" {
 }
 
 resource "aws_sns_topic_subscription" "ses_webhook" {
+  provider               = aws.ses
   count                  = var.certificate_validated ? 1 : 0
   topic_arn              = aws_sns_topic.ses_events.arn
   protocol               = "https"
@@ -125,4 +122,19 @@ resource "aws_cloudwatch_metric_alarm" "worker_running" {
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
+}
+
+# The domain identities moved to infra/email (12 Dec); never destroy one this stack might hold.
+removed {
+  from = aws_sesv2_email_identity.domain
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_sesv2_email_identity_mail_from_attributes.domain
+  lifecycle {
+    destroy = false
+  }
 }

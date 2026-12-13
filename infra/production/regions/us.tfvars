@@ -1,5 +1,5 @@
-# USA (from the US launch): AWS Oregon, DeepTrics LLC, Stripe. Its own database, Valkey, S3, SES
-# and SSM path; US data stays in the US (backup copies in Ohio). Domain saaradhigo.com
+# USA (from the US launch): AWS Oregon, DeepTrics LLC, Stripe. Its own database, Valkey, S3 and
+# SSM path; US data stays in the US (backups in Ohio) except email, sent via SES Mumbai. Domain saaradhigo.com
 # (India is saaradhigo.in). The OIDC role does not cover us-west-2 yet.
 market    = "us"
 region    = "us-west-2"

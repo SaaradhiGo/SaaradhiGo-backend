@@ -202,9 +202,17 @@ class TestSes:
         with pytest.raises(TransientProviderError):
             adapter.send(sms_outbound(channel='email', to_email='a@example.test'))
 
-    def test_it_refuses_to_construct_without_its_own_credentials(self, settings):
+    def test_without_keys_it_uses_the_servers_own_role(self, settings):
         from integrations.email.ses import SesEmail
+        settings.SES_AWS_REGION, settings.SES_FROM_EMAIL = 'ap-south-1', 'no-reply@qa.saaradhigo.com'
         settings.SES_AWS_ACCESS_KEY_ID = ''
+        with mock.patch('boto3.client') as factory:
+            SesEmail()
+        factory.assert_called_once_with('sesv2', region_name='ap-south-1')
+
+    def test_it_refuses_to_construct_without_a_region_or_sender(self, settings):
+        from integrations.email.ses import SesEmail
+        settings.SES_AWS_REGION = ''
         with mock.patch('boto3.client') as factory, pytest.raises(PermanentProviderError):
             SesEmail()
         factory.assert_not_called()

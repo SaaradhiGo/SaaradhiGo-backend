@@ -1,0 +1,5 @@
+{% extends "emails/base.txt" %}{% block content %}{{ s.intro }}
+
+{% if v.reason %}{{ s.reason }}
+{% endif %}
+{{ next_text }}{% endblock %}

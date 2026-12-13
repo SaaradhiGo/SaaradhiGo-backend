@@ -142,8 +142,9 @@ def test_a_tip_goes_100_percent_to_the_driver_and_onto_the_receipt(world):
     credit = WalletTransaction.objects.get(purpose='tip', reference_id=f'TRIP_{trip.id}')
     assert credit.amount_minor == 331 and credit.user_id_id == world['driver'].user_id_id
     assert c.post(f'/api/v1/ride/trips/{trip.id}/tip/', {'amount': '2.00'}, format='json').status_code == 409
-    from servers.ride.receipts import _tip_rows_html
-    assert 'Tip (100% to your driver)' in _tip_rows_html(trip, 'USD')
+    from servers.ride.receipts import _render_receipt_html
+    html = _render_receipt_html(trip, world['rider'], 'SG-TIP-1', Decimal('0'), Decimal('0'), None, currency='USD')
+    assert 'Tip (100% to your driver)' in html and '$3.31' in html
 
 
 @FAKE

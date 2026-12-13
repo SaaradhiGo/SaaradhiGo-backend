@@ -459,6 +459,7 @@ def require_approval_or_execute(
     if needs_checker:
         _audit(row, 'approval_requested', actor=actor, http_request=http_request,
                reason=reason, actor_label=system_label if system_maker else '')
+        _email_checkers(row)
         return Outcome(row, executed=False)
 
     _audit(
@@ -566,6 +567,27 @@ def _check_checker(row, checker):
 
 #: Shortest reason a self-approval may carry; no second person is looking.
 SELF_APPROVAL_MIN_REASON = 10
+
+
+def _email_checkers(row):
+    """After the request commits, email everyone who could check it (template approvals_waiting).
+    The text names the action, place and amount only; no link, as no console URL is configured."""
+    from base import refs
+    from base.emails import Money, send_to_user
+    from servers.approvals.describe import place_name
+
+    def _go():
+        try:
+            facts = {'ref': refs.approval_ref(row), 'action': action_for(row.action_key).description,
+                     'place': place_name(getattr(row.scope_node, 'code', '') or row.country),
+                     'amount': Money(row.amount, row.currency) if row.amount is not None and row.currency else None,
+                     'raised': row.requested_at}
+            for checker in _possible_checkers(row):
+                send_to_user('approvals.waiting', checker, facts, country=row.country)
+        except Exception:  # noqa: BLE001 - an email never breaks a request
+            logger.exception('approval_email_failed request=%s', row.pk)
+
+    transaction.on_commit(_go)
 
 
 def _possible_checkers(row):

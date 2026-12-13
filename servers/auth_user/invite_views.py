@@ -62,6 +62,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from base import ops_mfa
 from base.auth_email import send_account_invite
+from base.emails import Phone
 from base.countries import normalize_phone
 from base.permissions import is_operator
 from base.utils import error_response, success_response
@@ -347,7 +348,7 @@ def _create_account(request, *, role, ops_role=None, home_city=None):
         uid=_uid(user),
         token=token,
         role_label=_ROLE_LABELS[role],
-        invited_by=(actor.full_name or actor.phone_number or f'#{actor.pk}'),
+        invited_by=(actor.full_name or (Phone(actor.phone_number) if actor.phone_number else f'#{actor.pk}')),
     )
 
     record_admin_action(

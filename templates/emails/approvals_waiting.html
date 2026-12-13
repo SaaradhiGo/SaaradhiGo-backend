@@ -1,0 +1,6 @@
+{% extends "emails/base.html" %}{% block content %}
+{% include "emails/_p.html" with text=s.intro %}
+{% include "emails/_rows.html" %}
+{% if v.link %}{% include "emails/_button.html" with label=s.button link=v.link %}{% endif %}
+{% include "emails/_p.html" with text=s.note small=True %}
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "emails/base.txt" %}{% block content %}{{ s.intro }}
+{{ s.invited_by }}
+
+{% if v.link %}{{ s.button }}:
+{{ v.link }}
+{% endif %}
+{% if not v.link and v.uid %}{{ s.no_link }}
+  uid:   {{ v.uid }}
+  token: {{ v.token }}
+{% endif %}
+
+{{ s.note }}{% endblock %}

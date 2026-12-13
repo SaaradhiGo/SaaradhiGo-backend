@@ -1201,6 +1201,8 @@ def admin_approve_driver(request, driver_id):
         record_admin_action(request, action='driver_approved', target_type=TARGET,
                             target_id=driver.id, before=before, after=_snapshot(driver),
                             reason=note or 'KYC approved')
+        from .kyc_emails import send_kyc_decision
+        send_kyc_decision(driver)
     return success_response({'driver_id': driver.id, 'approved': True, 'changed': True},
                             status.HTTP_200_OK)
 

@@ -1,0 +1,26 @@
+{% extends "emails/base.html" %}{% block width %}640{% endblock %}{% block title %}{{ v.title }}{% endblock %}
+{% block heading %}<p class="sg-strong" style="margin:0 0 4px;color:{{ ink }};"><b>{{ v.title }}</b></p>
+<p style="margin:0 0 16px;color:{{ text3 }};font-size:14px;line-height:20px;">{{ v.issuer }}</p>{% endblock %}
+{% block content %}
+<p style="margin:0 0 8px;">{{ s.greeting }}</p>
+<p style="margin:0 0 16px;">{{ s.intro }}</p>
+<table role="presentation" cellpadding="8" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;border:1px solid {{ line }};font:400 14px/20px {{ font }};color:{{ ink }};">
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.receipt_number }}</td><td>{{ v.receipt_number }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.trip }}</td><td>{{ v.trip_ref }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.date }}</td><td>{{ v.when }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.pickup }}</td><td>{{ v.pickup }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.drop }}</td><td>{{ v.drop }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.distance }}</td><td>{{ v.distance }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.driver }}</td><td>{{ v.driver_name }}</td></tr>
+<tr><td style="color:{{ text3 }};border-bottom:1px solid {{ line }};">{{ s.vehicle }}</td><td>{{ v.vehicle }}</td></tr>
+</table>
+<h3 class="sg-strong" style="margin:24px 0 8px;font:600 20px/28px {{ font }};color:{{ ink }};">{{ s.breakdown }}</h3>
+<table role="presentation" cellpadding="8" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;border:1px solid {{ line }};font:400 14px/20px {{ font }};color:{{ ink }};">
+{% for r in v.fare_rows %}<tr><td>{% if r.bold %}<b>{{ r.label }}</b>{% else %}{{ r.label }}{% endif %}</td><td style="text-align:right;">{% if r.bold %}<b>{{ r.amount }}</b>{% else %}{{ r.amount }}{% endif %}</td></tr>
+{% endfor %}{% if v.note %}<tr><td colspan="2"><b>{{ v.note }}</b></td></tr>
+{% endif %}<tr style="background:{{ band }};"><td><b>{{ v.total_label }}</b></td><td style="text-align:right;"><b>{{ v.total }}</b></td></tr>
+{% for r in v.after_rows %}<tr{% if r.bold %} style="background:{{ band }};"{% endif %}><td>{% if r.bold %}<b>{{ r.label }}</b>{% else %}{{ r.label }}{% endif %}</td><td style="text-align:right;">{% if r.bold %}<b>{{ r.amount }}</b>{% else %}{{ r.amount }}{% endif %}</td></tr>
+{% endfor %}</table>
+<p style="margin:16px 0 0;"><b>{{ s.payment_method }}:</b> {{ v.payment_method }} &nbsp; <b>{{ s.payment_status }}:</b> {{ v.payment_status }}</p>
+<p style="margin:24px 0 0;color:{{ text3 }};font-size:14px;line-height:20px;">{% if v.aggregator_line %}{{ v.aggregator_line }} {% endif %}{{ s.dispute }}</p>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% autoescape off %}{% block heading %}{{ s.title }}
+
+{% endblock %}{% block content %}{% endblock %}
+
+{{ support_line }}
+{% endautoescape %}

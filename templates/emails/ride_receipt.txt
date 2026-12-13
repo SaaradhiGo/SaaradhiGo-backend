@@ -1,0 +1,12 @@
+{% extends "emails/base.txt" %}{% block heading %}{% endblock %}{% block content %}{{ s.greeting }}
+
+{{ s.intro }}
+
+{{ s.receipt_number }}: {{ v.receipt_number }}
+{{ s.trip }}: {{ v.trip_ref }}
+{{ s.date }}: {{ v.when }}
+{% if v.total %}{{ s.total }}: {{ v.total }}
+{% endif %}{% if v.payment_status %}{{ s.payment_status }}: {{ v.payment_status }}
+{% endif %}
+{{ s.attached }}
+{{ s.dispute }}{% endblock %}

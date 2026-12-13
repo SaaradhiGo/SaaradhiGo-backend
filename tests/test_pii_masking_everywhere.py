@@ -455,6 +455,11 @@ def customer_body_of(response):
     return json.dumps(_without_staff(payload), ensure_ascii=False)
 
 
+#: Clock times with their fraction ("07:01:46.500033"): a 6-digit fixture (the PIN code) can match the
+#: microseconds by chance, so the plain-substring checks run on the body without them.
+_CLOCK_TIMES = re.compile(r'\d{2}:\d{2}:\d{2}(?:\.\d+)?')
+
+
 def raw_pii_in(text):
     """`{pattern name: matches}` for every raw-PII pattern that fires."""
     return {name: rx.findall(text) for name, rx in RAW_PII_PATTERNS.items() if rx.search(text)}
@@ -848,11 +853,12 @@ class TestEveryEndpointAsEveryRole:
         assert response.status_code in (200, 400, 403, 404), (route, role, response.content[:300])
         body = customer_body_of(response)
         assert raw_pii_in(body) == {}, (route, role, raw_pii_in(body))
+        timeless = _CLOCK_TIMES.sub('', body)
         for secret in NEVER_IN_A_LIST:
-            assert secret not in body, (route, role, secret)
+            assert secret not in timeless, (route, role, secret)
         if role not in PII_VIEW_ROLES:
             for secret in NEVER_FOR_STRICT:
-                assert secret not in body, (route, role, secret)
+                assert secret not in timeless, (route, role, secret)
 
     @pytest.mark.parametrize('route', sorted(r for r, names in INVENTORY.items() if names))
     def test_a_pii_view_holder_still_recognises_the_person(self, geo, world, route):
@@ -1476,3 +1482,8 @@ def test_a_new_admin_endpoint_is_masked_without_opting_in(geo, world, settings):
     assert 'Suresh R.' in body
     assert raw_pii_in(body) == {}
 
+
+def test_a_timestamp_fraction_is_not_mistaken_for_the_pin_code():
+    """The CI flake of 13 Dec: microseconds 500033 inside a timestamp; a real PIN code still counts."""
+    assert RIDER_ZIP not in _CLOCK_TIMES.sub('', '{"at": "2026-12-13T07:01:46.500033+05:30"}')
+    assert RIDER_ZIP in _CLOCK_TIMES.sub('', '{"address": "Hyderabad 500033", "at": "07:01:46.1"}')

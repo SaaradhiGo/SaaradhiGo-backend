@@ -20,6 +20,12 @@ resource "aws_sesv2_email_identity" "domain" {
   }
 }
 
+# saaradhigo.com was first created by infra/production (released there by a `removed` block): adopt it.
+import {
+  to = aws_sesv2_email_identity.domain["saaradhigo.com"]
+  id = "saaradhigo.com"
+}
+
 resource "aws_sesv2_email_identity_mail_from_attributes" "domain" {
   for_each               = local.domains
   email_identity         = aws_sesv2_email_identity.domain[each.key].email_identity

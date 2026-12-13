@@ -316,6 +316,11 @@ jobs:
           terraform init -backend=false -input=false
           terraform validate
           terraform test
+      - name: validate the shared email identities
+        working-directory: infra/email
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
       - name: cfn-lint (OIDC deploy roles)
         run: |
           pip install --quiet cfn-lint==1.*
@@ -439,9 +444,20 @@ jobs:
           set -euo pipefail
           infra/scripts/ensure-registry.sh "$AWS_REGION" saaradhigo-qa
           read -r -a BACKEND < <(infra/scripts/ensure-state.sh qa "$AWS_REGION")
+          # SES in Mumbai for all three domains (infra/email), once the bootstrap stack allows it.
+          EMAIL_ENABLED="${{ vars.QA_EMAIL_ENABLED == 'true' }}"
+          if [ "$EMAIL_ENABLED" = "true" ]; then
+            terraform -chdir=infra/email init -input=false "${BACKEND[@]}" -backend-config=key=email/terraform.tfstate
+            terraform -chdir=infra/email apply -input=false -auto-approve
+            {
+              echo "### Email DNS records for GoDaddy (zone, type, host, value)"
+              terraform -chdir=infra/email output -json dns_records_for_godaddy \
+                | jq -r '.[] | "- \(.zone) \(.type) \(.host) -> \(.value)"'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           cd infra/qa
           terraform init -input=false "${BACKEND[@]}"
-          terraform apply -input=false -auto-approve -var "region=$AWS_REGION"
+          terraform apply -input=false -auto-approve -var "region=$AWS_REGION" -var "email_enabled=$EMAIL_ENABLED"
           {
             echo "### QA DNS records for GoDaddy"
             terraform output -json dns_records_for_godaddy | jq -r '.[] | "- \(.type) \(.name) -> \(.value)"'

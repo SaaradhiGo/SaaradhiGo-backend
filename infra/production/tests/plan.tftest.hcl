@@ -27,6 +27,10 @@ mock_provider "aws" {
   alias = "dr"
 }
 
+mock_provider "aws" {
+  alias = "ses"
+}
+
 run "india_ap_south_1" {
   command = plan
   variables {
@@ -43,8 +47,8 @@ run "india_ap_south_1" {
     error_message = "India serves www.saaradhigo.in"
   }
   assert {
-    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in") && aws_sesv2_email_identity.domain.email_identity == "saaradhigo.in"
-    error_message = "India's certificate and email identity are on saaradhigo.in"
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in") && aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.in>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1"
+    error_message = "India's certificate is on saaradhigo.in and it sends as saaradhigo.in through SES Mumbai"
   }
   assert {
     condition     = aws_db_instance.main.identifier == "saaradhigo-prod-db" && !aws_db_instance.main.multi_az && aws_db_instance.main.storage_encrypted && aws_db_instance.main.deletion_protection && aws_db_instance.main.backup_retention_period == 7 && aws_db_instance.main.instance_class == "db.t4g.small" && aws_db_instance.main.engine_version == "16"
@@ -121,8 +125,8 @@ run "usa_us_west_2" {
     error_message = "USA instances are told they serve the US market"
   }
   assert {
-    condition     = aws_sesv2_email_identity_mail_from_attributes.domain.mail_from_domain == "mail.saaradhigo.com"
-    error_message = "USA has its own MAIL FROM host for its own SES identity in us-west-2"
+    condition     = aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.com>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1"
+    error_message = "USA sends as saaradhigo.com through SES Mumbai, never a US region (12 Dec)"
   }
 }
 

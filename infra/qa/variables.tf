@@ -35,3 +35,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "email_enabled" {
+  description = "SES sending for QA (infra/qa/email.tf). Off until the bootstrap stack grants the QA role SES (12 Dec)."
+  type        = bool
+  default     = false
+}

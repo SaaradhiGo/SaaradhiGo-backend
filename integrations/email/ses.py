@@ -1,7 +1,7 @@
 """AWS SES: email, delivery and bounce notifications through SNS.
 
-SENDING uses the SESv2 API (`boto3` client `sesv2`, `send_email`) with credentials from the
-SES_AWS_* settings only, never the platform's S3 credentials. SANDBOX SEMANTICS: while the SES
+SENDING uses the SESv2 API (`boto3` client `sesv2`, `send_email`) with the server's own role
+(12 Dec: no stored key); SES_AWS_* keys are used only where an old host still sets both. SANDBOX SEMANTICS: while the SES
 account is in the sandbox, SES refuses any recipient that is not a verified identity with
 `MessageRejected` ("Email address is not verified"); that is a permanent failure for the
 message, not a reason to retry. Throttling and service errors are transient.
@@ -15,9 +15,9 @@ is signature-verified before anything is read from it:
     RSA signature is checked with SHA1 (SignatureVersion 1) or SHA256 (SignatureVersion 2);
   * TopicArn must be one of SES_SNS_TOPIC_ARNS (fail closed when none is configured).
 
-A SubscriptionConfirmation is LOGGED ONLY. The code never issues a GET to its SubscribeURL:
-fetching a URL named by an inbound message is an SSRF and an auto-confirm of someone else's
-topic. The operator confirms the subscription by hand from the AWS console (runbook step).
+A SubscriptionConfirmation for one of OUR topics (SES_SNS_TOPIC_ARNS), after its signature
+checks, is confirmed through the SNS API with its token. The code never issues a GET to its
+SubscribeURL: fetching a URL named by an inbound message is an SSRF.
 """
 
 import base64
@@ -52,16 +52,10 @@ class SesEmail(Provider):
     channels = ('email',)
 
     def __init__(self):
-        import boto3
-
-        missing = [n for n in ('SES_AWS_ACCESS_KEY_ID', 'SES_AWS_SECRET_ACCESS_KEY',
-                               'SES_AWS_REGION', 'SES_FROM_EMAIL') if not getattr(settings, n, '')]
+        missing = [n for n in ('SES_AWS_REGION', 'SES_FROM_EMAIL') if not getattr(settings, n, '')]
         if missing:
             raise PermanentProviderError('SES settings are not set: ' + ', '.join(missing))
-        self._client = boto3.client(
-            'sesv2', region_name=settings.SES_AWS_REGION,
-            aws_access_key_id=settings.SES_AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.SES_AWS_SECRET_ACCESS_KEY)
+        self._client = ses_client()
 
     def send(self, outbound):
         from botocore.exceptions import BotoCoreError, ClientError
@@ -104,13 +98,11 @@ class SesEmail(Provider):
         if message is None:
             return []
         kind = message.get('Type')
-        if kind in ('SubscriptionConfirmation', 'UnsubscribeConfirmation'):
-            # LOG ONLY. No GET to SubscribeURL, ever (see the module docstring).
-            logger.warning(
-                'ses_sns_subscription_confirmation_received', extra={
-                    'event': 'ses_sns_subscription_confirmation_received',
-                    'topic_arn': message.get('TopicArn', ''),
-                    'note': 'Not confirmed automatically. Operator: confirm in the AWS console.'})
+        if kind == 'SubscriptionConfirmation':
+            confirm_subscription(message)
+            return []
+        if kind == 'UnsubscribeConfirmation':
+            logger.warning('ses_sns_unsubscribe_confirmation_received topic=%s', message.get('TopicArn', ''))
             return []
         if kind != 'Notification':
             return []
@@ -139,6 +131,45 @@ class SesEmail(Provider):
                     WebhookEvent(kind='status', provider_message_id=message_id, status='failed',
                                  detail='complaint')]
         return []
+
+
+def ses_client():
+    """SESv2 in SES_AWS_REGION: the server's own role, or SES_AWS_* keys where an old host has them."""
+    import boto3
+
+    keys = {}
+    if getattr(settings, 'SES_AWS_ACCESS_KEY_ID', '') and getattr(settings, 'SES_AWS_SECRET_ACCESS_KEY', ''):
+        keys = {'aws_access_key_id': settings.SES_AWS_ACCESS_KEY_ID,
+                'aws_secret_access_key': settings.SES_AWS_SECRET_ACCESS_KEY}
+    return boto3.client('sesv2', region_name=settings.SES_AWS_REGION, **keys)
+
+
+_TOPIC_ARN = re.compile(r'^arn:aws:sns:([a-z0-9-]+):\d{12}:[A-Za-z0-9_-]+$')
+
+
+def confirm_subscription(message):
+    """Confirm an SNS subscription for one of OUR topics through the SNS API, never by fetching
+    SubscribeURL (an inbound URL is an SSRF). Called only after verify_sns_message passed."""
+    topic = str(message.get('TopicArn') or '')
+    match = _TOPIC_ARN.match(topic)
+    allowed = list(getattr(settings, 'SES_SNS_TOPIC_ARNS', []) or [])
+    if match is None or topic not in allowed or not message.get('Token'):
+        logger.warning('ses_sns_subscription_not_confirmed topic=%s reason=not_ours', topic)
+        return False
+    import boto3
+    from botocore import UNSIGNED
+    from botocore.config import Config
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    # ConfirmSubscription needs no credentials: the token is the proof.
+    sns = boto3.client('sns', region_name=match.group(1), config=Config(signature_version=UNSIGNED))
+    try:
+        sns.confirm_subscription(TopicArn=topic, Token=str(message['Token']))
+    except (BotoCoreError, ClientError) as exc:
+        logger.warning('ses_sns_subscription_confirm_failed topic=%s error=%s', topic, type(exc).__name__)
+        return False
+    logger.info('ses_sns_subscription_confirmed topic=%s', topic)
+    return True
 
 
 def _sns_message(request):

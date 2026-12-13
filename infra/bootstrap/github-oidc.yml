@@ -8,7 +8,7 @@
 #     ap-south-1 only, allowed only QA-named resources for data and images, denied production;
 #   - one permissions boundary per stack: every role a deploy role creates must carry its
 #     stack's boundary, so a deploy role can never mint a role stronger than its instances need.
-# Updating it (10 Dec, size caps and the budget stop): CloudFormation > saaradhigo-github-deploy >
+# Updating it (10 Dec, size caps and the budget stop; again 12 Dec for SES in Mumbai): CloudFormation > saaradhigo-github-deploy >
 # Update > Replace existing template > Upload this file > Next to the end > tick the IAM box > Submit.
 # US launch (not now): add `environment:production-us` to the trust list, and us-west-2 plus
 # us-east-2 (Ohio, backup copies) to the region lists marked "US launch" below.
@@ -121,6 +121,9 @@ Resources:
               - logs:DescribeLogStreams
               - logs:PutRetentionPolicy
               - ecr:GetAuthorizationToken
+              # 12 Dec: QA mail goes out through SES Mumbai with the server's role, never a stored key.
+              - ses:SendEmail
+              - ses:SendRawEmail
             Resource: '*'
           - Sid: OwnImages
             Effect: Allow
@@ -419,6 +422,36 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestedRegion: [ap-south-1]
+              - Sid: EmailIdentitiesInMumbai
+                # 12 Dec (Srini): one SES account in ap-south-1 for QA, India and the US. The QA job
+                # creates the three domain identities (infra/email) but never deletes, re-keys or shares them.
+                Effect: Allow
+                Action: [ses:CreateEmailIdentity, ses:GetEmailIdentity, ses:PutEmailIdentityMailFromAttributes,
+                         ses:TagResource, ses:UntagResource, ses:ListTagsForResource]
+                Resource:
+                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/qa.saaradhigo.com
+                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/saaradhigo.in
+                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/saaradhigo.com
+              - Sid: QaEmailConfigurationSetOnly
+                Effect: Allow
+                Action: ses:*
+                Resource: !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:configuration-set/saaradhigo-qa*
+              - Sid: EmailAccountReadAndProductionAccessRequest
+                Effect: Allow
+                Action: [ses:GetAccount, ses:ListEmailIdentities, ses:ListConfigurationSets, ses:PutAccountDetails]
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: [ap-south-1]
+              - Sid: EmailNeverSendPauseOrShare
+                # The shared account's sending, suppression and identities serve production too.
+                Effect: Deny
+                Action: [ses:SendEmail, ses:SendRawEmail, ses:SendBulkEmail, ses:PutAccountSendingAttributes,
+                         ses:PutAccountSuppressionAttributes, ses:DeleteSuppressedDestination,
+                         ses:CreateEmailIdentityPolicy, ses:UpdateEmailIdentityPolicy, ses:PutIdentityPolicy,
+                         ses:DeleteEmailIdentity, ses:DeleteIdentity, ses:PutEmailIdentityDkimSigningAttributes,
+                         ses:PutEmailIdentityDkimAttributes, ses:SetIdentityDkimEnabled]
+                Resource: '*'
               - Sid: QaBucketsOnly
                 Effect: Allow
                 Action: s3:*

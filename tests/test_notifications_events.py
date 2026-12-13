@@ -110,7 +110,7 @@ class TestSeed:
         draft = NotificationTemplate.objects.get(
             key='commission.increase_notice', channel='sms', country='IN')
         reg = draft.registrations.get(provider='msg91')
-        assert reg.registered_text.count('{#var#}') == 4
+        assert reg.registered_text.count('{#var#}') == 2          # DLT: two variables at most
         assert reg.dlt_template_id == '' and reg.sender_id == '' and reg.provider_template_id == ''
         from servers.notifications.template_workflow import activation_problems
         problems = activation_problems(draft)

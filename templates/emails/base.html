@@ -7,12 +7,13 @@
 @media (prefers-color-scheme: dark) {
   .sg-ground { background: #121212 !important; }
   .sg-card { background: #1E1E1E !important; border-color: #333333 !important; }
+  .sg-shade { background: #2A2A2A !important; }
   .sg-text, .sg-text p, .sg-text td { color: #E4E4E4 !important; }
   .sg-text h1, .sg-strong { color: #FFFFFF !important; }
 }
 </style>
 </head>
-<body style="margin:0;padding:0;background:{{ band }};">
+<body class="sg-ground" style="margin:0;padding:0;background:{{ band }};">
 <table role="presentation" class="sg-ground" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ band }};">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" class="sg-card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:{% block width %}560{% endblock %}px;background:#FFFFFF;border:1px solid {{ line }};border-radius:16px;border-collapse:separate;">

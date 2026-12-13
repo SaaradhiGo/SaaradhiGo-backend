@@ -582,10 +582,15 @@ def _email_checkers(row):
                      'place': place_name(getattr(row.scope_node, 'code', '') or row.country),
                      'amount': Money(row.amount, row.currency) if row.amount is not None and row.currency else None,
                      'raised': row.requested_at}
-            for checker in _possible_checkers(row):
-                send_to_user('approvals.waiting', checker, facts, country=row.country)
+            checkers = list(_possible_checkers(row))
         except Exception:  # noqa: BLE001 - an email never breaks a request
             logger.exception('approval_email_failed request=%s', row.pk)
+            return
+        for checker in checkers:  # one checker's failure never skips the rest
+            try:
+                send_to_user('approvals.waiting', checker, facts, country=row.country)
+            except Exception:  # noqa: BLE001
+                logger.exception('approval_email_failed request=%s checker=%s', row.pk, checker.pk)
 
     transaction.on_commit(_go)
 

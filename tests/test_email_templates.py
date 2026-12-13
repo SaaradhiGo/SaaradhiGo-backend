@@ -195,7 +195,9 @@ def test_kyc_decision_and_password_change_email_the_account_holder(settings, dja
     from servers.driver.models import Driver
 
     settings.EMAIL_BACKEND = LOCMEM
-    user = get_user_model().objects.create(phone_number='+15550000102', email='driver2@example.com')
+    from django.utils import timezone as tz
+    user = get_user_model().objects.create(phone_number='+15550000102', email='driver2@example.com',
+                                           email_verified_at=tz.now())
     user.set_password('battery-staple-11')
     user.save()
     driver = Driver.objects.create(user_id=user)
@@ -212,3 +214,40 @@ def test_kyc_decision_and_password_change_email_the_account_holder(settings, dja
             'current_password': 'battery-staple-11', 'new_password': 'battery-staple-22'}, format='json')
     assert res.status_code == 200, res.content
     assert mail.outbox[-1].subject == 'Your SaaradhiGo password was changed'
+
+
+def test_the_password_changed_alert_skips_an_unverified_address(monkeypatch):
+    from servers.auth_user import password_views
+    sent = []
+    monkeypatch.setattr('base.emails.send_after_commit', lambda *a, **k: sent.append(a))
+    monkeypatch.setattr(password_views, 'email_is_verified', lambda user: False)
+    password_views._security_alert(object())
+    assert sent == []
+    monkeypatch.setattr(password_views, 'email_is_verified', lambda user: True)
+    password_views._security_alert(object())
+    assert len(sent) == 1
+
+
+@pytest.mark.django_db
+def test_one_checkers_failed_email_never_skips_the_others(monkeypatch, django_capture_on_commit_callbacks):
+    from types import SimpleNamespace
+
+    from servers.approvals import service
+    checkers = [SimpleNamespace(pk=1), SimpleNamespace(pk=2), SimpleNamespace(pk=3)]
+    tried = []
+
+    def send(key, checker, facts, country):
+        tried.append(checker.pk)
+        if checker.pk == 1:
+            raise RuntimeError('render failed')
+
+    monkeypatch.setattr(service, '_possible_checkers', lambda row: checkers)
+    monkeypatch.setattr('base.emails.send_to_user', send)
+    monkeypatch.setattr('base.refs.approval_ref', lambda row: 'APR-1')
+    monkeypatch.setattr(service, 'action_for', lambda key: SimpleNamespace(description='Pay out'))
+    monkeypatch.setattr('servers.approvals.describe.place_name', lambda code: 'Hyderabad')
+    row = SimpleNamespace(pk=9, action_key='x', scope_node=None, country='IN', amount=None, currency='',
+                          requested_at=None)
+    with django_capture_on_commit_callbacks(execute=True):
+        service._email_checkers(row)
+    assert tried == [1, 2, 3]

@@ -38,14 +38,17 @@ def _receipt_sample(market):
     if us:
         rows.append({'label': 'Tip (100% to your driver)', 'amount': '$3.40'})
     return {
-        'rider_name': 'Asha', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'HYD-271130-SAMP',
+        'rider_name': 'Asha', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'BOI-271130-SAMP' if us else 'HYD-271130-SAMP',
         'title': 'Receipt', 'issuer': 'DeepTrics LLC' if us else 'DeepTrics Software Solutions Pvt Ltd',
         'when': _WHEN, 'pickup': 'Downtown' if us else 'Madhapur', 'drop': 'Airport' if us else 'Gachibowli',
         'distance': '6.2 mi' if us else '10.0 km', 'driver_name': 'Ravi K.', 'vehicle': 'White Sedan',
         'fare_rows': rows, 'note': '', 'total_label': 'Total charged' if us else 'Total fare',
-        'total': '$25.65' if us else '₹180', 'after_rows': [],
+        'total': '$25.65' if us else '₹170', 'after_rows': [],
         'payment_method': 'card' if us else 'cash', 'payment_status': 'Paid by card' if us else 'Paid in cash',
-        'aggregator_line': '' if us else 'Licensed under the Motor Vehicles Aggregator Guidelines 2025.',
+        'aggregator_line': ('This trip was arranged by DeepTrics LLC.' if us else
+                            'DeepTrics Software Solutions Pvt Ltd is an aggregator under the Motor Vehicles '
+                            'Aggregator Guidelines 2025 issued by the Ministry of Road Transport & Highways, '
+                            'Government of India.'),
     }
 
 

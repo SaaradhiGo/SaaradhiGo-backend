@@ -150,10 +150,13 @@ def _validate_new_password(password, user):
 # ---------------------------------------------------------------------------
 
 def _security_alert(user):
-    """Tell the account holder their password changed, after the change commits."""
+    """Tell the account holder their password changed, after the change commits; only to a
+    verified address, so an unproven one never learns the account exists."""
     from django.utils import timezone as tz
 
     from base.emails import send_after_commit
+    if not email_is_verified(user):
+        return
     send_after_commit('security.password_changed', user, {'when': tz.now()})
 
 

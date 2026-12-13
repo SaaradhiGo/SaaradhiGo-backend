@@ -32,6 +32,8 @@ FIELDS = (
     # India (IT Rules 2021 / DPDP Act): the grievance officer.
     'grievance_officer_name', 'grievance_officer_email', 'grievance_officer_phone',
     'gst_registered', 'gstin',
+    # India: the MVAG 2025 aggregator licence. USA: a TNC or airport permit, if one is required.
+    'aggregator_licence_number', 'permit_number',
 )
 
 #: Srini's rulings (12 Nov). Only the names are given; the rest stays unset until configured.
@@ -129,15 +131,44 @@ def tax_shown(zone):
     return gst_registered(getattr(zone, 'country', None), getattr(zone, 'state_code', None))
 
 
+def licence_text(e):
+    """'licence <no>' (India) or 'permit <no>' (USA) for the receipt's legal line, or ''."""
+    if e['country'] == 'IN':
+        return f"licence {e['aggregator_licence_number']}" if e.get('aggregator_licence_number') else ''
+    return f"permit {e['permit_number']}" if e.get('permit_number') else ''
+
+
+def licence_required(country):
+    """India always needs its aggregator licence on a receipt; the USA only when
+    US_PERMIT_NUMBER_REQUIRED says so (12 Dec: Idaho and the airport still being checked)."""
+    if str(country or '').upper()[:2] == 'US':
+        return bool(getattr(settings, 'US_PERMIT_NUMBER_REQUIRED', False))
+    return True
+
+
+def receipt_blocked(country=None, state=None):
+    """'' when receipts may go out; else why not. Production only: elsewhere the line just
+    leaves the licence out."""
+    if not getattr(settings, 'IS_PRODUCTION', False):
+        return ''
+    e = entity(country, state)
+    if licence_required(e['country']) and not licence_text(e):
+        field = 'aggregator_licence_number' if e['country'] == 'IN' else 'permit_number'
+        return f"{field}_missing:{e['country']}"
+    return ''
+
+
 def missing(country):
     """Field names not configured for a market (config-required.md and the startup report)."""
     e = entity(country)
     wanted = ['registered_address', 'support_email', 'support_phone']
     if country == 'IN':
         wanted += ['cin', 'grievance_officer_name', 'grievance_officer_email',
-                   'grievance_officer_phone']
+                   'grievance_officer_phone', 'aggregator_licence_number']
     else:
         wanted += ['state_of_formation', 'file_number']
+        if licence_required('US'):
+            wanted.append('permit_number')
     if e.get('gst_registered') and country == 'IN':
         wanted.append('gstin')
     return [f for f in wanted if not e.get(f)]

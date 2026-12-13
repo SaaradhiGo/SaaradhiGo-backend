@@ -89,34 +89,18 @@ def _due_lines_and_charged(trip):
         return [], None
 
 
-def _rider_fee_line(trip):
-    """('Platform fee', amount) when the fare carried a rider platform fee (9 Nov), else None."""
-    try:
-        from base.money import from_minor
-        from servers.ride.models import FarePricing
-
-        fp = FarePricing.objects.filter(trip_id=trip).only('rider_platform_fee_minor', 'currency').first()
-        if fp and fp.rider_platform_fee_minor:
-            return 'Booking fee (included above)', from_minor(fp.rider_platform_fee_minor, fp.currency or 'INR')
-    except Exception:  # noqa: BLE001 - a receipt must still render
-        logger.exception('rider fee receipt line failed for trip=%s', getattr(trip, 'pk', None))
-    return None
-
-
 def _due_rows(trip, currency):
-    fee = _rider_fee_line(trip)
-    rows = [{'label': fee[0], 'amount': format_money(fee[1], currency)}] if fee else []
+    # 12 Dec: no "Booking fee (included above)" row; the fee is its own line in the fare (invoice_lines).
     lines, charged = _due_lines_and_charged(trip)
-    rows += [{'label': label, 'amount': f'+{format_money(amount, currency)}'} for label, amount in lines]
+    rows = [{'label': label, 'amount': f'+{format_money(amount, currency)}'} for label, amount in lines]
     if charged is not None:
         rows.append({'label': 'Amount charged', 'amount': format_money(charged, currency), 'bold': True})
     return rows
 
 
 def _due_rows_pdf(trip, currency):
-    fee = _rider_fee_line(trip)
     lines, charged = _due_lines_and_charged(trip)
-    rows = ([[fee[0], format_money(fee[1], currency, with_symbol=False)]] if fee else []) + [
+    rows = [
         [label, '+' + format_money(amount, currency, with_symbol=False)] for label, amount in lines]
     if charged is not None:
         rows.append(['Amount charged', format_money(charged, currency, with_symbol=False)])
@@ -148,10 +132,14 @@ def _legal_entity(trip=None):
 
 def aggregator_line(trip=None):
     """The issuer statement. India: the MVAG 2025 aggregator statement. Elsewhere: who arranged it."""
+    from base.legal_entity import licence_text
     e = _entity(trip)
     who = e.get('legal_name', '')
+    licence = licence_text(e)
     if e['country'] != 'IN':
-        return f'This trip was arranged by {who}.' if who else ''
+        return (f'This trip was arranged by {who}' + (f', {licence}.' if licence else '.')) if who else ''
+    if who and licence:  # 12 Dec: the licence number, once configured
+        return f'{who} is a licensed aggregator under the Motor Vehicles Aggregator Guidelines 2025, {licence}.'
     return (f'{who} is an aggregator' if who else 'This trip was arranged by an aggregator') + (
         ' under the Motor Vehicles Aggregator Guidelines 2025 issued by the Ministry of Road '
         'Transport & Highways, Government of India.')
@@ -740,6 +728,13 @@ def _send_receipt_email(receipt):
     to_addr = receipt.sent_to_email
     if not to_addr:
         return False, 'no_email'
+    trip = getattr(receipt, 'trip_id', None)
+    blocked = _licence_block(trip)
+    if blocked:
+        # 12 Dec: production sends no receipt without the licence/permit; kept for a re-send.
+        logger.error('receipt_licence_missing: receipt=%s not sent (%s)', receipt.id, blocked,
+                     extra={'event': 'receipt_licence_missing', 'receipt_id': receipt.id})
+        return False, blocked
 
     attachments = []
     try:
@@ -771,6 +766,30 @@ def _send_receipt_email(receipt):
         )
     _log_receipt_email(receipt, to_addr, sent, reason)
     return sent, reason[:512]
+
+
+def _licence_block(trip):
+    from base import legal_entity
+    zone = getattr(trip, 'zone', None)
+    return legal_entity.receipt_blocked(getattr(zone, 'country', None), getattr(zone, 'state_code', None))
+
+
+def _refresh_unsent(receipt):
+    """A receipt held back for a missing licence was never delivered: re-render it (and its PDF) so
+    the re-send carries the licence line now configured."""
+    trip = receipt.trip_id
+    from servers.ride.models import FarePricing
+    rate = _resolve_tax_rate(trip)
+    tax = _receipt_tax(trip, _tax_basis(trip, receipt.total_fare), rate)
+    receipt.html_body = _render_receipt_html(
+        trip=trip, rider=receipt.user_id, receipt_number=receipt.receipt_number,
+        gst_rate=rate, gst_amount=receipt.gst_amount,
+        fare_pricing=FarePricing.objects.filter(trip_id=trip).order_by('-id').first(),
+        currency=receipt.currency, tax_label=tax['label'], tax_mode=tax['mode'])
+    receipt.save(update_fields=['html_body'])
+    if receipt.pdf_file:
+        receipt.pdf_file.delete(save=True)
+    _attach_pdf_to_receipt(receipt)
 
 
 def _log_receipt_email(receipt, to_addr, sent, reason):
@@ -875,6 +894,10 @@ def _receipt_tax(trip, total, rate):
     if not legal_entity.tax_shown(zone):
         # Not GST-registered (13 Nov): no tax is stated; the total the rider pays is unchanged.
         rate = Decimal('0')
+    if mode == 'additive' and zone is not None:
+        from servers.pricing.regulation import rules_for_zone
+        if not rules_for_zone(zone)['sales_tax_enabled']:
+            rate = Decimal('0')  # 12 Dec: as `quote_fare`; no sales tax charged, so none stated
     total = Decimal(str(total))
     currency = currency_for_trip(trip)
 
@@ -929,6 +952,9 @@ def issue_receipt(trip, force_resend: bool = False):
     if existing and not force_resend:
         return existing
     if existing and force_resend:
+        held = existing.last_sent_at is None and '_missing:' in (existing.send_failure_reason or '')
+        if held and not _licence_block(trip):
+            _refresh_unsent(existing)
         ok, err = _send_receipt_email(existing)
         existing.last_sent_at = timezone.now() if ok else existing.last_sent_at
         existing.send_failure_reason = err

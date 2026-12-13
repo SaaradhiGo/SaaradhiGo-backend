@@ -122,6 +122,7 @@ def render(key, *, country=None, language=None, facts=None, html=True):
         'ink': email_layout.INK, 'text2': email_layout.TEXT_2, 'text3': email_layout.TEXT_3,
         'band': email_layout.BAND, 'line': email_layout.LINE, 'gold': email_layout.GOLD,
         'gold_light': email_layout.GOLD_LIGHT, 'font': email_layout.FONT,
+        'logo_url': email_layout.logo_url(market),
     }
     text = _tidy(render_to_string(f'emails/{spec.template}.txt', context))
     body = render_to_string(f'emails/{spec.template}.html', context) if html else ''

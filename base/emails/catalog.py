@@ -32,11 +32,11 @@ _LINK = 'https://app.example.com/link?uid=MQ&token=sample-token'
 
 def _receipt_sample(market):
     us = market == 'US'
-    rows = [{'label': 'Base fare', 'amount': '$8.00' if us else '₹50'},
-            {'label': 'Distance (6.2 mi)' if us else 'Distance (10.0 km)', 'amount': '$12.40' if us else '₹120'},
-            {'label': 'Sales tax' if us else 'Booking fee (included above)', 'amount': '$1.85' if us else '₹10'}]
-    if us:
-        rows.append({'label': 'Tip (100% to your driver)', 'amount': '$3.40'})
+    # 12 Dec: every line adds up to the total; the booking fee is its own line, never "(included above)".
+    rows = ([{'label': 'Fare', 'amount': '$20.40'}, {'label': 'Booking fee', 'amount': '$1.85'},
+             {'label': 'Tip (100% to your driver)', 'amount': '$3.40'}] if us else
+            [{'label': 'Base fare', 'amount': '₹50'}, {'label': 'Distance and time', 'amount': '₹110'},
+             {'label': 'Booking fee', 'amount': '₹10'}])
     return {
         'rider_name': 'Asha', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'BOI-271130-SAMP' if us else 'HYD-271130-SAMP',
         'title': 'Receipt', 'issuer': 'DeepTrics LLC' if us else 'DeepTrics Software Solutions Pvt Ltd',
@@ -46,9 +46,8 @@ def _receipt_sample(market):
         'total': '$25.65' if us else '₹170', 'after_rows': [],
         'payment_method': 'card' if us else 'cash', 'payment_status': 'Paid by card' if us else 'Paid in cash',
         'aggregator_line': ('This trip was arranged by DeepTrics LLC.' if us else
-                            'DeepTrics Software Solutions Pvt Ltd is an aggregator under the Motor Vehicles '
-                            'Aggregator Guidelines 2025 issued by the Ministry of Road Transport & Highways, '
-                            'Government of India.'),
+                            'DeepTrics Software Solutions Pvt Ltd is a licensed aggregator under the Motor '
+                            'Vehicles Aggregator Guidelines 2025, licence SAMPLE-0001.'),
     }
 
 

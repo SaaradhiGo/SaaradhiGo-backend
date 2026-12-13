@@ -51,6 +51,10 @@ run "qa_single_server" {
     error_message = "Five QA alarms"
   }
   assert {
+    condition     = aws_ssm_parameter.backend["MSG91_SENDER_ID"].value == "SARDGO" && aws_ssm_parameter.backend["MSG91_DLT_ENTITY_ID"].value == "1701179092181018311"
+    error_message = "QA carries the approved India DLT header and entity"
+  }
+  assert {
     condition     = aws_cloudwatch_metric_alarm.qa["disk"].threshold == 80 && aws_cloudwatch_metric_alarm.qa["disk"].comparison_operator == "GreaterThanOrEqualToThreshold"
     error_message = "QA disk alarm at 80%"
   }

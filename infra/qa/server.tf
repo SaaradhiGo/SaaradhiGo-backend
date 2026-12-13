@@ -46,6 +46,10 @@ resource "aws_ssm_parameter" "backend" {
 
     # 11 Dec (CTO): QA trips count on the dashboard and in reports; production refuses it at start-up.
     QA_FIGURES_INCLUDE_TEST_ACCOUNTS = "true"
+
+    # India SMS (TRAI DLT, approved on STPL 11 Dec 2026): the entity and the header, not secrets.
+    MSG91_DLT_ENTITY_ID = "1701179092181018311"
+    MSG91_SENDER_ID     = "SARDGO"
   }
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"

@@ -13,8 +13,10 @@ data "aws_ssm_parameter" "al2023_arm64" {
 data "aws_caller_identity" "me" {}
 
 locals {
-  registry = "${data.aws_caller_identity.me.account_id}.dkr.ecr.${var.region}.amazonaws.com"
-  log_root = "/saaradhigo/${var.market == "in" ? "production" : "production-${var.market}"}"
+  # India SMS (TRAI DLT, approved on STPL 11 Dec 2026): the entity and the header, not secrets.
+  india_sms = { MSG91_DLT_ENTITY_ID = "1701179092181018311", MSG91_SENDER_ID = "SARDGO" }
+  registry  = "${data.aws_caller_identity.me.account_id}.dkr.ecr.${var.region}.amazonaws.com"
+  log_root  = "/saaradhigo/${var.market == "in" ? "production" : "production-${var.market}"}"
   backend_cmd = join(" ", [
     "sh -c 'python manage.py collectstatic --noinput &&",
     # 3 workers, not 4: the instance (2 GiB) also runs the web container.
@@ -42,7 +44,7 @@ locals {
 
 # Non-secret values Terraform knows; secrets are added beside them as SecureString.
 resource "aws_ssm_parameter" "backend" {
-  for_each = {
+  for_each = merge(var.market == "in" ? local.india_sms : {}, {
     ENVIRONMENT             = "production"
     HOSTING_PLATFORM        = "aws" # /healthz and /version report it (base/health.py)
     DB_HOST                 = aws_db_instance.main.address
@@ -68,7 +70,7 @@ resource "aws_ssm_parameter" "backend" {
     SES_CONFIGURATION_SET = aws_sesv2_configuration_set.main.configuration_set_name
     SES_SNS_TOPIC_ARNS    = aws_sns_topic.ses_events.arn
     EMAIL_FROM_BY_COUNTRY = jsonencode(local.email_from)
-  }
+  })
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"
   value = each.value

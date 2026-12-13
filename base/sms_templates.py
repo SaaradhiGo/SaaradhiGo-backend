@@ -32,16 +32,20 @@ TEMPLATES = {t.kind: t for t in (
                 'service', 'Sign-in one-time code', {'otp': '482913'}),
     SmsTemplate('trip_share', '{name} is on a SaaradhiGo trip. Follow it live: {url}',
                 'service', "A rider's trip shared with their trusted contacts",
-                {'name': 'Asha', 'url': 'https://www.saaradhigo.com/t/Ab12Cd34'}, ('url',)),
+                {'name': 'Asha', 'url': 'https://www.saaradhigo.in/t/Ab12Cd34'}, ('url',)),
     SmsTemplate('sos_contact', '{name} pressed SOS during a SaaradhiGo trip. Track the trip: {url}. '
                 'If you think they are in danger, call the local emergency number.',
                 'service', 'SOS alert to a rider\'s trusted contacts',
-                {'name': 'Asha', 'url': 'https://www.saaradhigo.com/t/Ab12Cd34'}, ('url',)),
+                {'name': 'Asha', 'url': 'https://www.saaradhigo.in/t/Ab12Cd34'}, ('url',)),
     SmsTemplate('contact_added', '{name} added you as a trusted contact on SaaradhiGo. Reply STOP to opt out.',
                 'service', 'Telling a person they were added as a trusted contact', {'name': 'Asha'}),
+    # India: a DLT header cannot take replies, so no STOP line (the US keeps it, A2P 10DLC).
+    SmsTemplate('contact_added_in', '{name} added you as a trusted contact on SaaradhiGo. You will get a '
+                'message only when they share a trip or press SOS.',
+                'service', 'Telling a person in India they were added as a trusted contact', {'name': 'Asha'}),
     SmsTemplate('sos_emergency', 'SaaradhiGo SOS: {name} has raised an SOS. Please call them. SOS#{sos_id}.',
                 'service', 'SOS alert to the emergency contact on the account',
-                {'name': 'Asha Rao', 'sos_id': '1042'}),
+                {'name': 'Asha', 'sos_id': '1042'}),
     SmsTemplate('oncall_page', 'SaaradhiGo SOS {ref} has not been acknowledged. Open the console now.',
                 'service', 'SOS escalation to on-call staff when a call cannot be placed',
                 {'ref': 'SOS-1042'}),

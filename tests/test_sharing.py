@@ -65,8 +65,10 @@ def test_the_added_text(rider, settings):
     settings.PLATFORM_BRAND_NAME = 'SaaradhiGo'
     with mock.patch.object(sms, 'send') as send:
         _add(rider[0])
-    assert send.call_args.args[3] == ('Asha added you as a trusted contact on SaaradhiGo. '
-                                      'Reply STOP to opt out.')
+    # India: the DLT text has no STOP line (a header cannot take replies).
+    assert send.call_args.args[3] == ('Asha added you as a trusted contact on SaaradhiGo. You will get a '
+                                      'message only when they share a trip or press SOS.')
+    assert send.call_args.kwargs['template'] == ('contact_added_in', {'name': 'Asha'})
 
 
 def test_five_contacts_at_most(rider):

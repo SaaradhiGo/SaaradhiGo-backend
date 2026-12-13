@@ -337,6 +337,12 @@ PLATFORM_GSTIN = os.environ.get('PLATFORM_GSTIN', '')
 # company number, contacts, grievance officer and GST registration come from this JSON keyed "IN",
 # "US" or a state ("IN-TG"). Unset values are left off every page and document.
 LEGAL_ENTITIES_JSON = os.environ.get('LEGAL_ENTITIES_JSON', '')
+# 12 Dec: India's receipts carry `aggregator_licence_number` (in LEGAL_ENTITIES_JSON "IN"); production
+# sends none without it. A US `permit_number` is required only when this is true.
+US_PERMIT_NUMBER_REQUIRED = os.environ.get('US_PERMIT_NUMBER_REQUIRED', '').strip().lower() in ('1', 'true', 'yes')
+# The email header's logo (12 Dec). Unset: the market's www host + /brand/email-logo.png. A URL, or
+# JSON {"IN": url, "US": url}, overrides it.
+EMAIL_LOGO_URL = os.environ.get('EMAIL_LOGO_URL', '')
 # From-address per market (13 Nov), JSON {"IN": "...", "US": "..."}; else DEFAULT_FROM_EMAIL.
 try:
     EMAIL_FROM_BY_COUNTRY = json.loads(os.environ.get('EMAIL_FROM_BY_COUNTRY', '') or '{}')

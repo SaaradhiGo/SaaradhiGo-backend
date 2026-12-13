@@ -80,8 +80,9 @@ def contacts(request):
                         status.HTTP_409_CONFLICT)
     first = services.first_name(request.user.full_name, 'Someone')
     from base import sms_templates
-    sms.send(request.user, contact, 'added', sms_templates.render('contact_added', name=first),
-             template=('contact_added', {'name': first}))
+    kind = 'contact_added_in' if sms_templates.country_of_phone(contact.phone) == 'IN' else 'contact_added'
+    sms.send(request.user, contact, 'added', sms_templates.render(kind, name=first),
+             template=(kind, {'name': first}))
     return success_response({'contact': contact_json(contact)}, status.HTTP_201_CREATED)
 
 

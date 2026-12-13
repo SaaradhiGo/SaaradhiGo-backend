@@ -114,6 +114,22 @@ class TestTheSosEnqueue:
         assert 'Asha' not in _flatten(delay.call_args.args[0])
         assert 'SOS' in cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{ref}')['text']
 
+    def test_the_emergency_sms_names_the_caller_by_first_name_only(self, django_user_model):
+        from servers.sos.models import SOSEvent
+        from servers.sos.tasks import dispatch_sos
+
+        user = django_user_model.objects.create_user(
+            phone_number='+919888000080', role='rider', full_name='Asha Rao')
+        user.emergency_contact = '+919888000081'
+        user.save(update_fields=['emergency_contact'])
+        event = SOSEvent.objects.create(user=user, user_label='+919888000080', initiated_by='rider',
+                                        event_type='panic', status='open')
+        with mock.patch('base.utils.send_otp_via_sns.apply_async') as delay, \
+                mock.patch('servers.auth_user.services.send_push_notification', return_value=True):
+            dispatch_sos(event.id)
+        text = cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{delay.call_args.args[0][1]}')['text']
+        assert 'Asha ' in text and 'Rao' not in text and '9888000080' not in text
+
 
 # ---------------------------------------------------------------------------
 # The task

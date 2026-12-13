@@ -47,7 +47,7 @@ run "india_ap_south_1" {
     error_message = "India serves www.saaradhigo.in"
   }
   assert {
-    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in") && aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.in>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1"
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in") && aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.in>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1" && aws_ssm_parameter.backend["MSG91_SENDER_ID"].value == "SARDGO" && aws_ssm_parameter.backend["MSG91_DLT_ENTITY_ID"].value == "1701179092181018311"
     error_message = "India's certificate is on saaradhigo.in and it sends as saaradhigo.in through SES Mumbai"
   }
   assert {
@@ -125,7 +125,7 @@ run "usa_us_west_2" {
     error_message = "USA instances are told they serve the US market"
   }
   assert {
-    condition     = aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.com>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1"
+    condition     = aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.com>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1" && !contains(keys(aws_ssm_parameter.backend), "MSG91_SENDER_ID")
     error_message = "USA sends as saaradhigo.com through SES Mumbai, never a US region (12 Dec)"
   }
 }

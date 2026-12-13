@@ -72,7 +72,10 @@ def dispatch_sos(self, sos_id):
             from base.utils import send_otp_via_sns, stash_sms_message
             # The task takes a reference, never the text (base.utils explains).
             from base import sms_templates
-            values = {'name': event.user_label or 'A user', 'sos_id': event.id}
+            # First name only: the frozen label can be a full name or a phone number.
+            from servers.sharing.services import first_name
+            values = {'name': first_name(getattr(event.user, 'full_name', ''), 'A SaaradhiGo user'),
+                      'sos_id': event.id}
             from django.conf import settings as _settings
             send_otp_via_sns.apply_async((
                 emergency,

@@ -176,3 +176,21 @@ def test_the_email_header_falls_back_to_the_wordmark_text(settings):
     settings.EMAIL_LOGO_URL = settings.MARKETS_DIRECTORY = ''
     html = render('security.password_changed', country='IN').html
     assert '<img' not in html and '>SaaradhiGo</p>' in html
+
+
+def test_production_holds_the_receipt_pdf_while_the_licence_is_blank(market, settings):  # noqa: F811
+    """13 Dec (owner): same rule as the email; the app keeps showing the fare."""
+    from rest_framework.test import APIClient
+
+    settings.IS_PRODUCTION = True
+    trip = _trip(market)
+    client = APIClient()
+    client.force_authenticate(trip.user_id)
+    url = f'/api/v1/ride/trip/{trip.id}/receipt/pdf/'
+    r = client.get(url)
+    assert r.status_code == 409 and r.json()['error']['code'] == 'RECEIPT_HELD'
+
+    settings.LEGAL_ENTITIES_JSON = '{"IN": {"aggregator_licence_number": "TG-AGG-7"}}'
+    assert client.get(url).status_code != 409          # licence set: the PDF path is open again
+    settings.IS_PRODUCTION, settings.LEGAL_ENTITIES_JSON = False, ''
+    assert client.get(url).status_code != 409          # off production: never held

@@ -977,6 +977,14 @@ def receipt_pdf(request, trip_id):
     if not (trip.user_id_id == request.user.id or _ops_may(request.user, trip)):
         # 13 Nov: someone else's trip is answered exactly like a trip that does not exist.
         return trip_not_found(trip_id)
+    from servers.ride.receipts import _licence_block
+    if _licence_block(trip):
+        # 13 Dec (owner): production holds the PDF too while the licence number is blank.
+        return error_response(
+            code='RECEIPT_HELD', message='Your receipt will be available soon. The fare is shown in the app.',
+            field='trip_id', issue='receipt held: licence not configured',
+            status=status.HTTP_409_CONFLICT,
+        )
     receipt = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
     if receipt:
         # 1 Dec: the PDF made at the drop said "pending"; rebuild it once the payment has settled.

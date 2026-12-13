@@ -192,7 +192,7 @@ locals {
   alarms = {
     instance-status = { ns = "AWS/EC2", metric = "StatusCheckFailed", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanThreshold", threshold = 0 }
     cpu             = { ns = "AWS/EC2", metric = "CPUUtilization", dims = { InstanceId = aws_instance.server.id }, stat = "Average", op = "GreaterThanThreshold", threshold = 85 }
-    disk            = { ns = "CWAgent", metric = "disk_used_percent", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanThreshold", threshold = 85 }
+    disk            = { ns = "CWAgent", metric = "disk_used_percent", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanOrEqualToThreshold", threshold = 80 }
     memory          = { ns = "CWAgent", metric = "mem_used_percent", dims = { InstanceId = aws_instance.server.id }, stat = "Maximum", op = "GreaterThanThreshold", threshold = 90 }
     db-backup       = { ns = "SaaradhiGo/QA", metric = "DbBackupSucceeded", dims = {}, stat = "Sum", op = "LessThanThreshold", threshold = 1, period = 86400, evaluations = 1, missing = "breaching" }
   }

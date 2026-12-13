@@ -51,6 +51,10 @@ run "qa_single_server" {
     error_message = "Five QA alarms"
   }
   assert {
+    condition     = aws_cloudwatch_metric_alarm.qa["disk"].threshold == 80 && aws_cloudwatch_metric_alarm.qa["disk"].comparison_operator == "GreaterThanOrEqualToThreshold"
+    error_message = "QA disk alarm at 80%"
+  }
+  assert {
     condition     = strcontains(templatefile("files/Caddyfile.tftpl", { api_host = local.api_host, www_host = local.www_host, admin_host = local.admin_host }), "admin.qa.saaradhigo.com")
     error_message = "Caddy serves admin.qa."
   }

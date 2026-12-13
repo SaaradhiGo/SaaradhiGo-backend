@@ -3,8 +3,16 @@
 # each container at the image digest CI recorded in ${ssm_prefix}/deploy/<image>_image. Logs go to
 # CloudWatch (awslogs). Nothing here is edited on a running host: a deploy is an instance refresh.
 set -euo pipefail
-dnf install -y docker jq
+dnf install -y docker jq amazon-cloudwatch-agent
 systemctl enable --now docker
+# Root-disk use per group for the 80% alarm. No image prune: each deploy is a fresh instance.
+cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CW'
+{"metrics": {"append_dimensions": {"AutoScalingGroupName": "$${aws:AutoScalingGroupName}"},
+  "aggregation_dimensions": [["AutoScalingGroupName"]],
+  "metrics_collected": {"disk": {"measurement": ["used_percent"], "resources": ["/"]}}}}
+CW
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
 
 aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
 

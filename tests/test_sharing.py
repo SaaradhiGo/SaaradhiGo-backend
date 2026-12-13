@@ -270,6 +270,7 @@ def test_auto_share_is_off_by_default_and_shares_on_start(rider, auth_client_dri
 
 def test_sos_sends_every_contact_the_link(rider, auth_client_driver, settings):
     settings.PLATFORM_BRAND_NAME = 'SaaradhiGo'
+    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.in'
     client, user = rider
     _add(client, 'Ravi', '9876543210')
     _add(client, 'Meena', '9876543211')
@@ -320,7 +321,8 @@ def test_area_of():
     assert SharingPreference.objects.count() == 0
 
 
-def test_an_india_contact_gets_the_dlt_text_with_the_fixed_link(rider, auth_client_driver):
+def test_an_india_contact_gets_the_dlt_text_with_the_fixed_link(rider, auth_client_driver, settings):
+    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.in'
     client, user = rider
     _add(client)
     trip = _trip(user, auth_client_driver[1], 'accepted')
@@ -344,3 +346,41 @@ def test_every_dlt_template_keeps_to_two_short_variables():
     for key, channel, country, copy, _active in seed_data.seed_rows():
         if channel == 'sms' and country == 'IN':
             assert len(copy['variables']) <= 2, key
+
+
+def test_off_the_india_stack_every_contact_gets_the_full_link(rider, auth_client_driver, settings):
+    """QA or the US stack: the fixed .in link would point at another database, so send our own URL."""
+    settings.PLATFORM_BRAND_NAME = 'SaaradhiGo'
+    settings.TRIP_SHARE_BASE_URL = 'https://qa.saaradhigo.com'
+    client, user = rider
+    _add(client, 'Ravi', '9876543210')
+    TrustedContact.objects.create(rider=user, name='Sam', phone='+12085550123')   # not via the API: market rule
+    trip = _trip(user, auth_client_driver[1], 'in_progress')
+    with mock.patch.object(sms, 'send', return_value=True) as send:
+        assert services.on_sos(trip, user) == 2
+    token = TripShare.objects.get(trip=trip).token
+    templates = [c.kwargs['template'] for c in send.call_args_list]
+    assert templates == [('sos_contact', {'name': 'Asha', 'url': f'https://qa.saaradhigo.com/t/{token}'})] * 2
+
+
+def test_india_stack_sends_each_contact_its_own_variant(rider, auth_client_driver, settings):
+    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.in'
+    client, user = rider
+    _add(client, 'Ravi', '9876543210')
+    TrustedContact.objects.create(rider=user, name='Sam', phone='+12085550123')   # not via the API: market rule
+    trip = _trip(user, auth_client_driver[1], 'in_progress')
+    with mock.patch.object(sms, 'send', return_value=True) as send:
+        assert services.on_sos(trip, user) == 2
+    kinds = sorted(c.kwargs['template'][0] for c in send.call_args_list)
+    assert kinds == ['sos_contact', 'sos_contact_in']
+
+
+def test_the_us_added_text_keeps_the_stop_line(settings):
+    from base import sms_templates
+    settings.PLATFORM_BRAND_NAME = 'SaaradhiGo'
+    assert sms_templates.render('contact_added', name='Sam').endswith('Reply STOP to opt out.')
+    assert 'STOP' not in sms_templates.render('contact_added_in', name='Sam')
+
+
+def test_a_long_first_name_fits_one_dlt_variable():
+    assert services.first_name('A' * 45 + ' Rao') == 'A' * 30

@@ -26,8 +26,9 @@ ENDED = ('completed', 'cancelled')
 
 
 def first_name(full_name, fallback=''):
+    """First word, at most 30 characters (one DLT variable, TRAI 2023)."""
     parts = (full_name or '').strip().split()
-    return parts[0] if parts else fallback
+    return parts[0][:30] if parts else fallback
 
 
 _COUNTRY_WORDS = {'india', 'united states', 'usa', 'us', 'united states of america'}
@@ -69,6 +70,10 @@ def area_of(address):
 
 def share_base_url():
     return (getattr(settings, 'TRIP_SHARE_BASE_URL', '') or settings.FRONTEND_URL).rstrip('/')
+
+
+#: The only link base registered on DLT; India texts carry it fixed, so only the India stack sends them.
+INDIA_LINK_BASE = 'https://www.saaradhigo.in'
 
 
 def share_url(share):
@@ -178,9 +183,9 @@ def on_sos(trip, user):
 
 
 def _link_sms(kind, name, share, contact):
-    """India numbers get the DLT text with the fixed saaradhigo.in link; others the full URL."""
+    """India numbers on the India stack get the DLT text with the fixed link; others the full URL."""
     from base import sms_templates
-    if sms_templates.country_of_phone(contact.phone) == 'IN':
+    if sms_templates.country_of_phone(contact.phone) == 'IN' and share_base_url() == INDIA_LINK_BASE:
         return f'{kind}_in', {'name': name, 'token': share.token}
     return kind, {'name': name, 'url': share_url(share)}
 

@@ -457,7 +457,13 @@ jobs:
           fi
           cd infra/qa
           terraform init -input=false "${BACKEND[@]}"
-          terraform apply -input=false -auto-approve -var "region=$AWS_REGION" -var "email_enabled=$EMAIL_ENABLED"
+          # A new SES webhook subscription is confirmed only by a server that already knows its topic
+          # (SES_SNS_TOPIC_ARNS, read at start): if the apply fails, restart on the new settings and apply once more.
+          if ! terraform apply -input=false -auto-approve -var "region=$AWS_REGION" -var "email_enabled=$EMAIL_ENABLED"; then
+            echo "::warning::QA apply failed once; restarting the QA stack on the new settings, then applying again"
+            ../scripts/qa-deploy.sh "$AWS_REGION"
+            terraform apply -input=false -auto-approve -var "region=$AWS_REGION" -var "email_enabled=$EMAIL_ENABLED"
+          fi
           {
             echo "### QA DNS records for GoDaddy"
             terraform output -json dns_records_for_godaddy | jq -r '.[] | "- \(.type) \(.name) -> \(.value)"'

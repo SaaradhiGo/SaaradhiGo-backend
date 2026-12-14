@@ -95,8 +95,8 @@ run "india_ap_south_1" {
     error_message = "Exactly one Celery worker with beat"
   }
   assert {
-    condition     = aws_ssm_parameter.backend["DB_APP_USER"].value == "saaradhigo_app" && aws_ssm_parameter.backend["DB_USER"].value != "saaradhigo_app" && aws_ssm_parameter.db_app_password[0].type == "SecureString" && aws_ssm_parameter.db_app_password[0].name == "/saaradhigo/production/backend/DB_APP_PASSWORD" # gitleaks:allow (a type name, not a secret)
-    error_message = "AUDIT 18 #3: the app connects as the non-owner role saaradhigo_app, its password a SecureString in the backend path"
+    condition     = !contains(keys(aws_ssm_parameter.backend), "DB_APP_USER") && length(aws_ssm_parameter.db_app_password) == 0
+    error_message = "AUDIT 18 #3: the app role stays off in production until a later release switches it on"
   }
   assert {
     condition     = length(aws_lb_listener.https) == 0
@@ -151,5 +151,16 @@ run "https_after_certificate_validation" {
   assert {
     condition     = aws_autoscaling_group.role["app"].min_size == 2
     error_message = "Two app instances once the web image exists"
+  }
+}
+
+run "app_db_role_switched_on" {
+  command = plan
+  variables {
+    app_db_role = true
+  }
+  assert {
+    condition     = aws_ssm_parameter.backend["DB_APP_USER"].value == "saaradhigo_app" && aws_ssm_parameter.backend["DB_USER"].value != "saaradhigo_app" && aws_ssm_parameter.db_app_password[0].type == "SecureString" && aws_ssm_parameter.db_app_password[0].name == "/saaradhigo/production/backend/DB_APP_PASSWORD" # gitleaks:allow (a type name, not a secret)
+    error_message = "AUDIT 18 #3: switched on, the app connects as saaradhigo_app, its password a SecureString in the backend path"
   }
 }

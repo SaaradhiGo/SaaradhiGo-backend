@@ -5,7 +5,6 @@ command's SQL, the deploy wiring (production migrate step, QA deploy.sh/compose,
 real PostgreSQL (`-m postgres`), that the app role can write rows but cannot run DDL.
 """
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -162,16 +161,72 @@ def test_production_boot_adds_the_owner_password_only_as_a_fallback():
     assert text.count('secretsmanager get-secret-value') == 1
 
 
-def test_qa_migrates_as_the_owner_and_runs_the_stack_as_the_app():
-    deploy = (ROOT / 'infra/qa/files/deploy.sh').read_text(encoding='utf-8')
-    assert 'compose run --rm --no-deps migrate python manage.py migrate --noinput' in deploy
-    assert 'compose run --rm --no-deps migrate python manage.py grant_app_db_role' in deploy
-    assert deploy.index('grant_app_db_role') < deploy.index('backend python manage.py check_deployment_markets')
-    assert re.search(r"if grep -q '\^DB_APP_PASSWORD=' /etc/saaradhigo/backend.env; then\n"
-                     r"  grep -v '\^DB_PASSWORD='", deploy)
+_AWS_STUB = """#!/bin/bash
+case "$*" in
+  *get-parameters-by-path*backend/*) cat "$T/backend.params" ;;
+  *get-parameters-by-path*) ;;
+  *"get-parameter "*backend_image*) echo reg.example/saaradhigo-qa/backend@sha256:abc ;;
+  *"get-parameter "*) echo "" ;;
+  *) echo x ;;
+esac
+"""
+# compose's `run ... help grant_app_db_role` fails on an image from before this change.
+_DOCKER_STUB = """#!/bin/bash
+echo "$*" >> "$T/docker.log"
+case "$*" in
+  *"help grant_app_db_role"*) [ "$OLD_IMAGE" != 1 ] ;;
+  *"up -d --remove-orphans"*) cp "$T/etc/backend.env" "$T/runtime.env" ;;
+esac
+"""
+
+
+def _run_qa_deploy(tmp_path, params, old_image=False):
+    """Run infra/qa/files/deploy.sh with aws/docker/jq stubbed and its paths moved under tmp_path."""
+    bash = shutil.which('bash')
+    if not bash:
+        pytest.skip('bash not available')
+    script = (ROOT / 'infra/qa/files/deploy.sh').read_text(encoding='utf-8')
+    script = script.replace('/etc/saaradhigo', '$T/etc').replace('/opt/saaradhigo', '$T/opt')
+    for d in ('bin', 'etc', 'opt'):
+        (tmp_path / d).mkdir()
+    for name, body in (('aws', _AWS_STUB), ('docker', _DOCKER_STUB), ('jq', '#!/bin/bash\ncat\n')):
+        (tmp_path / 'bin' / name).write_text(body, encoding='utf-8', newline='\n')
+    (tmp_path / 'opt/qa.conf').write_text('REGION=ap-south-1\nPREFIX=/saaradhigo/qa\nBACKUP_BUCKET=b\n', newline='\n')
+    (tmp_path / 'backend.params').write_text(''.join(f'{k}="{v}"\n' for k, v in params.items()), newline='\n')
+    (tmp_path / 'deploy.sh').write_text(script, encoding='utf-8', newline='\n')
+    wrapper = ('export T="$(pwd)"; export PATH="$T/bin:$PATH"; chmod +x bin/*; '
+               f'OLD_IMAGE={int(old_image)} bash deploy.sh')
+    subprocess.run([bash, '-c', wrapper], cwd=tmp_path, check=True, capture_output=True, text=True)
+    docker = (tmp_path / 'docker.log').read_text()
+    return docker, (tmp_path / 'runtime.env').read_text(), (tmp_path / 'etc/owner.env').read_text()
+
+
+_QA_PARAMS = {'DB_NAME': 'saaradhigo', 'DB_USER': 'saaradhigo', 'DB_PASSWORD': 'owner-pw'}
+
+
+def test_qa_migrates_as_the_owner_and_runs_the_stack_as_the_app(tmp_path):
+    params = {**_QA_PARAMS, 'DB_APP_USER': 'saaradhigo_app', 'DB_APP_PASSWORD': 'app-pw'}
+    docker, runtime, owner = _run_qa_deploy(tmp_path, params)
+    calls = [line for line in docker.splitlines() if 'manage.py' in line and 'help' not in line]
+    assert [c.split('manage.py ')[1] for c in calls] == ['migrate --noinput', 'grant_app_db_role',
+                                                         'check_deployment_markets']
+    assert all(' migrate python' in c for c in calls[:2]) and ' backend python' in calls[2]
+    assert 'DB_PASSWORD' not in runtime.replace('DB_APP_PASSWORD', '') and 'DB_APP_PASSWORD="app-pw"' in runtime
+    assert 'DB_PASSWORD="owner-pw"' in owner and 'DB_CONNECT_AS="owner"' in owner
     services = yaml.safe_load((ROOT / 'infra/qa/files/compose.yml').read_text(encoding='utf-8'))['services']
     assert services['migrate']['env_file'] == '/etc/saaradhigo/owner.env' and services['migrate']['profiles']
     assert services['backend']['env_file'] == services['worker']['env_file'] == '/etc/saaradhigo/backend.env'
+
+
+@pytest.mark.parametrize('params, old_image', [
+    ({**_QA_PARAMS, 'DB_APP_USER': 'saaradhigo_app', 'DB_APP_PASSWORD': 'app-pw'}, True),  # boot on the old image
+    ({**_QA_PARAMS, 'DB_APP_USER': 'saaradhigo_app'}, False),  # half-configured
+    (_QA_PARAMS, False),  # switched off
+])
+def test_qa_keeps_the_owner_when_the_app_role_cannot_be_granted(tmp_path, params, old_image):
+    docker, runtime, _ = _run_qa_deploy(tmp_path, params, old_image=old_image)
+    assert 'python manage.py grant_app_db_role' not in docker
+    assert 'DB_PASSWORD="owner-pw"' in runtime
 
 
 # --- on real PostgreSQL ----------------------------------------------------------------------------
@@ -212,4 +267,61 @@ def test_the_app_role_writes_rows_but_cannot_change_the_schema(monkeypatch):
         with connection.cursor() as cur:
             cur.execute('DROP TABLE IF EXISTS app_role_probe')
             cur.execute(f'DROP OWNED BY "{name}"')
+            cur.execute(f'DROP ROLE "{name}"')
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db(transaction=True)
+def test_a_non_superuser_createrole_owner_can_run_it_every_deploy(monkeypatch):
+    """The RDS master is CREATEROLE + CREATEDB but not a superuser: the second run (ALTER) must work."""
+    from django.db import connection
+
+    owner, name = f'sg_own_{uuid.uuid4().hex[:8]}', f'sg_app_{uuid.uuid4().hex[:8]}'
+    monkeypatch.setenv('DB_APP_USER', name)
+    monkeypatch.setenv('DB_APP_PASSWORD', uuid.uuid4().hex)
+    with connection.cursor() as cur:
+        cur.execute(f'CREATE ROLE "{owner}" CREATEROLE CREATEDB NOSUPERUSER')
+        # Stands in for owning the schema: GRANT needs rights on the tables it passes on.
+        cur.execute('SELECT current_database()')
+        database = cur.fetchone()[0]
+        grants = (f'ALL ON DATABASE "{database}"', 'USAGE ON SCHEMA public',
+                  'ALL ON ALL TABLES IN SCHEMA public', 'ALL ON ALL SEQUENCES IN SCHEMA public')
+        for grant in grants:
+            cur.execute(f'GRANT {grant} TO "{owner}" WITH GRANT OPTION')
+        cur.execute(f'SET ROLE "{owner}"')
+    try:
+        call_command('grant_app_db_role')  # CREATE ROLE
+        call_command('grant_app_db_role')  # ALTER ROLE, as on every later deploy
+        with connection.cursor() as cur:
+            cur.execute('SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolcanlogin '
+                        'FROM pg_roles WHERE rolname = %s', [name])
+            assert cur.fetchone() == (False, False, False, False, True)
+    finally:
+        with connection.cursor() as cur:
+            cur.execute('RESET ROLE')
+            for grant in grants:  # CASCADE takes back what the owner passed on to the app role
+                cur.execute(f'REVOKE {grant} FROM "{owner}" CASCADE')
+            cur.execute('SELECT 1 FROM pg_roles WHERE rolname = %s', [name])
+            if cur.fetchone():
+                cur.execute(f'DROP OWNED BY "{name}"')
+                cur.execute(f'DROP ROLE "{name}"')
+            cur.execute(f'DROP OWNED BY "{owner}"')
+            cur.execute(f'DROP ROLE "{owner}"')
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db(transaction=True)
+def test_a_role_with_replication_is_refused(monkeypatch):
+    from django.db import connection
+
+    name = f'sg_app_{uuid.uuid4().hex[:8]}'
+    monkeypatch.setenv('DB_APP_USER', name)
+    monkeypatch.setenv('DB_APP_PASSWORD', 'pw')
+    with connection.cursor() as cur:
+        cur.execute(f'CREATE ROLE "{name}" LOGIN REPLICATION')
+    try:
+        with pytest.raises(CommandError, match='REPLICATION'):
+            call_command('grant_app_db_role')
+    finally:
+        with connection.cursor() as cur:
             cur.execute(f'DROP ROLE "{name}"')

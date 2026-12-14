@@ -13,7 +13,10 @@ from django.db import connection, transaction
 TABLE_PRIVILEGES = 'SELECT, INSERT, UPDATE, DELETE'
 SEQUENCE_PRIVILEGES = 'USAGE, SELECT, UPDATE'
 # No superuser, no DDL-adjacent rights, and no inheritance from roles that might be granted later.
-ROLE_ATTRIBUTES = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT'
+CREATE_ATTRIBUTES = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT'
+# On PG16 only a superuser may even name SUPERUSER/REPLICATION/BYPASSRLS in ALTER ROLE, and the RDS
+# owner is not one: an existing role is checked for those instead (see handle).
+ALTER_ATTRIBUTES = 'LOGIN NOCREATEDB NOCREATEROLE NOINHERIT'
 
 
 def grant_statements(app, owner, database, schema='public'):
@@ -55,10 +58,12 @@ class Command(BaseCommand):
             if app_user == owner:
                 raise CommandError('app db role: DB_APP_USER is the role running this command; '
                                    'run it as the owner (DB_CONNECT_AS=owner)')
-            cur.execute('SELECT rolsuper FROM pg_roles WHERE rolname = %s', [app_user])
+            cur.execute('SELECT rolsuper OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = %s',
+                        [app_user])
             row = cur.fetchone()
             if row and row[0]:
-                raise CommandError(f'app db role: {app_user} is a superuser; refusing to use it')
+                raise CommandError(f'app db role: {app_user} has SUPERUSER, REPLICATION or BYPASSRLS; '
+                                   'refusing to use it')
             if row:
                 cur.execute("SELECT pg_has_role(%s, %s, 'MEMBER')", [app_user, owner])
                 if cur.fetchone()[0]:
@@ -70,8 +75,8 @@ class Command(BaseCommand):
 
             # A SCRAM verifier, hashed here: the plain password never reaches the server or its log.
             verifier = encrypt_password(app_password, app_user, connection.connection, 'scram-sha-256')
-            verb = 'ALTER' if row else 'CREATE'
-            cur.execute(f'{verb} ROLE {quote(app_user)} WITH {ROLE_ATTRIBUTES} PASSWORD %s', [verifier])
+            verb, attributes = ('ALTER', ALTER_ATTRIBUTES) if row else ('CREATE', CREATE_ATTRIBUTES)
+            cur.execute(f'{verb} ROLE {quote(app_user)} WITH {attributes} PASSWORD %s', [verifier])
             for statement in grant_statements(quote(app_user), quote(owner), quote(database)):
                 cur.execute(statement)
         self.stdout.write(f'app db role: {app_user} {"updated" if row else "created"}; '

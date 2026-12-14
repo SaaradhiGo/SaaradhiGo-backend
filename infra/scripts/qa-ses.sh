@@ -37,8 +37,12 @@ samples() {
     --filters Name=tag:Name,Values=saaradhigo-qa-server Name=instance-state-name,Values=running \
     --query 'Reservations[0].Instances[0].InstanceId' --output text)
   [ -n "$id" ] && [ "$id" != "None" ] || { echo "::error::No running QA server"; exit 1; }
+  local prefix="${SAMPLE_PREFIX:-QA}" keys="${SAMPLE_KEYS:-}"
+  [[ "$prefix" =~ ^[A-Za-z0-9]{1,8}$ ]] || { echo "::error::prefix must be 1-8 letters/digits"; exit 2; }
+  [[ "$keys" =~ ^[a-z_.,]*$ ]] || { echo "::error::keys must be template keys separated by commas"; exit 2; }
   # deploy.sh rewrites .env from SSM (the allowlist set above) and restarts on the recorded images.
-  params='{"commands":["set -e","/opt/saaradhigo/deploy.sh","cd /opt/saaradhigo","docker compose run --rm --no-deps backend python manage.py send_email_samples"]}'
+  # Both values were checked above, so they need no quoting inside the JSON or the shell.
+  params="{\"commands\":[\"set -e\",\"/opt/saaradhigo/deploy.sh\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py send_email_samples --prefix=$prefix --keys=$keys\"]}"
   cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
     --parameters "$params" --timeout-seconds 1200 --query Command.CommandId --output text)
   st=Pending

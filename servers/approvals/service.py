@@ -571,9 +571,11 @@ SELF_APPROVAL_MIN_REASON = 10
 
 def _email_checkers(row):
     """After the request commits, email everyone who could check it (template approvals_waiting).
-    The text names the action, place and amount only; no link, as no console URL is configured."""
+    The text names the action, place and amount, with a link to Approvals on the market's console."""
     from base import refs
     from base.emails import Money, send_to_user
+    from base.emails.links import console_link
+    from base.emails.render import market_of
     from servers.approvals.describe import place_name
 
     def _go():
@@ -581,7 +583,7 @@ def _email_checkers(row):
             facts = {'ref': refs.approval_ref(row), 'action': action_for(row.action_key).description,
                      'place': place_name(getattr(row.scope_node, 'code', '') or row.country),
                      'amount': Money(row.amount, row.currency) if row.amount is not None and row.currency else None,
-                     'raised': row.requested_at}
+                     'raised': row.requested_at, 'link': console_link(market_of(row.country), '/approvals')}
             checkers = list(_possible_checkers(row))
         except Exception:  # noqa: BLE001 - an email never breaks a request
             logger.exception('approval_email_failed request=%s', row.pk)

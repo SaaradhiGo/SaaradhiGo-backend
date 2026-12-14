@@ -62,7 +62,6 @@ from rest_framework.permissions import IsAuthenticated
 
 from base import ops_mfa
 from base.auth_email import send_account_invite
-from base.emails import Phone
 from base.countries import normalize_phone
 from base.permissions import is_operator
 from base.utils import error_response, success_response
@@ -93,6 +92,17 @@ _ROLE_LABELS = {
 #: when asked to create a test account.
 TEST_RIDER_PATH = '/api/v1/auth/admin/invite/test-rider/'
 TEST_DRIVER_PATH = '/api/v1/auth/admin/invite/test-driver/'
+
+
+def inviter_label(actor):
+    """'Name, Role' for the invite email (14 Dec, owner): never a phone number or an email."""
+    from servers.admin_access.models import AdminAssignment
+
+    roles = list(AdminAssignment.objects.filter(admin=actor, is_active=True, role__is_active=True)
+                 .order_by('pk').values_list('role__name', flat=True).distinct())
+    role = roles[0] if roles else (actor.get_ops_role_display() if getattr(actor, 'ops_role', '') else '')
+    name = (getattr(actor, 'full_name', '') or '').strip() or 'A SaaradhiGo administrator'
+    return f'{name}, {role}' if role else name
 
 
 def _refuse(code, message, field, issue, http_status):
@@ -348,7 +358,7 @@ def _create_account(request, *, role, ops_role=None, home_city=None):
         uid=_uid(user),
         token=token,
         role_label=_ROLE_LABELS[role],
-        invited_by=(actor.full_name or (Phone(actor.phone_number) if actor.phone_number else f'#{actor.pk}')),
+        invited_by=inviter_label(actor),
     )
 
     record_admin_action(

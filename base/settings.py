@@ -364,6 +364,12 @@ PLATFORM_CONTACT_DOMAIN = os.environ.get(
     'PLATFORM_CONTACT_DOMAIN', 'saaradhigo.com',
 )
 
+# 14 Dec (owner): staff emails (invite, approvals, daily reports, MFA reset) name this internal
+# contact instead of "Use Help in the app". An address or a phone; the mailbox must be monitored.
+INTERNAL_SUPPORT_CONTACT = os.environ.get(
+    'INTERNAL_SUPPORT_CONTACT', f'tech-support@{PLATFORM_CONTACT_DOMAIN}',
+)
+
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=14),

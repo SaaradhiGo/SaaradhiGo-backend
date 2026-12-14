@@ -11,6 +11,12 @@ on:
       task:
         type: choice
         options: [ses_status, email_samples, ses_production_access]
+      prefix:
+        description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
+        default: QA
+      keys:
+        description: 'email_samples: comma-separated template keys; empty sends all'
+        default: ''
 
 concurrency:
   group: aws-qa-backend
@@ -53,4 +59,7 @@ jobs:
         run: infra/scripts/qa-ses.sh request "$AWS_REGION"
       - name: Send the email samples from the QA server
         if: inputs.task == 'email_samples'
+        env:
+          SAMPLE_PREFIX: ${{ inputs.prefix }}
+          SAMPLE_KEYS: ${{ inputs.keys }}
         run: infra/scripts/qa-ses.sh samples "$AWS_REGION"

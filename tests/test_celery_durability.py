@@ -346,6 +346,9 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # date and window (30/7/1), keyed by idempotency key, so a doubled run sends nothing twice.
         # No retry: tomorrow's run is the retry. Writes notification outbox rows only.
         'driver.remind_expiring_documents',
+        # Telangana gig-worker file (daily, beat, 14 Dec). Safe to redeliver: one row per period
+        # (unique), so a doubled run writes no second file; a raced loser deletes its own upload.
+        'driver.export_gig_workers',
         # City rollups (every minute and nightly, beat). acks_late is safe: each run
         # replaces the rows of the buckets it recounts, in one transaction, from the
         # source tables, so a redelivered or doubled run writes the same rows; a cache

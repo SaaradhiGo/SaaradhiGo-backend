@@ -4,18 +4,22 @@ name: QA ops
 #   email_samples          send every email template (IN and US) to the test inbox(es) on QA
 #   ses_status             SES account and the three domain identities (no addresses printed)
 #   ses_production_access  file the SES production-access request in ap-south-1 (once)
+#   gig_export_counts      Telangana gig-worker export dry run: counts and column names only
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
       keys:
         description: 'email_samples: comma-separated template keys; empty sends all'
+        default: ''
+      period:
+        description: 'gig_export_counts: 2026-Q4 or 2026-11; empty = last completed quarter'
         default: ''
 
 concurrency:
@@ -53,6 +57,7 @@ jobs:
             echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
           fi
       - name: SES status
+        if: inputs.task != 'gig_export_counts'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -63,3 +68,8 @@ jobs:
           SAMPLE_PREFIX: ${{ inputs.prefix }}
           SAMPLE_KEYS: ${{ inputs.keys }}
         run: infra/scripts/qa-ses.sh samples "$AWS_REGION"
+      - name: Gig-worker export dry run on the QA server (counts only)
+        if: inputs.task == 'gig_export_counts'
+        env:
+          PERIOD: ${{ inputs.period }}
+        run: infra/scripts/qa-gig-export.sh "$AWS_REGION" "$PERIOD"

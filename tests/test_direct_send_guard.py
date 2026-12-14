@@ -184,8 +184,19 @@ def test_dlt_registration_by_market(dlt):
     assert direct_sms.dlt_registration('+919888000309', 'otp') == {
         'dlt_template_id': '1707000000000000001', 'entity_id': '1701000000000000009',
         'sender_id': 'TSTHDR'}
-    assert direct_sms.dlt_registration('+919888000309', 'sos_emergency')['dlt_template_id'] == ''
     assert direct_sms.dlt_registration('+12125550199', 'otp') == {}
+
+
+def test_india_kind_without_template_id_sends_as_before(dlt, caplog):
+    # Until a kind's DLT template is registered, SNS keeps the old sender and adds no DLT ids.
+    with caplog.at_level('WARNING'):
+        assert direct_sms.dlt_registration('+919888000309', 'sos_emergency') == {}
+    assert 'sms_dlt_template_missing kind=sos_emergency' in caplog.text
+    assert '9888000309' not in caplog.text
+    from integrations.sms.sns_otp import _attributes
+    attrs = _attributes(direct_sms.dlt_registration('+919888000309', 'sos_emergency'))
+    assert attrs['AWS.SNS.SMS.SenderID']['StringValue'] == 'SNSID'
+    assert 'AWS.MM.SMS.EntityId' not in attrs and 'AWS.MM.SMS.TemplateId' not in attrs
 
 
 def test_msg91_refuses_an_india_kind_without_its_dlt_id(dlt):
@@ -222,6 +233,13 @@ def test_pipeline_sns_sms_carries_dlt_ids_for_india_only(dlt):
     assert india['AWS.MM.SMS.TemplateId'] == '1707000000000000002'
     assert india['AWS.MM.SMS.EntityId'] == '1701000000000000009'
     assert 'AWS.MM.SMS.TemplateId' not in usa and 'AWS.MM.SMS.EntityId' not in usa
+    sent.clear()
+    with mock.patch('integrations.aws_sns.call',
+                    side_effect=lambda fn, label, **kw: sent.append(kw) or {'MessageId': 'm'}):
+        provider.send(Outbound(message_id=2, channel='sms', category='service', country='IN',
+                               user_id=1, to_phone='+919888000312', body='b', registration={}))
+    bare = sent[0]['MessageAttributes']
+    assert 'AWS.MM.SMS.EntityId' not in bare and 'AWS.MM.SMS.TemplateId' not in bare
 
 
 # --- push and email ---------------------------------------------------------------------------

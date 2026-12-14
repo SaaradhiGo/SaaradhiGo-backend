@@ -70,7 +70,12 @@ def dlt_registration(phone, kind):
     if sms_templates.country_of_phone(phone) != 'IN':
         return {}
     ids = getattr(settings, 'MSG91_DLT_TEMPLATE_IDS', None) or {}
-    return {'dlt_template_id': str(ids.get(kind) or '') if kind else '',
+    template_id = str(ids.get(kind) or '') if kind else ''
+    if not template_id:
+        # No registered template yet: send as before (no DLT header or entity), but say so.
+        logger.warning('sms_dlt_template_missing kind=%s', kind or '-')
+        return {}
+    return {'dlt_template_id': template_id,
             'entity_id': getattr(settings, 'MSG91_DLT_ENTITY_ID', '') or '',
             'sender_id': getattr(settings, 'MSG91_SENDER_ID', '') or ''}
 

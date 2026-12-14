@@ -29,8 +29,9 @@ class SnsSms(Provider):
             'StringValue': 'Promotional' if outbound.category == 'promotional' else 'Transactional'}}
         sender = getattr(settings, 'SNS_SMS_SENDER_ID', '')
         reg = {}
-        if outbound.country == 'IN':
+        if outbound.country == 'IN' and (outbound.registration or {}).get('dlt_template_id'):
             # The row's own ids win; the account's DLT entity and header otherwise.
+            # Without a template id the send stays as before (no DLT header or entity).
             reg = dict(outbound.registration or {})
             reg['entity_id'] = reg.get('entity_id') or getattr(settings, 'MSG91_DLT_ENTITY_ID', '')
             reg['sender_id'] = reg.get('sender_id') or getattr(settings, 'MSG91_SENDER_ID', '')

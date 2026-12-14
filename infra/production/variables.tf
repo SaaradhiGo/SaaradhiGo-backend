@@ -47,6 +47,12 @@ variable "alert_email" {
   default     = ""
 }
 
+variable "app_db_role" {
+  description = "AUDIT §18 #3: the web and Celery connect as a non-owner role (DB_APP_USER/DB_APP_PASSWORD) that the migrate step creates and grants. False removes both parameters, and the app falls back to the owner."
+  type        = bool
+  default     = true
+}
+
 variable "app_instance_type" {
   description = "Graviton (arm64). Each app instance runs the backend and the web containers."
   type        = string

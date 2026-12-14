@@ -95,6 +95,10 @@ run "india_ap_south_1" {
     error_message = "Exactly one Celery worker with beat"
   }
   assert {
+    condition     = aws_ssm_parameter.backend["DB_APP_USER"].value == "saaradhigo_app" && aws_ssm_parameter.backend["DB_USER"].value != "saaradhigo_app" && aws_ssm_parameter.db_app_password[0].type == "SecureString" && aws_ssm_parameter.db_app_password[0].name == "/saaradhigo/production/backend/DB_APP_PASSWORD" # gitleaks:allow (a type name, not a secret)
+    error_message = "AUDIT 18 #3: the app connects as the non-owner role saaradhigo_app, its password a SecureString in the backend path"
+  }
+  assert {
     condition     = length(aws_lb_listener.https) == 0
     error_message = "No HTTPS listener until the certificate is validated"
   }

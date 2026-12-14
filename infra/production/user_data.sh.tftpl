@@ -23,8 +23,12 @@ for kind in backend web; do
     --query 'Parameters[*].[Name,Value]' --output text \
     | while IFS=$'\t' read -r name value; do echo "$${name##*/}=$value"; done > "/etc/saaradhigo/$kind.env"
 done
-aws secretsmanager get-secret-value --region ${region} --secret-id "${db_secret}" \
-  --query SecretString --output text | jq -r '"DB_PASSWORD=" + .password' >> /etc/saaradhigo/backend.env
+# The containers connect as the non-owner app role (AUDIT section 18 #3); the owner's password (RDS-managed)
+# is added only while that role is not configured, and the app then warns that it runs as the owner.
+if ! grep -q '^DB_APP_PASSWORD=' /etc/saaradhigo/backend.env; then
+  aws secretsmanager get-secret-value --region ${region} --secret-id "${db_secret}" \
+    --query SecretString --output text | jq -r '"DB_PASSWORD=" + .password' >> /etc/saaradhigo/backend.env
+fi
 
 %{ for c in containers ~}
 IMAGE=$(aws ssm get-parameter --region ${region} --name "${ssm_prefix}/deploy/${c.image}_image" --query Parameter.Value --output text)

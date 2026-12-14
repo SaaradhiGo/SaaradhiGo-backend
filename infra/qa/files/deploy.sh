@@ -19,6 +19,13 @@ done
 env_value() { grep -m1 "^$1=" /etc/saaradhigo/backend.env | cut -d= -f2-; }
 printf 'POSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' \
   "$(env_value DB_NAME)" "$(env_value DB_USER)" "$(env_value DB_PASSWORD)" > /etc/saaradhigo/db.env
+# AUDIT section 18 #3: migrations and the app role's grants run as the owner (owner.env, the compose
+# `migrate` service); once DB_APP_PASSWORD exists the backend and worker never get the owner's password.
+{ cat /etc/saaradhigo/backend.env; echo 'DB_CONNECT_AS="owner"'; } > /etc/saaradhigo/owner.env
+if grep -q '^DB_APP_PASSWORD=' /etc/saaradhigo/backend.env; then
+  grep -v '^DB_PASSWORD=' /etc/saaradhigo/backend.env > /etc/saaradhigo/backend.env.new
+  mv /etc/saaradhigo/backend.env.new /etc/saaradhigo/backend.env
+fi
 
 param() { aws ssm get-parameter --region "$REGION" --name "$PREFIX/deploy/$1" --query Parameter.Value --output text 2>/dev/null || true; }
 BACKEND_IMAGE=$(param backend_image)
@@ -35,8 +42,10 @@ SERVICES=(postgres valkey backend worker caddy)
 if [ -n "$WEB_IMAGE" ]; then SERVICES+=(web); fi
 docker compose pull "${SERVICES[@]}"
 docker compose up -d --wait postgres valkey
-docker compose run --rm --no-deps backend python manage.py migrate --noinput
+docker compose run --rm --no-deps migrate python manage.py migrate --noinput
+docker compose run --rm --no-deps migrate python manage.py grant_app_db_role
 # Phase 3: refuse to start on a database holding another market's rows (DEPLOYMENT_MARKETS).
+# As the app role (backend.env), so its grants are proven before the stack restarts on them.
 docker compose run --rm --no-deps backend python manage.py check_deployment_markets
 docker compose up -d --remove-orphans "${SERVICES[@]}"
 docker image prune -af --filter until=168h >/dev/null

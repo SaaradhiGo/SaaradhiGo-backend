@@ -23,6 +23,8 @@ locals {
     "uvicorn base.asgi:application --host 0.0.0.0 --port 8000 --workers 3",
     "--proxy-headers --forwarded-allow-ips=* --ws-ping-interval 20'",
   ])
+  # AUDIT §18 #3: the app's non-owner database role (the migrate step creates and grants it).
+  db_app_user = var.app_db_role ? { DB_APP_USER = "saaradhigo_app" } : {}
   roles = {
     app = {
       instance_type = var.app_instance_type, min = var.web_ready ? 2 : 0, max = 4,
@@ -44,7 +46,7 @@ locals {
 
 # Non-secret values Terraform knows; secrets are added beside them as SecureString.
 resource "aws_ssm_parameter" "backend" {
-  for_each = merge(var.market == "in" ? local.india_sms : {}, {
+  for_each = merge(var.market == "in" ? local.india_sms : {}, local.db_app_user, {
     ENVIRONMENT             = "production"
     HOSTING_PLATFORM        = "aws" # /healthz and /version report it (base/health.py)
     DB_HOST                 = aws_db_instance.main.address
@@ -76,6 +78,21 @@ resource "aws_ssm_parameter" "backend" {
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"
   value = each.value
+}
+
+# The app role's password, read into backend.env at boot. SSM like the other app secrets: the
+# instance boundary lets instances read only RDS-managed secrets from Secrets Manager.
+resource "random_password" "db_app" {
+  count   = var.app_db_role ? 1 : 0
+  length  = 40
+  special = false
+}
+
+resource "aws_ssm_parameter" "db_app_password" {
+  count = var.app_db_role ? 1 : 0
+  name  = "${local.ssm_prefix}/backend/DB_APP_PASSWORD"
+  type  = "SecureString"
+  value = random_password.db_app[0].result
 }
 
 resource "aws_ssm_parameter" "web" {
@@ -179,7 +196,7 @@ resource "aws_autoscaling_group" "role" {
   for_each = local.roles
 
   # Instances read SSM at boot (user_data): create the parameters first on a fresh build.
-  depends_on = [aws_ssm_parameter.backend, aws_ssm_parameter.web]
+  depends_on = [aws_ssm_parameter.backend, aws_ssm_parameter.db_app_password, aws_ssm_parameter.web]
 
   name                      = "${local.name}-${each.key}"
   min_size                  = each.value.min

@@ -604,18 +604,29 @@ jobs:
           done
           [ "$ID" != "None" ] || { echo "::error::no worker instance in service"; exit 1; }
           REGISTRY="${IMAGE%%/*}"
+          # The owner's password (RDS-managed, rotated) is read fresh here, not from a file written at boot.
+          DB_SECRET=$(aws rds describe-db-instances --db-instance-identifier "$DB" \
+            --query 'DBInstances[0].MasterUserSecret.SecretArn' --output text)
           # 14 Dec: rebuild backend.env from SSM first. user_data writes it only at boot, so a setting
           # added since (e.g. ADMIN_ACCESS_STRICT) would be missing and a boot guard would fail migrate.
-          # DB_PASSWORD (from Secrets Manager at boot) is carried over from the current file.
+          # AUDIT §18 #3: migrate and the app role's grants run as the owner from owner.env, deleted on
+          # exit; the checks after them run as the app (backend.env), proving its grants before rollout.
+          # backend.env gets the owner's password only while the app role is not configured.
           cat > /tmp/migrate.sh <<EOF
           set -e
           umask 077
           E=/etc/saaradhigo/backend.env
+          O=/etc/saaradhigo/owner.env
+          trap 'rm -f \$O \$O.pw' EXIT
           aws ssm get-parameters-by-path --region $AWS_REGION --path "$SSM/backend/" --with-decryption --recursive --query 'Parameters[*].[Name,Value]' --output text | while IFS=\$'\\t' read -r name value; do echo "\${name##*/}=\$value"; done > \$E.new
-          grep '^DB_PASSWORD=' \$E >> \$E.new
+          aws secretsmanager get-secret-value --region $AWS_REGION --secret-id "$DB_SECRET" --query SecretString --output text | jq -r '"DB_PASSWORD=" + .password' > \$O.pw
+          cat \$E.new \$O.pw > \$O
+          echo DB_CONNECT_AS=owner >> \$O
+          grep -q '^DB_APP_PASSWORD=' \$E.new || cat \$O.pw >> \$E.new
           mv \$E.new \$E
           aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY
-          docker run --rm --env-file \$E $IMAGE python manage.py migrate --noinput
+          docker run --rm --env-file \$O $IMAGE python manage.py migrate --noinput
+          docker run --rm --env-file \$O $IMAGE python manage.py grant_app_db_role
           docker run --rm --env-file \$E $IMAGE python manage.py check_deployment_markets
           docker run --rm --env-file \$E $IMAGE python manage.py sync_role_permissions
           EOF
@@ -631,8 +642,8 @@ jobs:
           aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
             --query StandardOutputContent --output text | grep -vE '^\s*$' | tail -40  || true
           aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
-            --query StandardErrorContent --output text | grep -E 'role sync|rror' | tail -20 || true
-          [ "$STATUS" = "Success" ] || { echo "::error::migration or role sync $STATUS; nothing was rolled out (snapshot kept)"; exit 1; }
+            --query StandardErrorContent --output text | grep -E 'role sync|app db role|rror' | tail -20 || true
+          [ "$STATUS" = "Success" ] || { echo "::error::migration, app db role or role sync $STATUS; nothing was rolled out (snapshot kept)"; exit 1; }
 
       - name: Roll out by digest, smoke test, roll back on failure
         if: steps.preflight.outputs.configured == 'true'

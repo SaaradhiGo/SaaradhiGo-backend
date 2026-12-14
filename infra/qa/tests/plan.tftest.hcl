@@ -79,6 +79,10 @@ run "qa_single_server" {
 run "qa_email_off_until_switched_on" {
   command = plan
   assert {
+    condition     = aws_ssm_parameter.backend["DB_APP_USER"].value == "saaradhigo_app" && aws_ssm_parameter.db_app_password[0].type == "SecureString" && aws_ssm_parameter.db_app_password[0].name == "/saaradhigo/qa/backend/DB_APP_PASSWORD" # gitleaks:allow (a type name, not a secret)
+    error_message = "AUDIT 18 #3: the app connects as the non-owner role saaradhigo_app, its password a SecureString in the backend path"
+  }
+  assert {
     condition     = length(aws_sesv2_configuration_set.qa) == 0 && length(aws_ssm_parameter.email) == 0
     error_message = "No SES resources until email_enabled (the QA role needs the bootstrap update first)"
   }

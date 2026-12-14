@@ -50,6 +50,16 @@ services:
       valkey: { condition: service_started }
     logging: *logging
 
+  migrate:
+    # One-off, run by deploy.sh: migrations and the app role's grants as the database owner. The
+    # only service with the owner's password once the app role exists (AUDIT section 18 #3).
+    image: ${BACKEND_IMAGE}
+    profiles: ["deploy"]
+    env_file: /etc/saaradhigo/owner.env
+    depends_on:
+      postgres: { condition: service_healthy }
+    logging: *logging
+
   worker:
     # Celery with beat embedded: exactly one, or scheduled tasks double-fire.
     image: ${BACKEND_IMAGE}

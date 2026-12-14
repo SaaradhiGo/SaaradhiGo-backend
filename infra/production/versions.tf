@@ -10,6 +10,10 @@ terraform {
       source  = "hashicorp/aws"
       version = ">= 5.73, < 7.0" # 5.73 adds the valkey engine to ElastiCache
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
   }
   # State per environment: CI creates the bucket in the environment's own region and passes
   # bucket, key and region with -backend-config (infra/scripts/ensure-state.sh). Locking is the

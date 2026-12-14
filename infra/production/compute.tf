@@ -177,6 +177,8 @@ resource "aws_launch_template" "role" {
 
 resource "aws_autoscaling_group" "role" {
   for_each                  = local.roles
+  # Instances read SSM at boot (user_data): create the parameters first on a fresh build.
+  depends_on = [aws_ssm_parameter.backend, aws_ssm_parameter.web]
   name                      = "${local.name}-${each.key}"
   min_size                  = each.value.min
   max_size                  = each.value.max

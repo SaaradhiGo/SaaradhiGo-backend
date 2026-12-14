@@ -19,6 +19,13 @@ done
 env_value() { grep -m1 "^$1=" /etc/saaradhigo/backend.env | cut -d= -f2-; }
 printf 'POSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' \
   "$(env_value DB_NAME)" "$(env_value DB_USER)" "$(env_value DB_PASSWORD)" > /etc/saaradhigo/db.env
+# AUDIT section 18 #3: migrations and the app role's grants run as the owner (owner.env, the compose
+# `migrate` service); once the role is granted, the backend and worker lose the owner's password below.
+{ cat /etc/saaradhigo/backend.env; echo 'DB_CONNECT_AS="owner"'; } > /etc/saaradhigo/owner.env
+APP_ROLE=no
+if [ -n "$(env_value DB_APP_USER | tr -d '"')" ] && [ -n "$(env_value DB_APP_PASSWORD | tr -d '"')" ]; then
+  APP_ROLE=yes
+fi
 
 param() { aws ssm get-parameter --region "$REGION" --name "$PREFIX/deploy/$1" --query Parameter.Value --output text 2>/dev/null || true; }
 BACKEND_IMAGE=$(param backend_image)
@@ -35,8 +42,16 @@ SERVICES=(postgres valkey backend worker caddy)
 if [ -n "$WEB_IMAGE" ]; then SERVICES+=(web); fi
 docker compose pull "${SERVICES[@]}"
 docker compose up -d --wait postgres valkey
-docker compose run --rm --no-deps backend python manage.py migrate --noinput
+docker compose run --rm --no-deps migrate python manage.py migrate --noinput
+# A boot can run the previous image (Terraform replaces the server before CI builds the new one):
+# without the command it keeps the owner, as before, until the deploy that follows.
+if [ "$APP_ROLE" = yes ] && docker compose run --rm --no-deps migrate python manage.py help grant_app_db_role >/dev/null 2>&1; then
+  docker compose run --rm --no-deps migrate python manage.py grant_app_db_role
+  grep -v '^DB_PASSWORD=' /etc/saaradhigo/backend.env > /etc/saaradhigo/backend.env.new
+  mv /etc/saaradhigo/backend.env.new /etc/saaradhigo/backend.env
+fi
 # Phase 3: refuse to start on a database holding another market's rows (DEPLOYMENT_MARKETS).
+# As the app role (backend.env), so its grants are proven before the stack restarts on them.
 docker compose run --rm --no-deps backend python manage.py check_deployment_markets
 docker compose up -d --remove-orphans "${SERVICES[@]}"
 docker image prune -af --filter until=168h >/dev/null

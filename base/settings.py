@@ -1750,11 +1750,18 @@ if os.environ.get('DB_HOST'):
     if sslrootcert:
         db_options['sslrootcert'] = os.path.join(BASE_DIR, sslrootcert) if not os.path.isabs(sslrootcert) else sslrootcert
 
+    # AUDIT §18 #3: web and Celery as the non-owner app role; the owner only for migrations.
+    from base import db_role as _db_role
+    _db_user, _db_password, DB_CONNECTED_ROLE, _db_role_warning = _db_role.resolve(
+        os.environ, _db_role.process_kind(), production=IS_PRODUCTION)
+    if _db_role_warning and not DEBUG:
+        print(_db_role_warning, file=sys.stderr)
+
     DATABASES['default'] = {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': os.environ.get('DB_NAME'),
-        'USER': os.environ.get('DB_USER'),
-        'PASSWORD': os.environ.get('DB_PASSWORD'),
+        'USER': _db_user,
+        'PASSWORD': _db_password,
         'HOST': os.environ.get('DB_HOST'),
         'PORT': os.environ.get('DB_PORT', '5432'),
         'OPTIONS': {**db_options, 'application_name': _db_client_name()},

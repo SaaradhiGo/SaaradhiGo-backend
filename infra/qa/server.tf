@@ -6,7 +6,8 @@ data "aws_caller_identity" "me" {}
 
 # Non-secret values Terraform knows; QA secrets are added beside them as SecureString (Phase 2).
 resource "aws_ssm_parameter" "backend" {
-  for_each = {
+  # AUDIT §18 #3: DB_APP_USER is the app's non-owner role, created and granted by deploy.sh.
+  for_each = merge(var.app_db_role ? { DB_APP_USER = "saaradhigo_app" } : {}, {
     ENVIRONMENT                = "qa"
     HOSTING_PLATFORM           = "aws"      # /healthz and /version report it (base/health.py)
     DB_HOST                    = "postgres" # the container on the compose network (files/compose.yml)
@@ -50,7 +51,7 @@ resource "aws_ssm_parameter" "backend" {
     # India SMS (TRAI DLT, approved on STPL 11 Dec 2026): the entity and the header, not secrets.
     MSG91_DLT_ENTITY_ID = "1701179092181018311"
     MSG91_SENDER_ID     = "SARDGO"
-  }
+  })
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"
   value = each.value
@@ -62,6 +63,21 @@ resource "aws_ssm_parameter" "db_password" {
   name  = "${local.ssm_prefix}/backend/DB_PASSWORD"
   type  = "SecureString"
   value = random_password.db.result
+}
+
+# The app role's password: the backend and worker connect with it; deploy.sh keeps the owner's
+# DB_PASSWORD out of their env file and uses it only to migrate and grant.
+resource "random_password" "db_app" {
+  count   = var.app_db_role ? 1 : 0
+  length  = 40
+  special = false
+}
+
+resource "aws_ssm_parameter" "db_app_password" {
+  count = var.app_db_role ? 1 : 0
+  name  = "${local.ssm_prefix}/backend/DB_APP_PASSWORD"
+  type  = "SecureString"
+  value = random_password.db_app[0].result
 }
 
 # Signs the web session cookie; without it every web deploy signs everyone out.

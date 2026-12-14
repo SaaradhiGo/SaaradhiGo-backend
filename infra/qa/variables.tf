@@ -41,3 +41,9 @@ variable "email_enabled" {
   type        = bool
   default     = false
 }
+
+variable "app_db_role" {
+  description = "AUDIT §18 #3: the backend and worker connect as a non-owner role (DB_APP_USER/DB_APP_PASSWORD) that deploy.sh creates and grants. False removes both parameters, and the app falls back to the owner."
+  type        = bool
+  default     = true
+}

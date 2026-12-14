@@ -5,6 +5,7 @@ numbers, sources and gaps are in docs/telangana-gig-worker-export.md."""
 import csv
 import hashlib
 import io
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -33,25 +34,30 @@ class Period:
     end: date     # first day AFTER the period
 
 
+_PERIOD = re.compile(r'(\d{4})-(?:Q([1-4])|(0[1-9]|1[0-2]))')
+
+
 def parse_period(label):
-    """`2026-Q4` (a quarter) or `2026-11` (a month)."""
-    label = (label or '').strip().upper()
-    try:
-        year_s, part = label.split('-')
-        year = int(year_s)
-        if part.startswith('Q'):
-            q = int(part[1:])
-            if not 1 <= q <= 4:
-                raise ValueError
-            start = date(year, 3 * q - 2, 1)
-            end = date(year + (q == 4), 1 if q == 4 else 3 * q + 1, 1)
-        else:
-            month = int(part)
-            start = date(year, month, 1)
-            end = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
-    except (ValueError, TypeError):
-        raise ValueError(f'period must look like 2026-Q4 or 2026-11, not {label!r}') from None
-    return Period(f'{year:04d}-{part}', start, end)
+    """`2026-Q4` (a quarter) or `2026-11` (a month); one spelling each, so one file per period."""
+    match = _PERIOD.fullmatch((label or '').strip().upper())
+    if match is None or int(match.group(1)) < 2000:
+        raise ValueError(f'period must look like 2026-Q4 or 2026-11, not {label!r}')
+    year = int(match.group(1))
+    if match.group(2):
+        q = int(match.group(2))
+        start, label = date(year, 3 * q - 2, 1), f'{year}-Q{q}'
+        end = date(year + (q == 4), 1 if q == 4 else 3 * q + 1, 1)
+    else:
+        month = int(match.group(3))
+        start, label = date(year, month, 1), f'{year}-{month:02d}'
+        end = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
+    return Period(label, start, end)
+
+
+def require_complete(period, today=None):
+    """A stored file is final, so a period still running (IST) is refused."""
+    if period.end > (today or timezone.localdate()):
+        raise ValueError(f'{period.label} has not ended yet; only a completed period is stored.')
 
 
 def last_completed_quarter(today=None):
@@ -78,12 +84,14 @@ def _is_anonymised(user):
 def _country(driver, memo):
     from servers.driver.compliance import driver_country_code
 
-    key = driver.home_city_id
-    if key is None:
-        return driver_country_code(driver)
-    if key not in memo:
-        memo[key] = driver_country_code(driver)
-    return memo[key]
+    city = driver.home_city
+    if city is not None:
+        if city.pk not in memo:
+            memo[city.pk] = getattr(city.country, 'code', None)
+        if memo[city.pk]:
+            return memo[city.pk]
+    # No city, or a city node with no country (Global): the driver's own phone decides.
+    return driver_country_code(driver)
 
 
 def _status(driver, closing):
@@ -101,16 +109,16 @@ def _activity(driver_ids, period):
     from servers.driver.models import DriverSession
 
     start, end = _aware(period.start), _aware(period.end)
-    now = timezone.now()
     out = {}
     sessions = (DriverSession.objects.filter(driver_id__in=driver_ids, started_at__lt=end)
                 .exclude(ended_at__lte=start).values_list('driver_id', 'started_at', 'ended_at'))
     for driver_id, began, ended in sessions.iterator():
-        s, e = max(began, start), min(ended or now, end)
+        s, e = max(began, start), min(ended or end, end)
         if e <= s:
             continue
         days, secs = out.get(driver_id, (set(), 0))
-        d, last = timezone.localtime(s).date(), timezone.localtime(e).date()
+        # The end is exclusive: a session that stops at midnight does not touch the next day.
+        d, last = timezone.localtime(s).date(), timezone.localtime(e - timedelta(microseconds=1)).date()
         while d <= last:
             days.add(d)
             d += timedelta(days=1)
@@ -137,7 +145,7 @@ def _row(driver, activity, closing):
         'full_name': csv_safe((user.full_name or '').strip()),
         'gender': user.gender or '',
         'date_of_birth': user.dob.isoformat() if user.dob else '',
-        'mobile_number': user.phone_number or '',
+        'mobile_number': csv_safe(user.phone_number or ''),
         'email': csv_safe(user.email or ''),
         'aadhaar_last4': driver.aadhaar_last4 or '',
         'bank_ifsc': bank.ifsc_code if bank is not None else '',
@@ -187,35 +195,43 @@ def build(period):
     counts['rows'] = len(kept)
     counts['by_status'] = status_counts
     counts['added_in_period'] = sum(1 for d in kept if _aware(period.start) <= d.user_id.created_at)
-    return buf.getvalue().encode('utf-8'), counts
+    return buf.getvalue().encode('utf-8-sig'), counts
 
 
-def run(period, *, actor_label, rebuild=False):
-    """Store the period's export once; a repeat returns the existing row. Audited on every write."""
+def _write(row, period, name):
+    """Build and store the file on `row`; the CSV bytes live only in this frame."""
+    content, counts = build(period)
+    row.sha256, row.row_count, row.counts = hashlib.sha256(content).hexdigest(), counts['rows'], counts
+    row.file.save(name, ContentFile(content), save=False)
+
+
+def run(period, *, actor_label, rebuild=False, today=None):
+    """Store a completed period's export once; a repeat returns the existing row. Audited."""
     from servers.admin_audit.services import record_admin_action
     from servers.driver.models import GigWorkerExport
 
+    require_complete(period, today)
     existing = GigWorkerExport.objects.filter(period=period.label).first()
     if existing is not None and not rebuild:
         return existing, False
-    content, counts = build(period)
-    digest = hashlib.sha256(content).hexdigest()
-    name = f'gig-workers-{period.label}.csv'
     row = existing or GigWorkerExport(period=period.label, period_start=period.start,
                                       period_end=period.end - timedelta(days=1))
-    row.sha256, row.row_count, row.counts = digest, counts['rows'], counts
     row.columns, row.created_by_label = list(COLUMNS), actor_label[:255]
     old_name = existing.file.name if existing is not None else ''
     if existing is not None:
         row.rebuilt_at = timezone.now()
-    row.file.save(name, ContentFile(content), save=False)
+    try:
+        _write(row, period, f'gig-workers-{period.label}.csv')
+    except Exception:
+        # Error reporters keep frame locals and the frames below hold the CSV: none travel with this.
+        raise RuntimeError(f'gig export {period.label}: building or storing the file failed') from None
     try:
         with transaction.atomic():
             row.save()
             record_admin_action(
                 None, action=AUDIT_ACTION, target_type='gig_worker_export', target_id=row.pk,
-                after={'period': period.label, 'rebuilt': existing is not None, 'sha256': digest,
-                       'counts': counts, 'environment': getattr(settings, 'ENVIRONMENT', '')},
+                after={'period': period.label, 'rebuilt': existing is not None, 'sha256': row.sha256,
+                       'counts': row.counts, 'environment': getattr(settings, 'ENVIRONMENT', '')},
                 reason=f'Telangana gig-worker database {period.label} (Act 21 of 2026 s. 10)')
     except IntegrityError:
         # A concurrent run stored this period first: drop our copy, keep theirs.

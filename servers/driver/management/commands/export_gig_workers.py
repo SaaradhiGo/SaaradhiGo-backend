@@ -28,11 +28,15 @@ class Command(BaseCommand):
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
         if options['dry_run']:
-            _content, counts = gig_export.build(period)
+            counts = gig_export.build(period)[1]
             for line in gig_export.summary_lines(period, counts):
                 self.stdout.write(line)
             self.stdout.write('gig export: dry run, nothing stored')
             return
+        try:
+            gig_export.require_complete(period)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
         actor = require_actor(options, COMMAND)
         with attributed(actor, COMMAND, reason=f'Gig-worker export {period.label}'):
             row, written = gig_export.run(period, actor_label=actor_label(actor, COMMAND),

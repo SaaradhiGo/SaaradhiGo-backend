@@ -237,7 +237,7 @@ def export_gig_workers(today=None):
     written = []
     for period in (gig_export.last_completed_month(today), gig_export.last_completed_quarter(today)):
         with audit_context(actor_label=label, reason=f'Gig-worker export {period.label}'):
-            row, created = gig_export.run(period, actor_label=label)
+            row, created = gig_export.run(period, actor_label=label, today=today)
         if created:
             written.append(period.label)
             logger.info('gig export %s stored: rows=%s', period.label, row.row_count)

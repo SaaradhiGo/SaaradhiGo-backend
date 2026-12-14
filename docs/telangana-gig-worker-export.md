@@ -25,7 +25,7 @@ gazette text of the Rules was not reachable on 14 Dec 2026, so re-check against 
 
 ## No schema has been notified
 
-The columns are our mapping of rule 3's categories onto what we hold. The file is CSV (UTF-8, header row).
+The columns are our mapping of rule 3's categories onto what we hold. The file is CSV (UTF-8 with BOM so Excel shows Telugu names, header row).
 Change `COLUMNS` when the Board publishes its schema.
 
 | Column | Rule 3 category | Source |
@@ -34,7 +34,7 @@ Change `COLUMNS` when the Board publishes its schema.
 | full_name | identity | `User.full_name` |
 | gender | identity | `User.gender` |
 | date_of_birth | identity | `User.dob` |
-| mobile_number | contact | `User.phone_number` (E.164) |
+| mobile_number | contact | `User.phone_number`, E.164 written as `'+91...` so a spreadsheet keeps the `+` |
 | email | contact | `User.email` |
 | aadhaar_last4 | Aadhaar | `Driver.aadhaar_last4`; we never store the full number |
 | bank_ifsc | bank details | `DriverBankAccount.ifsc_code` |
@@ -60,10 +60,12 @@ accounts are left out and only counted. Logs and the audit row carry counts, nev
 
 Periods are quarters (`2026-Q4`, the rule 3 update) and months (`2026-11`, for s. 10(3)). The beat task runs
 daily and writes the last completed month and quarter if their file is missing; a repeat changes nothing.
-`--rebuild` replaces a period's file in place, audited.
+`--rebuild` replaces a period's file in place, audited. A period that has not ended (IST) is refused;
+`--dry-run` may count one.
 
 ## Not specified, or open
 
+- Retention: pending owner decision.
 - The Board's schema, portal and security protocol (rule 3 says they will be notified).
 - Whether full Aadhaar and bank account numbers are wanted; we export the last four digits.
 - Whether the database covers all India drivers or only those working in Telangana; we export all India drivers.

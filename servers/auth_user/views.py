@@ -5,7 +5,7 @@ from rest_framework.decorators import (
     api_view, permission_classes, parser_classes, throttle_classes,
 )
 from base.utils import (
-    success_response, error_response, generate_otp, send_otp_via_sns, stash_sms_message,
+    success_response, error_response, generate_otp,
 )
 from django.conf import settings
 from base.throttles import (
@@ -155,8 +155,8 @@ def request_otp(request):
 
         # 17 Nov (PROD before SMS keys): production with no SMS route for this market says so,
         # rather than answering "OTP sent" for a message that cannot leave.
-        from integrations.sms.direct import production_sms_missing
-        if not test_otp and production_sms_missing(phone_number):
+        from servers.notifications.direct import sms as direct_sms
+        if not test_otp and direct_sms.sms_route_missing(phone_number):
             logger.warning('otp_refused reason=sms_not_configured')
             return error_response(
                 code='SMS_NOT_CONFIGURED',
@@ -193,15 +193,14 @@ def request_otp(request):
 
         if not test_otp:
             try:
-                # Send OTP via SNS (async task). The text, which contains the
-                # OTP, is stashed and only its reference is enqueued: task
-                # arguments reach the broker, worker logs and Sentry.
+                # Send OTP (async task). The text, which contains the OTP, is
+                # stashed and only its reference is enqueued: task arguments
+                # reach the broker, worker logs and Sentry.
                 from base import sms_templates
-                message_ref = stash_sms_message(
-                    sms_templates.render('otp', otp=otp), ttl=OTP_EXPIRY,
-                    kind='otp', values={'otp': otp},
+                task_id = direct_sms.send_sms(
+                    phone_number, sms_templates.render('otp', otp=otp),
+                    kind='otp', values={'otp': otp}, ttl=OTP_EXPIRY,
                 )
-                task_id = send_otp_via_sns.delay(phone_number, message_ref)
                 logger.info(f"OTP sent to {phone_number[:5]}***, task_id: {task_id}")
             except Exception as e:
                 logger.error(f"Failed to queue OTP send task: {str(e)}")

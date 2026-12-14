@@ -9,8 +9,8 @@ drain twice (the task, the beat sweep, the one-off command) sends nothing twice.
 marked `sent` when every driver in scope has an outbox row; "sent" means "handed to the
 notifications outbox", whose own status says what then happened.
 
-NOT WIRED IN THIS MODULE (listed as follow-ups in the report): the trip-event pushes, OTP
-(`base.utils.send_otp_via_sns`), receipts and every other direct FCM / SNS / email call.
+DIRECT SENDS (sign-in codes, safety SMS, device push, email) go through `direct/`, not the
+outbox: they keep their own queues, retries and latency.
 """
 
 import logging

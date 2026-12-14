@@ -20,7 +20,7 @@ from celery.exceptions import Retry
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
-from base import utils as base_utils
+from servers.notifications.direct import sms as base_utils
 from base.logging_filters import PIIRedactionFilter
 from base.sentry_scrub import FILTERED, before_breadcrumb, before_send
 
@@ -36,7 +36,7 @@ def _flatten(value):
 
 def _request_otp():
     with mock.patch('servers.auth_user.views.generate_otp', return_value=OTP), \
-            mock.patch('servers.auth_user.views.send_otp_via_sns.delay',
+            mock.patch('servers.notifications.direct.sms.send_sms_task.delay',
                        return_value='task-1') as delay:
         response = APIClient().post('/api/v1/auth/otp/',
                                     {'phone_number': PHONE, 'role': 'rider'}, format='json')
@@ -63,8 +63,8 @@ def _run_task(monkeypatch, sns, phone, ref):
     def _retry(exc=None, **kw):
         raise Retry(str(exc))
 
-    monkeypatch.setattr(base_utils.send_otp_via_sns, 'retry', _retry)
-    return base_utils.send_otp_via_sns.run(phone, ref)
+    monkeypatch.setattr(base_utils.send_sms_task, 'retry', _retry)
+    return base_utils.send_sms_task.run(phone, ref)
 
 
 # ---------------------------------------------------------------------------
@@ -102,7 +102,7 @@ class TestTheSosEnqueue:
         user.save(update_fields=['emergency_contact'])
         event = SOSEvent.objects.create(user=user, user_label='Asha', initiated_by='rider',
                                         event_type='panic', status='open')
-        with mock.patch('base.utils.send_otp_via_sns.apply_async') as delay, \
+        with mock.patch('servers.notifications.direct.sms.send_sms_task.apply_async') as delay, \
                 mock.patch('servers.auth_user.services.send_push_notification',
                            return_value=True):
             dispatch_sos(event.id)
@@ -124,7 +124,7 @@ class TestTheSosEnqueue:
         user.save(update_fields=['emergency_contact'])
         event = SOSEvent.objects.create(user=user, user_label='+919888000080', initiated_by='rider',
                                         event_type='panic', status='open')
-        with mock.patch('base.utils.send_otp_via_sns.apply_async') as delay, \
+        with mock.patch('servers.notifications.direct.sms.send_sms_task.apply_async') as delay, \
                 mock.patch('servers.auth_user.services.send_push_notification', return_value=True):
             dispatch_sos(event.id)
         text = cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{delay.call_args.args[0][1]}')['text']

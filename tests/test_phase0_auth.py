@@ -15,7 +15,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 # OTP issue endpoint (PR #3)
 # -------------------------------------------------------------------------
 
-@patch('servers.auth_user.views.send_otp_via_sns.delay')
+@patch('servers.notifications.direct.sms.send_sms_task.delay')
 def test_otp_response_does_not_echo_otp(mock_send, api_client):
     """The OTP must reach the user only via SMS — never the response body."""
     mock_send.return_value = 'dummy-task-id'

@@ -34,12 +34,13 @@ def production_sms_missing(phone):
     return not provider_for(phone) and not getattr(settings, 'SNS_LIVE_CONFIRMED', False)
 
 
-def send(phone, text, kind='', values=None):
+def send(phone, text, kind='', values=None, registration=None):
     """Send through the market's provider. Returns a message id. Raises the provider's
-    PermanentProviderError (do not retry) or TransientProviderError (retry)."""
+    PermanentProviderError (do not retry) or TransientProviderError (retry). `registration` is
+    India's DLT ids (servers.notifications.direct.sms.dlt_registration)."""
     provider = provider_for(phone)
     if provider == 'msg91':
-        return _msg91(phone, text, kind, values or {})
+        return _msg91(phone, text, kind, values or {}, registration or {})
     if provider == 'twilio':
         from integrations.sms.twilio import TwilioSms
 
@@ -48,7 +49,7 @@ def send(phone, text, kind='', values=None):
     raise LookupError(provider)
 
 
-def _msg91(phone, text, kind, values):
+def _msg91(phone, text, kind, values, registration):
     from integrations.sms import msg91
 
     if not kind or kind not in sms_templates.TEMPLATES:
@@ -56,7 +57,7 @@ def _msg91(phone, text, kind, values):
     if not sms_templates.matches(kind, text):
         raise PermanentProviderError(f'MSG91: the text does not match DLT template "{kind}"')
     flow = (getattr(settings, 'MSG91_FLOW_IDS', None) or {}).get(kind)
-    dlt = (getattr(settings, 'MSG91_DLT_TEMPLATE_IDS', None) or {}).get(kind)
+    dlt = registration.get('dlt_template_id')
     if not (flow and dlt and getattr(settings, 'MSG91_AUTH_KEY', '')):
         raise PermanentProviderError(f'MSG91: flow id, DLT template id or auth key missing for "{kind}"')
     recipient = {'mobiles': ''.join(ch for ch in phone if ch.isdigit())}

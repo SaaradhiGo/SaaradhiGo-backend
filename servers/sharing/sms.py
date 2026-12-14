@@ -1,7 +1,7 @@
 """Messages to trusted contacts, on the provider the login code already uses (AWS SNS).
 
     SHARING_SMS_MODE = sink (the default, and QA's) records each message as `sink` and sends
-    nothing: the QA test SMS sink. `live` hands it to `base.utils.send_otp_via_sns`.
+    nothing: the QA test SMS sink. `live` hands it to `servers.notifications.direct.sms`.
 
 Rate limits per rider and per contact, counted from the log. An SOS is never held by the
 rider's limit (only by the per-contact one, so a stuck button cannot flood one phone). A
@@ -50,14 +50,12 @@ def send(rider, contact, kind, text, trip_id=None, template=None):
         status = 'rate_limited'
     elif mode() == 'live':
         try:
-            from base.utils import send_otp_via_sns, stash_sms_message
+            from servers.notifications.direct.sms import send_sms
 
             tkind, tvalues = template or ('', None)
-            from django.conf import settings as _settings
             # An SOS trip link goes on the safety queue (1 Dec); other kinds stay routine.
-            opts = _settings.SAFETY_TASK_OPTIONS if kind == 'sos' else {}
-            send_otp_via_sns.apply_async((contact.phone, stash_sms_message(
-                text, ttl=3600, kind=tkind, values=tvalues)), **opts)
+            send_sms(contact.phone, text, kind=tkind, values=tvalues, ttl=3600,
+                     safety=kind == 'sos')
             status = 'queued'
         except Exception:  # noqa: BLE001 - a failed send is logged, never raised into a trip
             logger.exception('contact_sms_failed kind=%s contact=%s', kind, contact.pk)

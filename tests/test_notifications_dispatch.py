@@ -566,8 +566,8 @@ class TestSweepAndGuards:
     def test_the_otp_login_path_is_untouched_and_does_not_use_the_adapters(self):
         import inspect
 
-        from base import utils
-        source = inspect.getsource(utils.send_otp_via_sns)
+        from servers.notifications.direct import sms
+        source = inspect.getsource(sms.send_sms_task)
         # 13 Nov: the code may go out through MSG91 / Twilio directly (integrations.sms.direct),
         # never through the notifications dispatcher (quiet hours, preferences, campaigns).
         assert 'dispatcher' not in source and 'get_sns_client' in source

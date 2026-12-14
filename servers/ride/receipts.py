@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Optional
 
 from django.conf import settings
-from base.auth_email import send_message
+from servers.notifications.direct.email import send_email
 from django.db import transaction
 from django.utils import timezone
 from django.utils.html import escape
@@ -752,7 +752,7 @@ def _send_receipt_email(receipt):
 
     country = getattr(getattr(getattr(receipt, 'trip_id', None), 'zone', None), 'country', None)
     text = _receipt_text(receipt, country)
-    sent, reason = send_message(
+    sent, reason = send_email(
         to=to_addr,
         subject=text.subject,
         body=text.text,

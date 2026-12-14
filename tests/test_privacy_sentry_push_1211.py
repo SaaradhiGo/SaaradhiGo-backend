@@ -70,7 +70,7 @@ def test_push_text_never_carries_a_phone(text, expected):
 
 def test_send_push_masks_phone_before_enqueue():
     user = mock.Mock(id=7, fcm_token='t')
-    with mock.patch('servers.auth_user.services.send_push_notification_task') as task:
+    with mock.patch('servers.notifications.direct.push.send_push_notification_task') as task:
         send_push_notification(user, f'Rider {PHONE}', f'Call {PHONE}')
     args = task.delay.call_args.args
     assert PHONE not in args[1] and PHONE not in args[2]

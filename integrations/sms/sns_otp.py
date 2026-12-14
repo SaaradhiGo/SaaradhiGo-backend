@@ -1,10 +1,8 @@
-"""The login one-time code over AWS SNS: the vendor half of `base.utils.send_otp_via_sns`.
+"""Direct SMS over AWS SNS: the vendor half of `servers.notifications.direct.sms.send_sms_task`.
 
-Moved behind `integrations/` so `base/` holds no vendor import. BEHAVIOUR IS UNCHANGED: same
-client construction (AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), same publish call,
-same split between terminal failures (never retried) and transient ones (retried by Celery).
-This path is deliberately NOT rewired onto the notifications pipeline here; that is the separate
-app catch-up backend item.
+Same client construction (AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), same split
+between terminal failures (never retried) and transient ones (retried by Celery). An India
+message also carries its DLT entity and template id (AWS.MM.SMS.* attributes) and DLT header.
 """
 
 import logging
@@ -55,8 +53,28 @@ def get_sns_client():
         return None
 
 
-def publish_otp(client, phone_number, message):
-    """Publish the code. Returns the SNS MessageId.
+def _attributes(registration):
+    """SNS message attributes. `registration` is India's DLT ids (empty elsewhere)."""
+    reg = registration or {}
+    attributes = {
+        'AWS.SNS.SMS.SenderID': {
+            'DataType': 'String',
+            'StringValue': reg.get('sender_id') or settings.AWS_SNS_SENDER_ID
+        },
+        'AWS.SNS.SMS.SMSType': {
+            'DataType': 'String',
+            'StringValue': 'Transactional'
+        }
+    }
+    for key, attribute in (('entity_id', 'AWS.MM.SMS.EntityId'),
+                           ('dlt_template_id', 'AWS.MM.SMS.TemplateId')):
+        if reg.get(key):
+            attributes[attribute] = {'DataType': 'String', 'StringValue': reg[key]}
+    return attributes
+
+
+def publish_otp(client, phone_number, message, registration=None):
+    """Publish one SMS. Returns the SNS MessageId.
 
     Raises OtpTerminalError or OtpTransientError. Any other exception propagates unchanged.
     """
@@ -64,16 +82,7 @@ def publish_otp(client, phone_number, message):
         resp = client.publish(
             PhoneNumber=phone_number,
             Message=message,
-            MessageAttributes={
-                'AWS.SNS.SMS.SenderID': {
-                    'DataType': 'String',
-                    'StringValue': settings.AWS_SNS_SENDER_ID
-                },
-                'AWS.SNS.SMS.SMSType': {
-                    'DataType': 'String',
-                    'StringValue': 'Transactional'
-                }
-            }
+            MessageAttributes=_attributes(registration),
         )
     except ClientError as e:
         code = (e.response or {}).get('Error', {}).get('Code', '')

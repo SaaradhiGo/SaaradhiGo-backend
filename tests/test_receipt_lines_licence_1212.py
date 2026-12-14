@@ -75,7 +75,7 @@ def test_india_legal_line_without_a_licence_off_production(market, settings):  #
     line = aggregator_line(trip)
     assert 'is an aggregator under' in line and 'licence' not in line
     receipt = mock.Mock(id=1, sent_to_email='rider@example.com', trip_id=trip, html_body='', pdf_file=None)
-    with mock.patch('servers.ride.receipts.send_message', return_value=(True, '')) as send:
+    with mock.patch('servers.ride.receipts.send_email', return_value=(True, '')) as send:
         assert _send_receipt_email(receipt)[0] is True
     send.assert_called_once()
 
@@ -97,7 +97,7 @@ def test_production_holds_an_india_receipt_without_the_licence_then_resends_it(m
     trip = _trip(market)
     trip.user_id.email = 'rider@example.com'
     trip.user_id.save(update_fields=['email'])
-    with mock.patch('servers.ride.receipts.send_message', return_value=(True, '')) as send:
+    with mock.patch('servers.ride.receipts.send_email', return_value=(True, '')) as send:
         receipt = issue_receipt(trip)
     send.assert_not_called()
     receipt.refresh_from_db()
@@ -106,7 +106,7 @@ def test_production_holds_an_india_receipt_without_the_licence_then_resends_it(m
     assert Receipt.objects.filter(trip_id=trip).count() == 1  # kept for the re-send
 
     settings.LEGAL_ENTITIES_JSON = '{"IN": {"aggregator_licence_number": "TG-AGG-7"}}'
-    with mock.patch('servers.ride.receipts.send_message', return_value=(True, '')) as send:
+    with mock.patch('servers.ride.receipts.send_email', return_value=(True, '')) as send:
         issue_receipt(trip, force_resend=True)
     send.assert_called_once()
     receipt.refresh_from_db()

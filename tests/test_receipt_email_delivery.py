@@ -249,7 +249,7 @@ class TestThereIsOnlyOneWayOut:
         for path in root.rglob('*.py'):
             if any(part in skip_dirs for part in path.parts):
                 continue
-            if path == root / 'base' / 'auth_email.py':
+            if path == root / 'servers' / 'notifications' / 'direct' / 'email.py':
                 continue  # the gate itself
             if 'migrations' in path.parts:
                 continue
@@ -266,7 +266,7 @@ class TestThereIsOnlyOneWayOut:
 
         assert offenders == [], (
             'these modules send email without going through '
-            'base.auth_email.send_message, so AUTH_EMAIL_ALLOWLIST and the '
+            'servers.notifications.direct.email, so AUTH_EMAIL_ALLOWLIST and the '
             'delivery check do not apply to them:\n  '
             + '\n  '.join(offenders)
         )

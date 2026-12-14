@@ -52,7 +52,7 @@ def _code(r):
 def no_sms():
     """Real numbers send an SMS through Celery; capture the text instead."""
     sent = []
-    with mock.patch('servers.auth_user.views.send_otp_via_sns.delay',
+    with mock.patch('servers.notifications.direct.sms.send_sms_task.delay',
                     side_effect=lambda phone, ref: sent.append(phone) or 'task'):
         yield sent
 

@@ -28,8 +28,20 @@ class SnsSms(Provider):
             'DataType': 'String',
             'StringValue': 'Promotional' if outbound.category == 'promotional' else 'Transactional'}}
         sender = getattr(settings, 'SNS_SMS_SENDER_ID', '')
+        reg = {}
+        if outbound.country == 'IN':
+            # The row's own ids win; the account's DLT entity and header otherwise.
+            reg = dict(outbound.registration or {})
+            reg['entity_id'] = reg.get('entity_id') or getattr(settings, 'MSG91_DLT_ENTITY_ID', '')
+            reg['sender_id'] = reg.get('sender_id') or getattr(settings, 'MSG91_SENDER_ID', '')
+        sender = reg.get('sender_id') or sender
         if sender:
             attributes['AWS.SNS.SMS.SenderID'] = {'DataType': 'String', 'StringValue': sender}
+        # India (TRAI DLT): the registered entity and template ids ride with the message.
+        for key, name in (('entity_id', 'AWS.MM.SMS.EntityId'),
+                          ('dlt_template_id', 'AWS.MM.SMS.TemplateId')):
+            if reg.get(key):
+                attributes[name] = {'DataType': 'String', 'StringValue': reg[key]}
         reply = aws_sns.call(self._client.publish, 'SMS', PhoneNumber=outbound.to_phone,
                              Message=outbound.body, MessageAttributes=attributes)
         message_id = reply.get('MessageId')

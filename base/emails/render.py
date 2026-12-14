@@ -153,11 +153,11 @@ def user_market(user):
 
 
 def send(key, *, to, country=None, language=None, facts=None, attachments=None, html=True):
-    """Render and hand to `send_message`. Returns (sent, reason); never raises from the send."""
-    from base.auth_email import send_message
+    """Render and hand to `send_email`. Returns (sent, reason); never raises from the send."""
+    from servers.notifications.direct.email import send_email
 
     r = render(key, country=country, language=language, facts=facts, html=html)
-    return send_message(to=to, subject=r.subject, body=r.text, html=r.html or None,
+    return send_email(to=to, subject=r.subject, body=r.text, html=r.html or None,
                         attachments=attachments, country=market_of(country))
 
 

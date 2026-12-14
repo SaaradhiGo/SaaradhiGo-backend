@@ -133,8 +133,8 @@ def test_live_mode_uses_the_login_code_provider_and_logs_no_text(rider, settings
     settings.SHARING_SMS_MODE = 'live'
     user = rider[1]
     c = TrustedContact.objects.create(rider=user, name='A', phone='+919876500001')
-    with mock.patch('base.utils.send_otp_via_sns') as task, \
-            mock.patch('base.utils.stash_sms_message', return_value='ref-1'):
+    with mock.patch('servers.notifications.direct.sms.send_sms_task') as task, \
+            mock.patch('servers.notifications.direct.sms.stash_sms_message', return_value='ref-1'):
         assert sms.send(user, c, 'sos', 'secret words') is True
     task.apply_async.assert_called_once_with(('+919876500001', 'ref-1'), queue='safety', priority=0)
     row = ContactSms.objects.get()

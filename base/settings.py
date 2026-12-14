@@ -1046,8 +1046,8 @@ FEDERATION_KEY = os.environ.get('FEDERATION_KEY', '')
 # account with no assignment can do nothing, which is the intended end state —
 # so flipping this before the migration finishes locks people out.
 #
-# Default False DELIBERATELY, including in production: the alternative is a
-# deploy that silently removes every operator's access.
+# Default False outside production. Production must set it true (boot guard below, AUDIT
+# §18 #1, 14 Dec): its only operators come from invite_super_admin, which assigns at Global.
 ADMIN_ACCESS_STRICT = os.environ.get(
     'ADMIN_ACCESS_STRICT', 'false'
 ).strip().lower() in {'1', 'true', 'yes'}
@@ -1155,6 +1155,12 @@ if IS_PRODUCTION:
             'ADMIN_MFA_REQUIRED is false. It exists so QA can sign in with a '
             'password alone while nobody holds an authenticator; in production '
             'it would let a stolen operator password approve payouts and KYC.'
+        )
+
+    if not ADMIN_ACCESS_STRICT:
+        _production_faults.append(
+            'ADMIN_ACCESS_STRICT is false. An operator with no AdminAssignment would keep '
+            'unscoped access to every country (AUDIT §18 #1).'
         )
 
     for _qa_only in ('QA_ADMIN_BOOTSTRAP_PHONE', 'QA_ADMIN_BOOTSTRAP_CODE',

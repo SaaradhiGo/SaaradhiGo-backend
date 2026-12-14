@@ -62,6 +62,8 @@ resource "aws_ssm_parameter" "backend" {
     NOTIFY_WEBHOOK_BASE_URL = "https://${local.api_host}"
     # 14 Nov: which market this regional deployment serves (riders and drivers are routed by it).
     DEPLOY_MARKET = upper(var.market)
+    # AUDIT §18 #1: no unscoped legacy access; the settings boot guard refuses false.
+    ADMIN_ACCESS_STRICT = "true"
     # Email through SES Mumbai with the instance role (no stored key); sender by recipient's market.
     EMAIL_BACKEND         = "base.email.backend.SesEmailBackend"
     SES_AWS_REGION        = "ap-south-1"

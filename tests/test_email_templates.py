@@ -136,7 +136,7 @@ class TestSendersKeepTheAllowlist:
 
         extra = {'role_label': 'Support agent', 'invited_by': 'Ops'} if sender == 'send_account_invite' else {}
         assert getattr(auth_email, sender)(user=_User(), uid='u', token='t', **extra) is False
-        assert len(calls) == 1 and calls[0]['html'] and 'https://app.example.com/' in calls[0]['body']
+        assert len(calls) == 1 and calls[0]['html'] and 'https://www.qa.saaradhigo.com/' in calls[0]['body']
         assert mail.outbox == []
 
     def test_a_new_alert_goes_through_send_message_and_its_allowlist(self, django_capture_on_commit_callbacks):

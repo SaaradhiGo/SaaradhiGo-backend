@@ -364,6 +364,12 @@ PLATFORM_CONTACT_DOMAIN = os.environ.get(
     'PLATFORM_CONTACT_DOMAIN', 'saaradhigo.com',
 )
 
+# 14 Dec (owner): staff emails (invite, approvals, daily reports, MFA reset) name this internal
+# contact instead of "Use Help in the app". An address or a phone; the mailbox must be monitored.
+INTERNAL_SUPPORT_CONTACT = os.environ.get(
+    'INTERNAL_SUPPORT_CONTACT', f'tech-support@{PLATFORM_CONTACT_DOMAIN}',
+)
+
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=14),
@@ -1006,6 +1012,8 @@ IS_PRODUCTION = ENVIRONMENT.strip().lower() == 'production'
 # supported market. Other markets' cities, zones, riders, drivers and trips are refused, and
 # `check_deployment_markets` fails a deploy whose database holds them (base/deployment_markets.py).
 DEPLOYMENT_MARKETS = os.environ.get('DEPLOYMENT_MARKETS', '')
+# The market a regional deployment serves (infra sets it); email links use its host (base.emails.links).
+DEPLOY_MARKET = os.environ.get('DEPLOY_MARKET', '').strip().upper()
 # Every market's hosts as JSON, overriding the built-in list for this ENVIRONMENT (markets.json).
 MARKETS_DIRECTORY = os.environ.get('MARKETS_DIRECTORY', '')
 def _check_markets():

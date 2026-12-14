@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 MARKETS = ('IN', 'US')
 
+#: Emails to staff: their "Questions?" line names the internal support contact, never the app's Help.
+STAFF_KEYS = frozenset({'auth.staff_invite', 'approvals.waiting', 'reports.daily_summary',
+                        'reports.city_ops_daily', 'security.mfa_reset'})
+
 
 @dataclass(frozen=True)
 class Rendered:
@@ -109,7 +113,7 @@ def render(key, *, country=None, language=None, facts=None, html=True):
     brand = getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo')
     values = {k: fmt(v, market, tz) for k, v in facts.items()}
     values['brand'] = brand
-    support = support_text(market)
+    support = (getattr(settings, 'INTERNAL_SUPPORT_CONTACT', '') if key in STAFF_KEYS else '') or support_text(market)
     common = _strings('_common', language, {**values, 'support': support})
     if 'method' in values:
         values['method'] = common.get(f'method_{values["method"]}', values['method'])

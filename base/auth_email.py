@@ -266,11 +266,12 @@ def recipient_allowed(address):
     )
 
 
-def _frontend_link(path, uid, token):
-    base = (getattr(settings, 'FRONTEND_URL', '') or '').rstrip('/')
-    if not base:
-        return ''
-    return f'{base}{path}?uid={uid}&token={token}'
+def _frontend_link(path, uid, token, market=None):
+    """The recipient's market www host (base.emails.links); FRONTEND_URL where no directory exists."""
+    from base.emails.links import web_link
+
+    base = web_link(market, path)
+    return f'{base}?uid={uid}&token={token}' if base else ''
 
 
 def with_entity_footer(body, html, market):
@@ -364,12 +365,13 @@ def _send(*, to, subject, body, html=None, country=None):
     return sent
 
 
-def _auth_email(key, user, link, uid, token, **facts):
-    """Render an account email from its template. No FRONTEND_URL: text only, with the raw values."""
+def _auth_email(key, user, path, uid, token, **facts):
+    """Render an account email from its template. No host for the link: text only, with the raw values."""
     from base.emails.render import render, user_language, user_market
 
-    facts.update(link=link, uid='' if link else uid, token='' if link else token)
     market = user_market(user)
+    link = _frontend_link(path, uid, token, market)
+    facts.update(link=link, uid='' if link else uid, token='' if link else token)
     r = render(key, country=market, language=user_language(user), facts=facts, html=bool(link))
     return _send(to=user.email, subject=r.subject, body=r.text, html=r.html or None, country=market)
 
@@ -377,18 +379,18 @@ def _auth_email(key, user, link, uid, token, **facts):
 def send_password_reset(*, user, uid, token):
     """A link to set a new password. Returns True if it was sent."""
     minutes = int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 7200)) // 60
-    return _auth_email('auth.password_reset', user, _frontend_link('/reset-password', uid, token),
+    return _auth_email('auth.password_reset', user, '/reset-password',
                        uid, token, minutes=minutes)
 
 
 def send_email_verification(*, user, uid, token):
     """A link that proves the recipient controls the address."""
-    return _auth_email('auth.verify_email', user, _frontend_link('/verify-email', uid, token), uid, token)
+    return _auth_email('auth.verify_email', user, '/verify-email', uid, token)
 
 
 def send_account_invite(*, user, uid, token, role_label, invited_by):
     """An operator-created account's first set-password link. No password is generated or sent:
     the recipient chooses one through the reset flow, which also verifies the address.
-    `invited_by` may be a `base.emails.Phone`, shown masked."""
-    return _auth_email('auth.staff_invite', user, _frontend_link('/reset-password', uid, token),
+    `invited_by` is the inviter's name and role (`inviter_label`), never a phone number."""
+    return _auth_email('auth.staff_invite', user, '/reset-password',
                        uid, token, role=role_label, invited_by=invited_by)

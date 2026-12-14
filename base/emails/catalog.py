@@ -1,12 +1,14 @@
 """Every transactional email template, with fake sample facts per market for previews and tests.
-Sample data is invented (example.com, 555 numbers); never a real person."""
+Sample data is invented (example.com addresses, sample names); never a real person. Links use the
+market's real host (base.emails.links), so a sample sent from QA opens QA."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Callable
 
-from .render_types import Money, Phone
+from .links import console_link, web_link
+from .render_types import Money
 
 
 @dataclass(frozen=True)
@@ -27,7 +29,8 @@ def _m(market, inr, usd):
 
 
 _WHEN = datetime(2027, 11, 30, 14, 5, tzinfo=timezone.utc)
-_LINK = 'https://app.example.com/link?uid=MQ&token=sample-token'
+def _link(market):
+    return web_link(market, '/reset-password') + '?uid=MQ&token=sample-token'
 
 
 def _receipt_sample(market):
@@ -52,10 +55,11 @@ def _receipt_sample(market):
 
 
 CATALOG = {e.key: e for e in (
-    Email('auth.verify_email', 'auth_verify_email', lambda m: {'link': _LINK}),
-    Email('auth.password_reset', 'auth_password_reset', lambda m: {'link': _LINK, 'minutes': 120}),
+    Email('auth.verify_email', 'auth_verify_email', lambda m: {
+        'link': web_link(m, '/verify-email') + '?uid=MQ&token=sample-token'}),
+    Email('auth.password_reset', 'auth_password_reset', lambda m: {'link': _link(m), 'minutes': 120}),
     Email('auth.staff_invite', 'auth_staff_invite', lambda m: {
-        'link': _LINK, 'role': 'Support agent', 'invited_by': Phone('+15550000123')}),
+        'link': _link(m), 'role': 'Support agent', 'invited_by': 'Priya S., Super admin'}),
     Email('security.password_changed', 'security_password_changed', lambda m: {'when': _WHEN}),
     Email('security.mfa_reset', 'security_mfa_reset', lambda m: {'when': _WHEN}),
     Email('driver.statement', 'driver_statement', lambda m: {
@@ -74,17 +78,17 @@ CATALOG = {e.key: e for e in (
     Email('driver.kyc_rejected', 'driver_kyc_rejected', lambda m: {
         'reason': 'The driving licence photo is blurred.'}),
     Email('fleet.partner_invite', 'fleet_partner_invite', lambda m: {
-        'link': _LINK, 'fleet_name': 'Sample Fleet Co'}),
+        'link': _link(m), 'fleet_name': 'Sample Fleet Co'}),
     Email('reports.city_ops_daily', 'reports_city_ops_daily', lambda m: {
         'city': 'Boise' if m == 'US' else 'Hyderabad', 'date': date(2027, 11, 30),
         'completed': 120, 'cancelled': 9, 'fares': _m(m, '21400', '2140.00'), 'refunds': _m(m, '300', '30.00'),
-        'sos': 0, 'link': 'https://console.example.com/reports'},
+        'sos': 0, 'link': console_link(m, '/reports')},
         rows=(('completed', 'completed'), ('cancelled', 'cancelled'), ('fares', 'fares'), ('refunds', 'refunds'),
               ('sos', 'sos'))),
     Email('approvals.waiting', 'approvals_waiting', lambda m: {
         'ref': 'APR-271130-SAMP', 'action': 'Refund issued by finance',
         'place': 'United States' if m == 'US' else 'India', 'amount': _m(m, '450', '18.00'),
-        'raised': _WHEN, 'link': 'https://console.example.com/approvals'},
+        'raised': _WHEN, 'link': console_link(m, '/approvals')},
         rows=(('place', 'place'), ('amount', 'amount'), ('raised', 'raised'))),
     Email('commission.increase_notice', 'commission_increase_notice', lambda m: {
         'effective_date': date(2027, 12, 1), 'scope': 'Boise' if m == 'US' else 'Hyderabad',

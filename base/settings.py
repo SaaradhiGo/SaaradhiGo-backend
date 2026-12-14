@@ -1012,6 +1012,8 @@ IS_PRODUCTION = ENVIRONMENT.strip().lower() == 'production'
 # supported market. Other markets' cities, zones, riders, drivers and trips are refused, and
 # `check_deployment_markets` fails a deploy whose database holds them (base/deployment_markets.py).
 DEPLOYMENT_MARKETS = os.environ.get('DEPLOYMENT_MARKETS', '')
+# The market a regional deployment serves (infra sets it); email links use its host (base.emails.links).
+DEPLOY_MARKET = os.environ.get('DEPLOY_MARKET', '').strip().upper()
 # Every market's hosts as JSON, overriding the built-in list for this ENVIRONMENT (markets.json).
 MARKETS_DIRECTORY = os.environ.get('MARKETS_DIRECTORY', '')
 def _check_markets():

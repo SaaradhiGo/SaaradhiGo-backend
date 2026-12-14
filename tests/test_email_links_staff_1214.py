@@ -30,6 +30,8 @@ def environment(settings):
         settings.ENVIRONMENT = env
         settings.IS_PRODUCTION = env == 'production'
         settings.MARKETS_DIRECTORY = ''
+        settings.DEPLOYMENT_MARKETS = ''
+        settings.DEPLOY_MARKET = '' if env == 'production' else 'IN'  # QA's infra sets IN
         settings.FRONTEND_URL = 'https://frontend.example.com'
     return _set
 
@@ -135,3 +137,42 @@ def test_inviter_label_is_name_and_role_never_a_phone(geo):
     actor.save(update_fields=['full_name'])
     label = inviter_label(actor)
     assert actor.phone_number[-4:] not in label and 'administrator' in label
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('deploy,phone', [('US', 'inv-abc123'), ('US', '+919810000001'),
+                                          ('IN', '+12085550101'), ('IN', 'inv-def456')])
+def test_a_single_market_deployment_links_to_its_own_host(deploy, phone, environment, captured, settings):
+    """Review of #388: an email-only invite (placeholder phone) or a staff member with the other
+    country's number still gets this deployment's host, where their token exists."""
+    from django.contrib.auth import get_user_model
+
+    environment('production')
+    settings.DEPLOY_MARKET = deploy
+    user = get_user_model().objects.create(phone_number=phone, username=phone, email='staff@example.com',
+                                           role='admin', is_staff=True)
+    auth_email.send_account_invite(user=user, uid='u1', token='t1', role_label='an operator', invited_by='P, R')
+    web = HOSTS[('production', deploy)][0]
+    assert f'{web}/reset-password?uid=u1&token=t1' in captured[0]['body']
+
+
+@pytest.mark.django_db
+def test_approval_with_no_country_links_to_the_deployments_console(environment, settings, monkeypatch,
+                                                                    django_capture_on_commit_callbacks):
+    import base.refs
+    import servers.approvals.describe as describe
+    import servers.approvals.service as service
+
+    environment('production')
+    settings.DEPLOY_MARKET = 'US'
+    sent = []
+    monkeypatch.setattr(base.refs, 'approval_ref', lambda row: 'APR-1')
+    monkeypatch.setattr(service, 'action_for', lambda key: SimpleNamespace(description='Refund'))
+    monkeypatch.setattr(describe, 'place_name', lambda code: 'Place')
+    monkeypatch.setattr(service, '_possible_checkers', lambda row: [SimpleNamespace(pk=7)])
+    monkeypatch.setattr('base.emails.send_to_user', lambda key, user, facts, country=None: sent.append(facts))
+    row = SimpleNamespace(pk=1, action_key='x', scope_node=None, country='', amount=None, currency='',
+                          requested_at=datetime.now(timezone.utc))
+    with django_capture_on_commit_callbacks(execute=True):
+        service._email_checkers(row)
+    assert sent[0]['link'] == 'https://admin.saaradhigo.com/ops/approvals'

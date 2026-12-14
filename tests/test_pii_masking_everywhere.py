@@ -490,7 +490,7 @@ def _ids(world):
         # Platform Settings (module 15) and the audit viewer.
         'city_code': 'IN-TG-HYD', 'key': _platform_flag().key,
         'entry_id': AdminAuditLog.objects.order_by('id').first().id,
-        'shift_id': 999999,
+        'shift_id': 999999, 'export_id': 999999,
     }
 
 
@@ -515,6 +515,10 @@ INVENTORY = {
     # The vehicle catalogue (10 Nov): makes and models, no person.
     'api/v1/driver/admin/vehicle-catalogue/': False,
     # Toll claims (step 3, 29 Nov): the driver's name (masked by key); the receipt is a signed link.
+    # Counts and column names only. The download is the Board's full file by design (privacy.manage,
+    # India, audited: tests/test_gig_worker_export_1214.py); swept here against a missing export.
+    'api/v1/driver/admin/gig-worker-exports/': False,
+    'api/v1/driver/admin/gig-worker-exports/<int:export_id>/download/': False,
     'api/v1/driver/admin/toll-claims/': True,
     'api/v1/driver/admin/toll-claims/<int:claim_id>/receipt/': False,
     'api/v1/driver/admin/<int:driver_id>/vehicles/': False,

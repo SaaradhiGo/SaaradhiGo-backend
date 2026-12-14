@@ -27,7 +27,7 @@ def test_no_job_before_the_production_deploys_can_be_skipped_on_main():
         assert 'refs/heads/dev' not in cond and "event_name == 'push'" not in cond, job
 
 
-@pytest.mark.parametrize('job', ['deploy', 'deploy-railway'])
+@pytest.mark.parametrize('job', ['deploy'])
 def test_production_always_needs_the_full_suite(job):
     # No reuse for production: the jobs need the suite and the Postgres checks, and their condition
     # is the plain one (implicit success of every need), so a skipped suite blocks the deploy.

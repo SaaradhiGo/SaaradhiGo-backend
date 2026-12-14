@@ -604,9 +604,24 @@ jobs:
           done
           [ "$ID" != "None" ] || { echo "::error::no worker instance in service"; exit 1; }
           REGISTRY="${IMAGE%%/*}"
+          # 14 Dec: rebuild backend.env from SSM first. user_data writes it only at boot, so a setting
+          # added since (e.g. ADMIN_ACCESS_STRICT) would be missing and a boot guard would fail migrate.
+          # DB_PASSWORD (from Secrets Manager at boot) is carried over from the current file.
+          cat > /tmp/migrate.sh <<EOF
+          set -e
+          umask 077
+          E=/etc/saaradhigo/backend.env
+          aws ssm get-parameters-by-path --region $AWS_REGION --path "$SSM/backend/" --with-decryption --recursive --query 'Parameters[*].[Name,Value]' --output text | while IFS=\$'\\t' read -r name value; do echo "\${name##*/}=\$value"; done > \$E.new
+          grep '^DB_PASSWORD=' \$E >> \$E.new
+          mv \$E.new \$E
+          aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY
+          docker run --rm --env-file \$E $IMAGE python manage.py migrate --noinput
+          docker run --rm --env-file \$E $IMAGE python manage.py check_deployment_markets
+          docker run --rm --env-file \$E $IMAGE python manage.py sync_role_permissions
+          EOF
+          jq -R -s '{commands: (split("\n") | map(sub("^ +"; "")) | map(select(length > 0)))}' /tmp/migrate.sh > /tmp/migrate.json
           CMD=$(aws ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript --timeout-seconds 1800 \
-            --parameters "commands=[\"set -e\",\"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py migrate --noinput\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py check_deployment_markets\",\"docker run --rm --env-file /etc/saaradhigo/backend.env $IMAGE python manage.py sync_role_permissions\"]" \
-            --query Command.CommandId --output text)
+            --parameters file:///tmp/migrate.json --query Command.CommandId --output text)
           STATUS=Pending
           for _ in $(seq 1 180); do
             sleep 10
@@ -646,35 +661,3 @@ jobs:
             rollout "$PREVIOUS" && echo "rolled back to $PREVIOUS" >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 1
-
-  deploy-railway:
-    name: deploy production (Railway PROD, Singapore)
-    needs: [test, lint, postgres-concurrency, infra-validate, secret-scan]
-    # 17 Nov (owner brief, production round 1): PROD runs on Railway. Same gate as the AWS job:
-    # only a push to main (a dev -> main release), only after every check passes, only while the
-    # repository variable PRODUCTION_DEPLOY_ENABLED is 'true', and only through the GitHub
-    # `production` environment (limited to main), which holds the PROD project token.
-    # Railway itself has no deployment trigger on PROD, so nothing else can deploy it.
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      vars.PRODUCTION_DEPLOY_ENABLED == 'true'
-    environment: production
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    concurrency:
-      group: railway-prod-backend
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - name: release backup (7 daily + 2 weekly kept), then runtime settings
-        env:
-          RAILWAY_PROD_TOKEN: ${{ secrets.RAILWAY_PROD_TOKEN }}
-        run: python .github/scripts/railway_runtime.py .github/railway/prod-runtime.json "$GITHUB_SHA"
-      - name: backend (runs migrations first), then worker and beat
-        env:
-          RAILWAY_PROD_TOKEN: ${{ secrets.RAILWAY_PROD_TOKEN }}
-        run: >-
-          python .github/scripts/railway_deploy.py "$GITHUB_SHA"
-          91df0207-fd8c-4957-ab9c-08f1cc181d3e
-          77efcf7a-b19b-4949-aea2-a34e350388cd
-          f53478f4-9d55-4fa5-ad21-573eaddc4a99

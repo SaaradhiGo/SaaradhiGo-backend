@@ -62,6 +62,8 @@ resource "aws_ssm_parameter" "backend" {
     NOTIFY_WEBHOOK_BASE_URL = "https://${local.api_host}"
     # 14 Nov: which market this regional deployment serves (riders and drivers are routed by it).
     DEPLOY_MARKET = upper(var.market)
+    # AUDIT §18 #1: no unscoped legacy access; the settings boot guard refuses false.
+    ADMIN_ACCESS_STRICT = "true"
     # Email through SES Mumbai with the instance role (no stored key); sender by recipient's market.
     EMAIL_BACKEND         = "base.email.backend.SesEmailBackend"
     SES_AWS_REGION        = "ap-south-1"
@@ -174,7 +176,11 @@ resource "aws_launch_template" "role" {
 }
 
 resource "aws_autoscaling_group" "role" {
-  for_each                  = local.roles
+  for_each = local.roles
+
+  # Instances read SSM at boot (user_data): create the parameters first on a fresh build.
+  depends_on = [aws_ssm_parameter.backend, aws_ssm_parameter.web]
+
   name                      = "${local.name}-${each.key}"
   min_size                  = each.value.min
   max_size                  = each.value.max

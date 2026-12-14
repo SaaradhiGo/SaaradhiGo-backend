@@ -34,6 +34,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # A configuration that should boot: production-shaped, nothing unsafe.
 _SAFE_PRODUCTION_ENV = {
     'ENVIRONMENT': 'production',
+    'ADMIN_ACCESS_STRICT': 'true',
     'DEBUG_ENV': 'False',
     'DJANGO_SECRET_KEY': 'rehearsal-only-not-a-real-key',
     'ALLOWED_HOSTS': 'api.example.in',
@@ -350,3 +351,11 @@ def test_the_qa_go_online_bypass_is_off_unless_set():
         assert requirements_bypass_allowed() is False
     with override_settings(QA_SIM_DRIVERS_SKIP_REQUIREMENTS=True, IS_PRODUCTION=False):
         assert requirements_bypass_allowed() is True
+
+
+def test_admin_access_not_strict_is_refused_in_production():
+    """AUDIT §18 #1: with strict off, an unmigrated operator keeps unscoped access everywhere."""
+    rc, out = _boot(ADMIN_ACCESS_STRICT='false')
+
+    assert rc != 0, 'production booted with ADMIN_ACCESS_STRICT=false'
+    assert 'ADMIN_ACCESS_STRICT is false' in out

@@ -27,7 +27,8 @@ MARKETS = ('IN', 'US')
 
 #: Emails to staff: their "Questions?" line names the internal support contact, never the app's Help.
 STAFF_KEYS = frozenset({'auth.staff_invite', 'approvals.waiting', 'reports.daily_summary',
-                        'reports.city_ops_daily', 'security.mfa_reset'})
+                        'reports.city_ops_daily', 'security.mfa_reset',
+                        'fleet.partner_invite'})  # partners use the console (owner, 14 Dec)
 
 
 @dataclass(frozen=True)

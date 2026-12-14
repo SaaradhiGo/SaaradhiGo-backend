@@ -38,7 +38,6 @@ goes out with a bare token and an instruction, which is ugly but recoverable
 import logging
 
 from django.conf import settings
-from django.core.mail import EmailMultiAlternatives, get_connection
 
 logger = logging.getLogger(__name__)
 
@@ -291,72 +290,12 @@ def with_entity_footer(body, html, market):
 
 
 def send_message(*, to, subject, body, html=None, attachments=None, country=None):
-    """Hand one message to the configured backend. Returns (sent, reason).
+    """Hand one message to the mail backend through the notifications module's way out
+    (`servers.notifications.direct.email.send_email`). Returns (sent, reason); never raises."""
+    from servers.notifications.direct.email import send_email
 
-    THE ONE WAY OUT
-    ---------------
-    This is the only place in the codebase that may call `message.send()`.
-    Receipt email used to build its own `EmailMultiAlternatives` in
-    `servers/ride/receipts.py` and send it directly, which meant it was
-    governed by neither `delivery_is_configured()` nor
-    `AUTH_EMAIL_ALLOWLIST`. The consequence was not theoretical: QA pointed
-    at real SES, with a real customer address in a restored dump, would have
-    emailed that person a GST receipt for a test trip. "An empty QA allowlist
-    blocks all outbound email" is only true if every sender comes through
-    here.
-
-    `attachments` is a list of (filename, content, mimetype) tuples, which is
-    what a receipt PDF needs. Never raises; the reason is returned so a caller
-    with somewhere to record it (Receipt.send_failure_reason) can.
-    """
-    allowed, why = recipient_allowed(to)
-    if allowed and email_suppressed(to):
-        # 13 Nov: SES reported a hard bounce or a complaint for this address (SNS webhook).
-        allowed, why = False, 'suppressed after a bounce or complaint'
-    if not allowed:
-        # The address is NOT logged, for the same reason as below.
-        logger.warning(
-            'auth_email_blocked reason=%s subject=%r — the message was NOT '
-            'sent. Set AUTH_EMAIL_ALLOWLIST to permit a test recipient.',
-            why, subject,
-        )
-        return False, f'blocked: {why}'
-
-    ok, reason = delivery_is_configured()
-    if not ok:
-        # The address is NOT logged. An auth log that lists the addresses it
-        # failed to reach is an account list.
-        logger.error(
-            'auth_email_undeliverable reason=%s subject=%r — the message was '
-            'NOT sent. Configure EMAIL_BACKEND/EMAIL_HOST/DEFAULT_FROM_EMAIL.',
-            reason, subject,
-        )
-        return False, f'undeliverable: {reason}'
-
-    # Every message names the entity operating the recipient's market (13 Nov).
-    market = _market_of(to, country)
-    body, html = with_entity_footer(body, html, market)
-
-    try:
-        message = EmailMultiAlternatives(
-            subject=subject,
-            body=body,
-            from_email=_from_address(market),
-            to=[to],
-            connection=get_connection(fail_silently=False),
-        )
-        if html:
-            message.attach_alternative(html, 'text/html')
-        for attachment in attachments or ():
-            message.attach(*attachment)
-        message.send(fail_silently=False)
-        return True, ''
-    except Exception as exc:  # noqa: BLE001
-        logger.error(
-            'auth_email_send_failed subject=%r error=%s: %s',
-            subject, type(exc).__name__, exc,
-        )
-        return False, f'{type(exc).__name__}: {exc}'[:512]
+    return send_email(to=to, subject=subject, body=body, html=html, attachments=attachments,
+                      country=country)
 
 
 def _send(*, to, subject, body, html=None, country=None):

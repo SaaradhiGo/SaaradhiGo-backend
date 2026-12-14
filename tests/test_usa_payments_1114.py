@@ -167,7 +167,7 @@ def test_a_receipt_email_is_in_the_message_log_even_when_not_sent(world):
     receipt = Receipt.objects.create(trip_id=trip, user_id=world['rider'], receipt_number='SG-TEST-1',
                                      total_fare=Decimal('18.40'), gst_amount=Decimal('0'), currency='USD',
                                      sent_to_email='rider@example.test', html_body='<p>x</p>')
-    with mock.patch('servers.ride.receipts.send_message', return_value=(False, 'email is not configured')):
+    with mock.patch('servers.ride.receipts.send_email', return_value=(False, 'email is not configured')):
         _send_receipt_email(receipt)
     row = NotificationMessage.objects.get(template_key='trip_receipt')
     assert row.channel == 'email' and row.status == 'failed' and 'not configured' in row.last_error

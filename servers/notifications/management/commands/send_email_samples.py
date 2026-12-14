@@ -5,7 +5,7 @@ default; --keys limits it to some templates). Never in production. Prints counts
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from base.auth_email import send_message
+from servers.notifications.direct.email import send_email
 from base.emails.catalog import CATALOG
 from base.emails.render import render
 
@@ -35,8 +35,8 @@ class Command(BaseCommand):
             for market in ('IN', 'US'):
                 r = render(key, country=market, language='en', facts=spec.sample(market))
                 for to in inboxes:
-                    ok, reason = send_message(to=to, subject=f'[{prefix}] {key} {market}', body=r.text,
-                                              html=r.html, country=market)
+                    ok, reason = send_email(to=to, subject=f'[{prefix}] {key} {market}', body=r.text,
+                                            html=r.html, country=market)
                     sent, failed = sent + ok, failed + (not ok)
                     if not ok:
                         self.stderr.write(f'{key} {market}: not sent ({reason.split(":")[0]})')

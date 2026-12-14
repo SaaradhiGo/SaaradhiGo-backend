@@ -47,6 +47,7 @@ def test_the_dlt_export_lists_direct_and_pipeline_sms(tmp_path):
 
 def test_msg91_gets_the_flow_and_variables_and_refuses_drift(settings):
     from integrations.sms import direct
+    from servers.notifications.direct.sms import dlt_registration
     from servers.notifications.providers.base import PermanentProviderError
 
     settings.SMS_DIRECT_PROVIDERS = {'IN': 'msg91', 'US': 'twilio'}
@@ -56,12 +57,13 @@ def test_msg91_gets_the_flow_and_variables_and_refuses_drift(settings):
     with mock.patch('integrations.sms.msg91.requests.post',
                     return_value=_resp(200, {'type': 'success', 'message': 'req-1'})) as post:
         assert direct.send('+919700000010', sms_templates.render('otp', otp='482913'), 'otp',
-                           {'otp': '482913'}) == 'req-1'
+                           {'otp': '482913'}, dlt_registration('+919700000010', 'otp')) == 'req-1'
     body = post.call_args.kwargs['json']
     assert body['template_id'] == 'flow-otp'
     assert body['recipients'] == [{'mobiles': '919700000010', 'otp': '482913'}]
     with pytest.raises(PermanentProviderError):
-        direct.send('+919700000010', 'Your code is 482913', 'otp', {'otp': '482913'})
+        direct.send('+919700000010', 'Your code is 482913', 'otp', {'otp': '482913'},
+                    dlt_registration('+919700000010', 'otp'))
     with pytest.raises(PermanentProviderError):
         direct.send('+919700000010', sms_templates.render('oncall_page', ref='SOS-1'), 'oncall_page',
                     {'ref': 'SOS-1'})        # no flow id for this kind yet
@@ -69,7 +71,7 @@ def test_msg91_gets_the_flow_and_variables_and_refuses_drift(settings):
 
 @pytest.mark.django_db
 def test_the_sign_in_code_goes_through_the_market_provider(settings):
-    from base.utils import send_otp_via_sns, stash_sms_message
+    from servers.notifications.direct.sms import send_sms_task as send_otp_via_sns, stash_sms_message
 
     settings.SMS_DIRECT_PROVIDERS = {'US': 'twilio'}
     settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN = 'ACtest', 'test-token'
@@ -77,7 +79,7 @@ def test_the_sign_in_code_goes_through_the_market_provider(settings):
     ref = stash_sms_message(sms_templates.render('otp', otp='111222'), kind='otp', values={'otp': '111222'})
     with mock.patch('integrations.sms.twilio.requests.post',
                     return_value=_resp(201, {'sid': 'SM1', 'status': 'queued'})) as post, \
-            mock.patch('base.utils.get_sns_client') as sns:
+            mock.patch('servers.notifications.direct.sms.get_sns_client') as sns:
         result = send_otp_via_sns.apply(args=['+12125550142', ref]).get()
     assert result == {'success': True, 'message_id': 'SM1'}
     assert post.call_args.kwargs['data']['Body'].startswith('Your OTP for SaaradhiGo is 111222')

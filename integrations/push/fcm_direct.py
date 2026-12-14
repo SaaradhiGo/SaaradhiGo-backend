@@ -1,11 +1,10 @@
-"""Direct FCM push through firebase_admin: the sender `servers.auth_user.services` uses.
+"""Direct FCM push through firebase_admin: the sender `servers.notifications.direct.push` uses.
 
 This is the OLD direct-push path (ride offers, SOS, safety), moved behind `integrations/` so no
-business module imports the vendor SDK. BEHAVIOUR IS UNCHANGED: the app is initialised once, at
-import of `servers.auth_user.services`, from FIREBASE_CREDENTIALS_JSON (or the credentials file),
+business module imports the vendor SDK. The app is initialised once, at import of
+`servers.notifications.direct.push`, from FIREBASE_CREDENTIALS_JSON (or the credentials file),
 and with no credentials push is disabled and `is_initialised()` is False. The notifications
-module's `FcmPush` adapter shares this same app. Rewiring this path onto the notifications
-pipeline is the separate app catch-up backend item.
+module's `FcmPush` adapter shares this same app.
 
 The business layer sees only: `ensure_initialised()`, `is_initialised()`, `send()` and the typed
 errors `InvalidTokenError` and `QuotaExceededError`.

@@ -30,7 +30,7 @@ def without_test_phones(settings):
 # Bypass behaviour when enabled
 # -------------------------------------------------------------------------
 
-@patch('servers.auth_user.views.send_otp_via_sns.delay')
+@patch('servers.notifications.direct.sms.send_sms_task.delay')
 def test_request_otp_skips_sns_for_test_phone(mock_send, api_client, with_test_phone):
     """A configured test phone must NOT trigger an SNS send (saves AWS
     bill + lets QA work offline)."""
@@ -76,7 +76,7 @@ def test_login_with_test_phone_wrong_otp_still_fails(api_client, with_test_phone
     assert resp.status_code == 400
 
 
-@patch('servers.auth_user.views.send_otp_via_sns.delay')
+@patch('servers.notifications.direct.sms.send_sms_task.delay')
 def test_test_phone_bypasses_otp_request_throttle(mock_send, api_client, with_test_phone):
     """QA needs to iterate fast — burst-throttle must NOT apply to test
     phones. Three OTP requests inside the 30-second burst window all
@@ -94,7 +94,7 @@ def test_test_phone_bypasses_otp_request_throttle(mock_send, api_client, with_te
 # Production-default behaviour (empty TEST_PHONE_NUMBERS)
 # -------------------------------------------------------------------------
 
-@patch('servers.auth_user.views.send_otp_via_sns.delay')
+@patch('servers.notifications.direct.sms.send_sms_task.delay')
 def test_real_phone_still_calls_sns(mock_send, api_client, without_test_phones):
     """Without the bypass enabled, a non-listed phone exercises the
     normal SNS path."""
@@ -110,7 +110,7 @@ def test_real_phone_still_calls_sns(mock_send, api_client, without_test_phones):
     assert resp.json()['data']['task_id'] != 'test-phone-no-sms'
 
 
-@patch('servers.auth_user.views.send_otp_via_sns.delay')
+@patch('servers.notifications.direct.sms.send_sms_task.delay')
 def test_phone_not_in_list_does_not_bypass(mock_send, api_client, with_test_phone):
     """Bypass is exact-match only — a phone NOT in TEST_PHONE_NUMBERS
     must still go through SNS even when other phones are configured."""
@@ -136,7 +136,7 @@ def test_real_phone_subject_to_throttle(settings, api_client, without_test_phone
             'otp_request_burst': '2/min',
         },
     }
-    with patch('servers.auth_user.views.send_otp_via_sns.delay') as mock_send:
+    with patch('servers.notifications.direct.sms.send_sms_task.delay') as mock_send:
         mock_send.return_value = 't'
         results = []
         for _ in range(5):

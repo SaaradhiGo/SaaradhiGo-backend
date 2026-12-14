@@ -511,7 +511,7 @@ def _enqueue_offer_pushes(driver_ids, trip_id, rider_name, offer=None):
     Notification failure is swallowed: a push is not allowed to fail the
     dispatch state machine.
     """
-    from servers.auth_user.services import send_push_notification_task
+    from servers.notifications.direct.push import send_push_notification_task
     from servers.driver.models import Driver
 
     if not driver_ids:

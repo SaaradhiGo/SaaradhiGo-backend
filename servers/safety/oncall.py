@@ -66,12 +66,11 @@ def _sms(phone, text, ref_name=''):
     if mode() != 'live':
         return 'sms-sink'
     try:
-        from base.utils import send_otp_via_sns, stash_sms_message
+        from servers.notifications.direct.sms import send_sms
 
-        from django.conf import settings as _settings
-        send_otp_via_sns.apply_async((phone, stash_sms_message(
-            text, ttl=3600, kind='oncall_page' if ref_name else '', values={'ref': ref_name})),
-            **_settings.SAFETY_TASK_OPTIONS)   # an on-call page goes on the safety queue
+        # An on-call page goes on the safety queue.
+        send_sms(phone, text, kind='oncall_page' if ref_name else '', values={'ref': ref_name},
+                 ttl=3600, safety=True)
         return 'sms'
     except Exception:  # noqa: BLE001
         logger.exception('oncall: sms failed')

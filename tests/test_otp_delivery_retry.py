@@ -25,7 +25,7 @@ import pytest
 from botocore.exceptions import BotoCoreError, ClientError
 from celery.exceptions import Retry
 
-from base import utils as base_utils
+from servers.notifications.direct import sms as base_utils
 
 
 def _client_error(code):
@@ -64,8 +64,8 @@ def _run(monkeypatch, client):
     def _retry(exc=None, **kw):
         raise Retry(str(exc))
 
-    monkeypatch.setattr(base_utils.send_otp_via_sns, 'retry', _retry)
-    return base_utils.send_otp_via_sns
+    monkeypatch.setattr(base_utils.send_sms_task, 'retry', _retry)
+    return base_utils.send_sms_task
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ def test_the_task_is_configured_to_retry_at_all():
     Without max_retries, `self.retry()` raises MaxRetriesExceeded on the first
     call and the raising above would be worse than the swallowing it replaced.
     """
-    task = base_utils.send_otp_via_sns
+    task = base_utils.send_sms_task
     assert task.max_retries and task.max_retries >= 1, (
         'send_otp_via_sns has no retry budget, so raising would fail immediately'
     )
@@ -189,10 +189,10 @@ def test_a_retry_signal_is_never_swallowed_into_a_success(monkeypatch):
         calls['n'] += 1
         raise Retry(str(exc))
 
-    monkeypatch.setattr(base_utils.send_otp_via_sns, 'retry', _retry)
+    monkeypatch.setattr(base_utils.send_sms_task, 'retry', _retry)
 
     with pytest.raises(Retry):
-        base_utils.send_otp_via_sns.run('+919999000001', base_utils.stash_sms_message('msg'))
+        base_utils.send_sms_task.run('+919999000001', base_utils.stash_sms_message('msg'))
 
     assert calls['n'] == 1, (
         f'retry was invoked {calls["n"]} times for one failure; the Retry signal '
@@ -215,7 +215,7 @@ def test_the_sos_path_uses_the_same_task():
     assert src is not None
     import inspect
     body = inspect.getsource(sos_tasks)
-    assert 'send_otp_via_sns' in body, (
-        'SOS no longer uses send_otp_via_sns; check that whatever replaced it '
+    assert 'send_sms(' in body, (
+        'SOS no longer uses the direct SMS task; check that whatever replaced it '
         'retries transient failures rather than reporting success'
     )

@@ -136,7 +136,7 @@ def test_the_test_phone_bypass_sends_no_sms(client):
     is enforced rather than hoped for: a pilot that bills an SMS per QA run is
     a pilot nobody runs acceptance drills on.
     """
-    with patch('servers.auth_user.views.send_otp_via_sns') as sns:
+    with patch('servers.notifications.direct.sms.send_sms_task') as sns:
         response = _request_otp(client)
 
     assert response.status_code == 200
@@ -151,7 +151,7 @@ def test_the_test_phone_bypass_sends_no_sms(client):
 def test_a_real_phone_still_goes_through_sns(client):
     """The control. With no bypass configured the OTP is generated and sent,
     and the cache is still populated before the send."""
-    with patch('servers.auth_user.views.send_otp_via_sns') as sns:
+    with patch('servers.notifications.direct.sms.send_sms_task') as sns:
         sns.delay.return_value = 'task-1'
         response = _request_otp(client, phone='+919888000002')
 

@@ -22,7 +22,7 @@ def dispatch_sos(self, sos_id):
          'admin' in every city, which paged Austin for Hyderabad. Reuses the
          async push facade so we don't block.
       2. SMS to the caller's emergency_contact (if set), via the
-         existing SNS helper. Best-effort.
+         notifications module's direct SMS. Best-effort.
       3. (Future) Real-time event on /ops/sos/live WebSocket — wired
          when the ops console is built.
 
@@ -69,21 +69,15 @@ def dispatch_sos(self, sos_id):
     try:
         emergency = getattr(event.user, 'emergency_contact', None) if event.user else None
         if emergency:
-            from base.utils import send_otp_via_sns, stash_sms_message
-            # The task takes a reference, never the text (base.utils explains).
+            from servers.notifications.direct.sms import send_sms
             from base import sms_templates
             # First name only: the frozen label can be a full name or a phone number.
             from servers.sharing.services import first_name
             values = {'name': first_name(getattr(event.user, 'full_name', ''), 'A SaaradhiGo user'),
                       'sos_id': event.id}
-            from django.conf import settings as _settings
-            send_otp_via_sns.apply_async((
-                emergency,
-                stash_sms_message(
-                    sms_templates.render('sos_emergency', **values),
-                    ttl=SOS_SMS_TTL_SECONDS, kind='sos_emergency', values=values,
-                ),
-            ), **_settings.SAFETY_TASK_OPTIONS)   # the SOS text goes on the safety queue too
+            # The SOS text goes on the safety queue too.
+            send_sms(emergency, sms_templates.render('sos_emergency', **values),
+                     kind='sos_emergency', values=values, ttl=SOS_SMS_TTL_SECONDS, safety=True)
             logger.warning(
                 f"dispatch_sos[{sos_id}]: SMS queued to emergency contact"
             )

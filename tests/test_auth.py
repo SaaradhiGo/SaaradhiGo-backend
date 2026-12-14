@@ -2,7 +2,7 @@ import pytest
 from django.core.cache import cache
 from unittest.mock import patch
 
-@patch('servers.auth_user.views.send_otp_via_sns.delay')
+@patch('servers.notifications.direct.sms.send_sms_task.delay')
 def test_request_otp(mock_send, api_client):
     mock_send.return_value = "dummy-task-id"
     url = "/api/v1/auth/otp/"

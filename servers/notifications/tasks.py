@@ -21,6 +21,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import campaign_workflow, config, dispatcher, events, health
+from .direct import push as _direct_push, sms as _direct_sms  # noqa: F401  (registers their tasks)
 from .models import FAILED, QUEUED, SENDING, NotificationMessage
 
 logger = logging.getLogger(__name__)

@@ -30,13 +30,16 @@ def provider_for(phone):
 
 
 def production_sms_missing(phone):
-    """Production, and nothing can text this number: India without the MSG91 key, or another
+    """Production, and nothing can text this number: India without the MSG91 key or OTP ids, or another
     market with no direct provider and AWS SNS not confirmed (17 Nov). False outside production."""
     if not getattr(settings, 'IS_PRODUCTION', False):
         return False
     provider = provider_for(phone)
     if provider == 'msg91':
-        return not getattr(settings, 'MSG91_AUTH_KEY', '')
+        # Sign-in is the only caller, so the OTP template's flow and DLT ids must be set too.
+        flow = (getattr(settings, 'MSG91_FLOW_IDS', None) or {}).get('otp')
+        dlt = (getattr(settings, 'MSG91_DLT_TEMPLATE_IDS', None) or {}).get('otp')
+        return not (getattr(settings, 'MSG91_AUTH_KEY', '') and flow and dlt)
     return not provider and not getattr(settings, 'SNS_LIVE_CONFIRMED', False)
 
 

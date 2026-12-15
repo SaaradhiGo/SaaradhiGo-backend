@@ -52,7 +52,15 @@ def test_qa_still_sends_codes_through_its_usual_path(settings):
     settings.IS_PRODUCTION = True
     settings.SMS_DIRECT_PROVIDERS = {'IN': 'msg91'}
     settings.MSG91_AUTH_KEY = 'test-key'
+    settings.MSG91_FLOW_IDS = {'otp': 'flow-otp'}
+    settings.MSG91_DLT_TEMPLATE_IDS = {'otp': '1707000000000000001'}
     assert production_sms_missing('+919812345670') is False
+    # The key alone is not enough: without the OTP flow or DLT id the code would be dropped.
+    settings.MSG91_FLOW_IDS = {}
+    assert production_sms_missing('+919812345670') is True
+    settings.MSG91_FLOW_IDS = {'otp': 'flow-otp'}
+    settings.MSG91_DLT_TEMPLATE_IDS = {}
+    assert production_sms_missing('+919812345670') is True
     # India is MSG91 only (14 Dec): without its key nothing can text the number, SNS or not.
     settings.MSG91_AUTH_KEY = ''
     settings.SNS_LIVE_CONFIRMED = True

@@ -147,8 +147,8 @@ def _number(text):
     e164 = tail = prefix = None
     if len(digits) >= PHONE_TAIL_DIGITS:
         e164, tail = _phone_parts(digits, had_plus=False, raw=text)
-    elif len(digits) >= MIN_PHONE_PARTIAL:
-        prefix = digits
+    elif len(_national(digits)) >= MIN_PHONE_PARTIAL:
+        prefix = _national(digits)
     # US plates may begin with digits (`7ABC123`), so a short digit string
     # is also tried as a plate prefix. Indexed, and capped by `limit`.
     plate = digits if len(digits) <= MAX_PLATE_PREFIX_DIGITS else None
@@ -166,9 +166,25 @@ def _phone(text):
     if len(digits) >= PHONE_TAIL_DIGITS:
         e164, tail = _phone_parts(digits, had_plus=had_plus, raw=text)
         return Term(raw=text, kind='phone', digits=digits, phone_e164=e164, phone_tail=tail)
-    if len(digits) >= MIN_PHONE_PARTIAL:
-        return Term(raw=text, kind='phone', digits=digits, phone_prefix=digits)
+    national = _national(digits, had_plus)
+    if len(national) >= MIN_PHONE_PARTIAL:
+        return Term(raw=text, kind='phone', digits=digits, phone_prefix=national)
     return Term(raw=text, kind='unsupported', digits=digits)
+
+
+def _national(digits, had_plus=False):
+    """A partial number as its national part: no calling code after a `+`, no trunk `0`.
+
+    The prefix is matched against the last ten digits, which never hold either.
+    """
+    from base.countries import COUNTRIES
+
+    if had_plus:
+        for code in sorted((c.calling_code for c in COUNTRIES.values()), key=len, reverse=True):
+            if digits.startswith(code):
+                digits = digits[len(code):]
+                break
+    return digits.lstrip('0')
 
 
 def _public(text):

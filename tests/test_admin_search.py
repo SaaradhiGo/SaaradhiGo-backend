@@ -879,3 +879,91 @@ def test_postgresql_answers_a_trip_reference_prefix_from_an_index(world):
         finally:
             cursor.execute('RESET enable_seqscan')
     assert 'Index Cond' in plan and 'public_ref' in plan, plan
+
+
+class TestPartialNumbersNeedPiiView:
+    """Review 15 Dec: prefixes stepped against the masked last four would spell numbers out."""
+
+    @pytest.fixture
+    def support(self, geo):
+        """search.phone, no pii.view."""
+        return client_for('support_agent', geo['IN-TG-HYD'])
+
+    def test_stepping_prefixes_finds_nobody_without_pii_view(self, support, world):
+        for prefix in ('9876', '98765', '987654', '9876543', '98765432', '987654321'):
+            response = support.get(DRIVERS, {'q': prefix})
+            assert results(response) == [], prefix
+        response = support.get(DRIVERS, {'q': '+91 98765'})
+        assert results(response) == []
+        assert response.json()['data']['phone_search_status'] == 'full_number_required'
+
+    def test_the_whole_number_still_finds_them(self, support, world):
+        assert ids(support.get(DRIVERS, {'q': '98765 43210'})) == {world['hyd'].id}
+
+    def test_a_short_digit_string_is_still_a_trip_id_without_a_refusal(self, support, world):
+        response = support.get(TRIPS, {'q': str(world['hyd_trip'].id)})
+        assert response.json()['data']['phone_search_status'] == 'allowed'
+
+    def test_with_pii_view_a_prefix_still_finds_them(self, hyd_ops, world):
+        assert ids(hyd_ops.get(DRIVERS, {'q': '98765'})) == {world['hyd'].id}
+
+    @pytest.mark.parametrize('raw, prefix', [
+        ('+91 98765', '98765'), ('+1 512 555', '512555'), ('098765', '98765'), ('0 98765', '98765'),
+    ])
+    def test_a_prefix_drops_the_country_code_and_trunk_zero(self, raw, prefix):
+        assert parse_term(raw).phone_prefix == prefix
+
+    def test_a_prefix_typed_with_the_country_code_finds_them(self, hyd_ops, world):
+        assert ids(hyd_ops.get(DRIVERS, {'q': '+91 98765'})) == {world['hyd'].id}
+
+
+class TestRefusalsAreAudited:
+    def _rows(self):
+        from servers.admin_audit.models import AdminAuditLog
+
+        return list(AdminAuditLog.objects.filter(action='records_searched').order_by('id'))
+
+    def test_a_bad_term_writes_a_row(self, super_admin, world):
+        assert super_admin.get(DRIVERS, {'q': 'x'}).status_code == 400
+        (row,) = self._rows()
+        assert row.after['outcome'] == 'SEARCH_TERM_TOO_SHORT' and row.after['kind'] == 'invalid'
+
+    def test_a_scope_refusal_writes_a_row_without_the_number(self, hyd_ops, world):
+        assert hyd_ops.get(RIDERS, {'q': RIDER_PHONE, 'scope': 'US-TX-AUS'}).status_code == 403
+        (row,) = self._rows()
+        assert row.after['outcome'] == 'SCOPE_NOT_HELD' and row.after['kind'] == 'phone'
+        assert '9000011111' not in json.dumps(row.after)
+
+
+class TestTheTermNeverReachesLogsOrSentry:
+    LINES = (
+        '127.0.0.1:5000 - "GET /api/v1/search/admin/drivers/?q=%2B91%2098765%2043210&limit=6 HTTP/1.1" 200',
+        '127.0.0.1:5000 - "GET /api/v1/search/admin/riders/?scope=IN&q=9876543210 HTTP/1.1" 200',
+        'Unhandled exception on GET /api/v1/search/admin/trips/?q=+919876543210&limit=6',
+    )
+
+    @pytest.mark.parametrize('line', LINES)
+    def test_the_log_filter_redacts_the_query_value(self, line):
+        import logging
+
+        from base.logging_filters import PIIRedactionFilter
+
+        record = logging.LogRecord('uvicorn.access', logging.INFO, __file__, 1, '%s', (line,), None)
+        PIIRedactionFilter().filter(record)
+        out = record.getMessage()
+        assert 'q=***' in out
+        for fragment in ('98765', '43210', '9876543210'):
+            assert fragment not in out, out
+        if 'limit=6' in line:
+            assert 'limit=6' in out  # only the term goes
+
+    def test_the_sentry_scrubber_redacts_the_query_string_and_url(self):
+        from base.sentry_scrub import before_send
+
+        event = {'request': {
+            'url': 'https://api.example.test/api/v1/search/admin/drivers/?q=%2B91%2098765%2043210',
+            'query_string': 'q=9876543210&limit=6',
+        }}
+        body = json.dumps(before_send(event, {}))
+        assert '98765' not in body and '9876543210' not in body
+        assert 'limit=6' in body

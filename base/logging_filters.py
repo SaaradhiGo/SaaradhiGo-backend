@@ -32,6 +32,9 @@ _PII_PATTERNS = [
     (re.compile(r'(?i)(\b(?:otp|code)\b[^\n]{0,60}?)(?<![\d+])\d{4,8}(?!\d)'), r'\1***'),
     # Credentials in a URL query (`?token=`, `&ticket=`), whatever their shape
     (re.compile(r'(?i)([?&](?:token|ticket|access_token|refresh_token)=)[^&\s"\x27]+'), r'\1***'),
+    # A search term in a URL query (`?q=`, also a bare `q=` query string as Sentry holds it):
+    # console search takes phone numbers, so the value never reaches a log or Sentry.
+    (re.compile(r'(?i)((?:^|[?&\s"\x27]|%3F|%26)q=)[^&\s"\x27#]*'), r'\1***'),
     # Bearer tokens
     (re.compile(r'(?i)bearer\s+[A-Za-z0-9._\-]+'), 'Bearer ***'),
     # JWTs out in the open
@@ -74,6 +77,8 @@ _REDACT_KEYS_EXACT = frozenset({
     'rider_label', 'contact_name', 'plate', 'plate_number', 'vehicle_number',
     'registration_number', 'licence_number', 'document_number', 'passport', 'passport_number',
     'ssn', 'id_number',
+    # A console search term (may be a phone number), as a structured key.
+    'q',
     # Celery embeds the full task argument list under these keys, in both
     # `celery.worker.strategy` ("received") and `celery.app.trace`
     # ("succeeded"). Any task may legitimately carry PII in its arguments —

@@ -44,12 +44,14 @@ SEARCHING BY PHONE NEEDS `search.phone`
 A phone lookup confirms whose number it is, so it runs only where the caller
 holds `search.phone` (`payments.scope.paths_for`), inside their read scope. Without
 it the rest of the term still searches and the answer says
-`phone_search_status: "not_permitted"`.
+`phone_search_status: "not_permitted"`. A PARTIAL number also needs `pii.view`
+(else `"full_number_required"`): prefixes plus the masked last four would spell
+whole numbers out one step at a time.
 
 AUDITED, WITHOUT THE TERM
 -------------------------
-Every search writes one `records_searched` audit row (route, kind, length,
-results, scope) and a keyed HMAC of the normalised term (`term_digest`), so
+Every search, refused ones included (bad term, scope not held), writes one
+`records_searched` audit row (route, kind, length, results, outcome, scope) and a keyed HMAC of the normalised term (`term_digest`), so
 "who looked up this number" is answerable without storing the number. App
 logs carry the length and kind only. Rate-limited per operator per route.
 Results are paged (`limit`, `offset`, capped at `MAX_OFFSET`).
@@ -88,6 +90,7 @@ MAX_LIMIT = 25
 MAX_OFFSET = 100
 AUDIT_ACTION = 'records_searched'
 PHONE_PERMISSION = 'search.phone'
+ALLOWED, NOT_PERMITTED, FULL_NUMBER_REQUIRED = 'allowed', 'not_permitted', 'full_number_required'
 
 
 # ---------------------------------------------------------------------------
@@ -130,16 +133,16 @@ def term_digest(term):
     return salted_hmac('servers.search.audit', basis).hexdigest()[:32]
 
 
-def _phone_scope(request):
-    """`(allowed, paths)`: where this caller may search by phone.
+def _held(request, permission):
+    """`(allowed, paths)`: where this caller holds `permission`.
 
-    `paths` None means wherever they may read; a list narrows phone matches to
-    the places `search.phone` is held, further narrowed by `?scope=`.
+    `paths` None means wherever they may read; a list narrows matches to the
+    places it is held, further narrowed by `?scope=`.
     """
     user = request.user
-    if not granted(user, PHONE_PERMISSION)[0]:
+    if not granted(user, permission)[0]:
         return False, []
-    paths = paths_for(user, PHONE_PERMISSION)
+    paths = paths_for(user, permission)
     node = market_node(request)
     if node is not None:
         if paths is None or any(node.path.startswith(p) for p in paths):
@@ -147,6 +150,38 @@ def _phone_scope(request):
         else:
             paths = [p for p in paths if p.startswith(node.path)]
     return paths is None or bool(paths), paths
+
+
+def _phones(request, term, within):
+    """`(Q or None, status)` for the phone part of `term`.
+
+    A whole number needs `search.phone`; a partial one also needs `pii.view`, because
+    stepping prefixes against masked last-four digits would otherwise spell numbers out.
+    `within(paths)` turns held paths into a row filter.
+    """
+    if not term.searches_phones:
+        return None, ALLOWED
+    phone_shaped = term.kind == 'phone' or bool(term.phone_tail)
+    full_ok, full_paths = _held(request, PHONE_PERMISSION)
+    if not full_ok:
+        # A short digit string is a trip id too; only say "no" to something phone-shaped.
+        return None, (NOT_PERMITTED if phone_shaped else ALLOWED)
+    q, status_ = None, ALLOWED
+    exact = Q()
+    if term.phone_e164:
+        exact |= Q(user_id__phone_number=term.phone_e164)
+    if term.phone_tail:
+        exact |= Q(phone_tail=term.phone_tail)
+    if exact:
+        q = exact & within(full_paths)
+    if term.phone_prefix:
+        pii_ok, pii_paths = _held(request, 'pii.view')
+        if pii_ok:
+            partial = Q(phone_tail__startswith=term.phone_prefix) & within(full_paths) & within(pii_paths)
+            q = partial if q is None else q | partial
+        elif term.kind == 'phone':
+            status_ = FULL_NUMBER_REQUIRED
+    return q, status_
 
 
 def _within(paths, field):
@@ -159,17 +194,29 @@ def _within(paths, field):
     return covered
 
 
-def _term_or_response(request):
+def _audit(request, what, after):
+    record_admin_action(
+        request, action=AUDIT_ACTION, target_type='search', target_id=what,
+        after={'route': what, 'offset': _offset(request),
+               'scope': request.query_params.get('scope') or '', **after},
+    )
+
+
+def _term_or_response(request, what):
     try:
         return parse_term(request.query_params.get('q')), None
     except TermError as exc:
+        _audit(request, what, {'kind': 'invalid', 'outcome': exc.code,
+                               'term_len': len((request.query_params.get('q') or '').strip())})
         return None, error_response(
             code=exc.code, message=str(exc), field='q', issue=str(exc),
             status=status.HTTP_400_BAD_REQUEST,
         )
 
 
-def _scope_refused(exc):
+def _scope_refused(request, what, term, exc):
+    _audit(request, what, {'kind': term.kind, 'term_len': term.length,
+                           'term_digest': term_digest(term), 'outcome': 'SCOPE_NOT_HELD'})
     return error_response(
         code='SCOPE_NOT_HELD', message=str(exc), field='scope',
         issue='Requested scope is outside your assignments',
@@ -177,26 +224,22 @@ def _scope_refused(exc):
     )
 
 
-def _answer(request, term, what, rows, next_offset=None, phone_refused=False):
+def _answer(request, term, what, rows, next_offset=None, phone_status=None):
     """The envelope every route returns. Logs and audits length, kind and a digest, never the term."""
     logger.info(
         'admin_search: %s term_len=%d kind=%s results=%d user=%s',
         what, term.length, term.kind, len(rows), getattr(request.user, 'id', None),
     )
-    record_admin_action(
-        request, action=AUDIT_ACTION, target_type='search', target_id=what,
-        after={
-            'route': what, 'kind': term.kind, 'term_len': term.length,
-            'term_digest': term_digest(term), 'results': len(rows),
-            'offset': _offset(request), 'scope': request.query_params.get('scope') or '',
-            'phone_search_status': 'not_permitted' if phone_refused else 'allowed',
-        },
-    )
+    phone_status = phone_status or ALLOWED
+    _audit(request, what, {
+        'kind': term.kind, 'term_len': term.length, 'term_digest': term_digest(term),
+        'results': len(rows), 'outcome': 'ok', 'phone_search_status': phone_status,
+    })
     body = {
         'kind': term.kind,
         'results': mask_for(request.user, rows),
         'next_offset': next_offset,
-        'phone_search_status': 'not_permitted' if phone_refused else 'allowed',
+        'phone_search_status': phone_status,
     }
     return success_response(body, status.HTTP_200_OK)
 
@@ -213,23 +256,6 @@ def _person(user):
     }
 
 
-def _phone_q(term, person='user_id'):
-    """`Q` over the indexed phone lookups.
-
-    `phone_number` is the account's unique column; `phone_tail` is the
-    `RIGHT(phone_number, 10)` annotation the caller adds, matching the
-    `user_phone_tail_idx` expression index.
-    """
-    q = Q()
-    if term.phone_e164:
-        q |= Q(**{f'{person}__phone_number': term.phone_e164})
-    if term.phone_tail:
-        q |= Q(phone_tail=term.phone_tail)
-    if term.phone_prefix:
-        q |= Q(phone_tail__startswith=term.phone_prefix)
-    return q
-
-
 def _city_code(node):
     return node.code if node is not None else None
 
@@ -242,16 +268,16 @@ def _city_code(node):
 @permission_classes([IsAuthenticated, ScopedPermission('trip.read')])
 @throttle_classes([AdminSearchThrottle])
 def admin_search_trips(request):
-    term, refused = _term_or_response(request)
+    term, refused = _term_or_response(request, 'trips')
     if refused:
         return refused
     try:
         trips = scoped_to_request(request, Trip.objects.select_related(
             'status_id', 'zone__geo_node', 'user_id', 'driver_id__user_id',
         ))
-        phone_ok, phone_paths = _phone_scope(request) if term.searches_phones else (False, [])
+        phone_q, phone_status = _phones(request, term, lambda p: _within(p, 'zone__geo_node__path'))
     except ScopeNotHeld as exc:
-        return _scope_refused(exc)
+        return _scope_refused(request, 'trips', term, exc)
     rows, next_offset = [], None
     if term.trip_id is not None and _offset(request) == 0:
         trip = trips.filter(pk=term.trip_id).first()
@@ -260,18 +286,17 @@ def admin_search_trips(request):
     q = None
     if term.trip_ref_prefix:
         q = Q(public_ref__startswith=term.trip_ref_prefix)
-    elif phone_ok:
+    elif phone_q is not None:
         # A rider's phone finds their latest trips (owner task: "find a trip by
         # rider phone"), where the caller holds search.phone; phones stay masked.
-        q = _phone_q(term) & _within(phone_paths, 'zone__geo_node__path')
+        q = phone_q
     if q is not None:
         seen = {r['id'] for r in rows}
         found = (trips.annotate(phone_tail=phone_tail('user_id__phone_number'))
                  .filter(q).exclude(pk__in=seen).order_by('-requested_at', '-id'))
         more, next_offset = _page(request, found, _trip_row)
         rows.extend(more)
-    return _answer(request, term, 'trips', rows, next_offset,
-                   phone_refused=term.searches_phones and not phone_ok)
+    return _answer(request, term, 'trips', rows, next_offset, phone_status)
 
 
 def _trip_row(trip):
@@ -296,17 +321,17 @@ def _trip_row(trip):
 @permission_classes([IsAuthenticated, ScopedPermission('driver.read')])
 @throttle_classes([AdminSearchThrottle])
 def admin_search_drivers(request):
-    term, refused = _term_or_response(request)
+    term, refused = _term_or_response(request, 'drivers')
     if refused:
         return refused
     try:
-        phone_ok, phone_paths = _phone_scope(request) if term.searches_phones else (False, [])
+        phone_q, phone_status = _phones(request, term, lambda p: _within(p, 'home_city__path'))
     except ScopeNotHeld as exc:
-        return _scope_refused(exc)
+        return _scope_refused(request, 'drivers', term, exc)
     rows, next_offset = [], None
     q = Q()
-    if phone_ok:
-        q |= _phone_q(term) & _within(phone_paths, 'home_city__path')
+    if phone_q is not None:
+        q |= phone_q
     if term.name:
         q |= Q(user_id__full_name__icontains=term.name)
     if term.ref_kind == 'driver':
@@ -317,14 +342,13 @@ def admin_search_drivers(request):
                 request, Driver.objects.select_related('user_id', 'home_city'),
             ))
         except ScopeNotHeld as exc:
-            return _scope_refused(exc)
+            return _scope_refused(request, 'drivers', term, exc)
         drivers = (
             drivers.annotate(phone_tail=phone_tail('user_id__phone_number'))
             .filter(q).order_by('-id')
         )
         rows, next_offset = _page(request, drivers, _driver_row)
-    return _answer(request, term, 'drivers', rows, next_offset,
-                   phone_refused=term.searches_phones and not phone_ok)
+    return _answer(request, term, 'drivers', rows, next_offset, phone_status)
 
 
 def _driver_row(driver):
@@ -348,23 +372,18 @@ def _driver_row(driver):
 @permission_classes([IsAuthenticated, ScopedPermission('rider.read')])
 @throttle_classes([AdminSearchThrottle])
 def admin_search_riders(request):
-    term, refused = _term_or_response(request)
+    term, refused = _term_or_response(request, 'riders')
     if refused:
         return refused
     try:
         node = market_node(request)
-        phone_ok, phone_paths = _phone_scope(request) if term.searches_phones else (False, [])
+        phone_q, phone_status = _phones(request, term, lambda p: _riders_within(request, p))
     except ScopeNotHeld as exc:
-        return _scope_refused(exc)
+        return _scope_refused(request, 'riders', term, exc)
     rows, next_offset = [], None
     q = Q()
-    if phone_ok:
-        phone = _phone_q(term)
-        if phone_paths is not None:
-            # Only riders anchored where search.phone is held (the rider rule, narrowed).
-            phone_riders = riders_visible_to(request.user, None, Rider.objects.all(), paths=phone_paths)
-            phone &= Q(pk__in=phone_riders.values('pk'))
-        q |= phone
+    if phone_q is not None:
+        q |= phone_q
     if term.name:
         q |= Q(user_id__full_name__icontains=term.name)
     if term.ref_kind == 'rider':
@@ -381,8 +400,14 @@ def admin_search_riders(request):
             .order_by('-id')
         )
         rows, next_offset = _page(request, riders, _rider_row)
-    return _answer(request, term, 'riders', rows, next_offset,
-                   phone_refused=term.searches_phones and not phone_ok)
+    return _answer(request, term, 'riders', rows, next_offset, phone_status)
+
+
+def _riders_within(request, paths):
+    """Riders anchored under `paths` by the rider rule (None: no narrowing)."""
+    if paths is None:
+        return Q()
+    return Q(pk__in=riders_visible_to(request.user, None, Rider.objects.all(), paths=paths).values('pk'))
 
 
 def _rider_row(rider):
@@ -404,7 +429,7 @@ def _rider_row(rider):
 @permission_classes([IsAuthenticated, ScopedPermission('driver.read')])
 @throttle_classes([AdminSearchThrottle])
 def admin_search_vehicles(request):
-    term, refused = _term_or_response(request)
+    term, refused = _term_or_response(request, 'vehicles')
     if refused:
         return refused
     rows, next_offset = [], None
@@ -414,7 +439,7 @@ def admin_search_vehicles(request):
                 'driver_id__user_id', 'driver_id__home_city',
             ))
         except ScopeNotHeld as exc:
-            return _scope_refused(exc)
+            return _scope_refused(request, 'vehicles', term, exc)
         if kyc_only(request.user):
             # The same queue the driver list shows a KYC Verifier.
             vehicles = vehicles.filter(driver_id__in=Driver.objects.filter(IN_KYC))

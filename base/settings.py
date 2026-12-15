@@ -1032,7 +1032,8 @@ GIG_BOARD_NOTICE_BLOCKS_ONLINE = False
 #: Board-notice languages a native speaker has reviewed; the others read English until listed here.
 GIG_BOARD_NOTICE_REVIEWED_LANGUAGES = ['en']
 #: Stored export files are deleted this many months after their period ends; rows and uploads stay.
-TELANGANA_EXPORT_RETENTION_MONTHS = int(os.environ.get('TELANGANA_EXPORT_RETENTION_MONTHS', '24'))
+#: Read through gig_export.retention_months(): a bad value means 24 and nothing below 24 is used.
+TELANGANA_EXPORT_RETENTION_MONTHS = os.environ.get('TELANGANA_EXPORT_RETENTION_MONTHS', '24')
 
 # Phase 3 (11 Dec): the markets this deployment serves, "IN", "US" or "IN,US" (QA). Unset means every
 # supported market. Other markets' cities, zones, riders, drivers and trips are refused, and

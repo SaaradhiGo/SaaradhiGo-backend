@@ -16,7 +16,7 @@ Owner decisions of 14 Dec 2026, each a setting in `base/settings.py` so counsel 
 | `GIG_EXPORT_REQUIRE_NOTICE` | `False` | export drivers who have not accepted the notice (s. 10 duty) |
 | `GIG_BOARD_NOTICE_BLOCKS_ONLINE` | `False` | an unaccepted notice does not hold approval or going online |
 | `GIG_BOARD_NOTICE_REVIEWED_LANGUAGES` | `['en']` | notice languages a native speaker has reviewed |
-| `TELANGANA_EXPORT_RETENTION_MONTHS` | `24` (env) | stored files are deleted this long after their period ends |
+| `TELANGANA_EXPORT_RETENTION_MONTHS` | `24` (env) | stored files are deleted this long after their period ends; never below 24, a bad value means 24 |
 
 ## What the law asks
 
@@ -77,6 +77,13 @@ left out: no operating city (`excluded_no_city`), another Indian state (`exclude
 country (`excluded_not_india`), anonymised accounts (`excluded_anonymised`, DPDP erasure), seed and test
 accounts (`excluded_test`). Logs and the audit row carry counts, never a row.
 
+One rule decides "in Telangana" for the export, the notice and the onboarding item: `gig_export.in_scope`,
+which walks from the city to its state node and that state's country (never the phone).
+
+Known limit: the filter reads the driver's home city when the file is built, not where they drove in the
+period. A driver who moved out of Telangana is left out of later files, including one rebuilt for an
+earlier period; a driver who moved in is included with all their online time in the period.
+
 ## Driver notice
 
 `servers/driver/gig_board_notice.py`, version `VERSION`. Sharing is a statutory duty (s. 10), so the notice
@@ -92,9 +99,10 @@ read `pending: true` from the notice endpoint. A new `VERSION` asks everyone aga
 Periods are ISO weeks (`2026-W51`, Monday to Sunday IST, so a new driver reaches the Board within 30 days of
 onboarding, s. 10(3)) and quarters (`2026-Q4`, the rule 3 update). A week belongs to its ISO year:
 `2026-W53` runs 28 Dec 2026 to 3 Jan 2027. Months (`2026-11`) can still be written by hand. The beat task
-runs daily and writes the last completed week and quarter if their file is missing; a repeat changes
-nothing. `--rebuild` replaces a period's file in place, audited. A period that has not ended (IST) is
-refused; `--dry-run` may count one.
+runs daily and writes each of the last five completed weeks and the last quarter whose file is missing,
+so an outage of up to five weeks loses nothing; a repeat changes nothing. `--rebuild` replaces a period's
+file in place, audited, but never one with a Board upload record (a submitted file is a statutory record)
+or one past retention. A period that has not ended (IST) is refused; `--dry-run` may count one.
 
 ## Uploads to the Board
 
@@ -106,7 +114,8 @@ the period, not in the future; default now) and `note` (500 characters; no perso
 ## Retention, encryption, erasure
 
 A stored file is deleted `TELANGANA_EXPORT_RETENTION_MONTHS` (24) months after its period ends, by the daily
-`driver.expire_gig_worker_exports`; the row keeps its counts, hash, audit trail and upload records, and its
+`driver.expire_gig_worker_exports`; a row is marked only after its file is deleted, and one failure is
+logged and retried the next day without stopping the others. The row keeps its counts, hash, audit trail and upload records, and its
 download answers 410. An expired period is never rebuilt. The bucket keeps a deleted object's old version
 for its noncurrent-version window (QA 30 days, production 90), then it is gone.
 

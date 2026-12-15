@@ -122,8 +122,8 @@ def resolve(country, state=''):
     # wallet ("Waiting for payout setup") and payouts go only to a confirmed account.
     if 'payout_method' in items:
         items['payout_method']['blocks_online'] = False
-    # The Board notice follows the gig-worker export's states (GIG_EXPORT_STATES), not a market row.
-    items['gig_board_notice'] = _gig_board_notice_need(country, state)
+    # The Board notice is set per driver in for_driver(), by the export's own rule; never by a market row.
+    items['gig_board_notice'] = {'need': OFF, 'blocks_online': False, 'source': None}
 
     def pick(field, default=None):
         for row in rows:
@@ -137,19 +137,19 @@ def resolve(country, state=''):
             'languages': pick('languages') or DEFAULT_LANGUAGES.get(country, ['en'])}
 
 
-def _gig_board_notice_need(country, state):
+def for_driver(driver):
     from django.conf import settings
 
-    states = {s.strip().upper() for s in getattr(settings, 'GIG_EXPORT_STATES', ['TG'])}
-    if country == 'IN' and state and state.upper() in states:
-        return {'need': REQUIRED, 'blocks_online': bool(getattr(settings, 'GIG_BOARD_NOTICE_BLOCKS_ONLINE', False)),
-                'source': 'gig_act'}
-    return {'need': OFF, 'blocks_online': False, 'source': None}
+    from .gig_export import in_scope
 
-
-def for_driver(driver):
     country, state = market_of(driver)
-    return resolve(country or 'IN', state)
+    config = resolve(country or 'IN', state)
+    # Same rule as the export (gig_export.in_scope): a driver in the file is always shown the notice.
+    if in_scope(getattr(driver, 'home_city', None)):
+        config['items']['gig_board_notice'] = {
+            'need': REQUIRED, 'blocks_online': bool(getattr(settings, 'GIG_BOARD_NOTICE_BLOCKS_ONLINE', False)),
+            'source': 'gig_act'}
+    return config
 
 
 # ---------------------------------------------------------------------------

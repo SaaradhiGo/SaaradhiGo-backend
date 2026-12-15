@@ -5,6 +5,7 @@ numbers, sources and gaps are in docs/telangana-gig-worker-export.md."""
 import csv
 import hashlib
 import io
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -19,7 +20,13 @@ from django.utils import timezone
 from servers.auth_user.erasure import PLACEHOLDER_PREFIX
 from servers.payments.finance_common import csv_safe
 
+logger = logging.getLogger(__name__)
+
 COUNTRY = 'IN'
+#: Retention never goes below this, whatever the setting says (owner decision, 14 Dec).
+MIN_RETENTION_MONTHS = 24
+#: Weeks the beat looks back over, so an outage of up to this many weeks loses no file.
+CATCH_UP_WEEKS = 5
 AUDIT_ACTION = 'gig_worker_export'
 EXPIRED_ACTION = 'gig_worker_export_expired'
 #: Columns that carry an identifier cut to its last digits (owner, 14 Dec: last four only).
@@ -97,9 +104,35 @@ def last_completed_month(today=None):
 LAST_COMPLETED = {'week': last_completed_week, 'month': last_completed_month, 'quarter': last_completed_quarter}
 
 
+def completed_weeks(today=None, count=CATCH_UP_WEEKS):
+    """The last `count` completed ISO weeks, oldest first."""
+    last = last_completed_week(today)
+    return [parse_period('{0}-W{1:02d}'.format(*(last.start - timedelta(weeks=n)).isocalendar()[:2]))
+            for n in range(count - 1, -1, -1)]
+
+
 def scheduled_periods(today=None):
-    """The periods the daily beat writes (GIG_EXPORT_PERIODS)."""
-    return [LAST_COMPLETED[kind](today) for kind in getattr(settings, 'GIG_EXPORT_PERIODS', ['week', 'quarter'])]
+    """The periods the daily beat writes (GIG_EXPORT_PERIODS); weeks over a catch-up window, since run()
+    skips a period already stored."""
+    out = []
+    for kind in getattr(settings, 'GIG_EXPORT_PERIODS', ['week', 'quarter']):
+        out.extend(completed_weeks(today) if kind == 'week' else [LAST_COMPLETED[kind](today)])
+    return out
+
+
+def retention_months():
+    """TELANGANA_EXPORT_RETENTION_MONTHS, read safely: a bad value means the default, and never below 24."""
+    raw = getattr(settings, 'TELANGANA_EXPORT_RETENTION_MONTHS', MIN_RETENTION_MONTHS)
+    try:
+        months = int(str(raw).strip())
+    except (TypeError, ValueError):
+        logger.warning('TELANGANA_EXPORT_RETENTION_MONTHS is not a whole number; using %s', MIN_RETENTION_MONTHS)
+        return MIN_RETENTION_MONTHS
+    if months < MIN_RETENTION_MONTHS:
+        logger.warning('TELANGANA_EXPORT_RETENTION_MONTHS=%s is below the floor; using %s', months,
+                       MIN_RETENTION_MONTHS)
+        return MIN_RETENTION_MONTHS
+    return months
 
 
 def _aware(d):
@@ -111,29 +144,42 @@ def _is_anonymised(user):
 
 
 def export_states():
-    """GeoNode codes of the states in scope: GIG_EXPORT_STATES ['TG'] -> {'IN-TG'}."""
-    return {f'{COUNTRY}-{s.strip().upper()}' for s in getattr(settings, 'GIG_EXPORT_STATES', ['TG'])}
+    """GIG_EXPORT_STATES as upper-case state codes: {'TG'}."""
+    return {s.strip().upper() for s in getattr(settings, 'GIG_EXPORT_STATES', ['TG'])}
 
 
-def _state_code(city):
-    """`IN-TG` for a city under Telangana, read from the node's path; '' when it has no state."""
-    parts = [p for p in ((city.path if city is not None else '') or '').split('/') if p]
-    return next((p for p in parts if p.count('-') == 1), '')
+def state_node(city):
+    """The state node above (or at) a place, walking parents; None for no place or no state.
+    The one rule for "in Telangana": export, notice and onboarding all read it."""
+    node = city
+    while node is not None and node.kind != 'state':
+        node = node.parent
+    return node
+
+
+def _place(city):
+    """(country code, state code) of the operating city: ('IN', 'TG'); '' where there is none."""
+    state = state_node(city)
+    if state is None:
+        return '', ''
+    country = (state.parent.code if state.parent is not None else '').upper()
+    return country, state.code.split('-')[-1].upper()
 
 
 def in_scope(city):
     """Is this operating city in an exported state? A driver with no city is not."""
-    return city is not None and _state_code(city) in export_states()
+    country, state = _place(city)
+    return country == COUNTRY and state in export_states()
 
 
 def _placement(driver):
     """Why a driver is or is not in the file: None (in scope) or an exclusion counter."""
-    state = _state_code(driver.home_city)
+    country, state = _place(driver.home_city)
     if not state:
         return 'excluded_no_city'       # none, or a country/global node rather than a city
-    if state in export_states():
-        return None
-    return 'excluded_other_state' if state.startswith(f'{COUNTRY}-') else 'excluded_not_india'
+    if country != COUNTRY:
+        return 'excluded_not_india'
+    return None if state in export_states() else 'excluded_other_state'
 
 
 def require_last4_only():
@@ -179,9 +225,8 @@ def _activity(driver_ids, period):
 def _location(city):
     if city is None:
         return '', ''
-    parts = [p for p in (city.path or '').split('/') if p]
-    state = next((p for p in parts if p.count('-') == 1), '')
-    return city.name, state
+    state = state_node(city)
+    return city.name, state.code if state is not None else ''
 
 
 def _last4(value):
@@ -238,7 +283,7 @@ def build(period):
     counts = {'drivers_seen': 0, 'excluded_no_city': 0, 'excluded_other_state': 0, 'excluded_not_india': 0,
               'excluded_anonymised': 0, 'excluded_test': 0, 'excluded_no_notice': 0, 'rows': 0}
     kept = []
-    drivers = (Driver.objects.select_related('user_id', 'home_city', 'bank_account')
+    drivers = (Driver.objects.select_related('user_id', 'home_city__parent__parent', 'bank_account')
                .filter(user_id__created_at__lt=_aware(period.end)).order_by('pk'))
     for driver in drivers.iterator(chunk_size=500):
         counts['drivers_seen'] += 1
@@ -300,6 +345,9 @@ def run(period, *, actor_label, rebuild=False, today=None):
         return existing, False
     if existing is not None and existing.file_deleted_at is not None:
         raise ValueError(f'{period.label} passed its retention period; its file is not rebuilt.')
+    if existing is not None and existing.uploads.exists():
+        raise ValueError(f'{period.label} was submitted to the Board; a submitted file is a statutory record '
+                         'and is not rebuilt.')
     row = existing or GigWorkerExport(period=period.label, period_start=period.start,
                                       period_end=period.end - timedelta(days=1))
     row.columns, row.created_by_label = list(COLUMNS), actor_label[:255]
@@ -338,7 +386,7 @@ def summary_lines(period, counts):
 
 def expires_on(row, months=None):
     """The first day a stored file is past retention: its period's end plus the retention months."""
-    months = getattr(settings, 'TELANGANA_EXPORT_RETENTION_MONTHS', 24) if months is None else months
+    months = retention_months() if months is None else months
     return row.period_end + timedelta(days=1) + relativedelta(months=months)
 
 
@@ -348,19 +396,25 @@ def expire(today=None):
     from servers.driver.models import GigWorkerExport
 
     today = today or timezone.localdate()
+    months = retention_months()
     expired = []
     for row in GigWorkerExport.objects.filter(file_deleted_at__isnull=True).order_by('period_start'):
-        if expires_on(row) > today:
+        if expires_on(row, months) > today:
             continue
-        name = row.file.name
-        if name:
-            row.file.storage.delete(name)
-        with transaction.atomic():
-            row.file, row.file_deleted_at = '', timezone.now()
-            row.save(update_fields=['file', 'file_deleted_at'])
-            record_admin_action(
-                None, action=EXPIRED_ACTION, target_type='gig_worker_export', target_id=row.pk,
-                after={'period': row.period, 'retention_months': settings.TELANGANA_EXPORT_RETENTION_MONTHS},
-                reason=f'Telangana gig-worker file {row.period} past retention')
+        try:
+            # The file goes first; the row is marked only once it is gone, so a failure is retried tomorrow.
+            if row.file.name:
+                row.file.storage.delete(row.file.name)
+            with transaction.atomic():
+                row.file, row.file_deleted_at = '', timezone.now()
+                row.save(update_fields=['file', 'file_deleted_at'])
+                record_admin_action(
+                    None, action=EXPIRED_ACTION, target_type='gig_worker_export', target_id=row.pk,
+                    after={'period': row.period, 'retention_months': months},
+                    reason=f'Telangana gig-worker file {row.period} past retention')
+        except Exception:  # noqa: BLE001 - one bad row must not keep the others past retention
+            logger.exception('gig export retention: export #%s (%s) not deleted; retried next run', row.pk,
+                             row.period)
+            continue
         expired.append(row.period)
     return expired

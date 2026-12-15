@@ -101,7 +101,9 @@ def notice(language):
     """The current notice in `language` if reviewed, else in English."""
     served = language if language in reviewed_languages() else 'en'
     text = TEXTS[served]
-    months = getattr(settings, 'TELANGANA_EXPORT_RETENTION_MONTHS', 24)
+    from .gig_export import retention_months
+
+    months = retention_months()
     return {'version': VERSION, 'language': served, 'requested_language': language,
             'translation_pending': served != language, 'title': text['title'],
             'paragraphs': [p.format(months=months) for p in text['paragraphs']],

@@ -152,9 +152,9 @@ def test_beat_writes_last_week_and_quarter_once(geo):
     driver(city=geo['IN-TG-HYD'])
     today = timezone.localdate() + timedelta(days=200)
     written = export_gig_workers(today=today)
-    assert [p.split('-')[1][0] for p in written] == ['W', 'Q']
+    assert [p.split('-')[1][0] for p in written] == ['W'] * gig_export.CATCH_UP_WEEKS + ['Q']
     assert export_gig_workers(today=today) == []
-    assert GigWorkerExport.objects.count() == 2
+    assert GigWorkerExport.objects.count() == gig_export.CATCH_UP_WEEKS + 1
 
 
 def test_file_field_uses_the_private_bucket_and_asks_for_encryption():

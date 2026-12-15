@@ -80,10 +80,22 @@ def test_last_completed_week(today, week):
     assert gig_export.last_completed_week(today).label == week
 
 
-def test_beat_periods_are_week_and_quarter(settings):
-    assert [p.label for p in gig_export.scheduled_periods(date(2027, 1, 4))] == ['2026-W53', '2026-Q4']
+def test_beat_periods_are_recent_weeks_and_the_quarter(settings):
+    assert [p.label for p in gig_export.scheduled_periods(date(2027, 1, 4))] == [
+        '2026-W49', '2026-W50', '2026-W51', '2026-W52', '2026-W53', '2026-Q4']
     settings.GIG_EXPORT_PERIODS = ['week']
-    assert [p.label for p in gig_export.scheduled_periods(date(2027, 1, 4))] == ['2026-W53']
+    assert [p.label for p in gig_export.scheduled_periods(date(2027, 1, 11))][-2:] == ['2026-W53', '2027-W01']
+
+
+def test_a_three_week_outage_loses_no_week(geo):
+    from servers.driver.tasks import export_gig_workers
+
+    driver(city=geo['IN-TG-HYD'])
+    export_gig_workers(today=date(2027, 1, 4))                    # stores up to 2026-W53
+    written = export_gig_workers(today=date(2027, 1, 25))         # beat down for three weeks
+    assert written == ['2027-W01', '2027-W02', '2027-W03']
+    weeks = set(GigWorkerExport.objects.filter(period__contains='-W').values_list('period', flat=True))
+    assert {'2026-W53', '2027-W01', '2027-W02', '2027-W03'} <= weeks
 
 
 def test_a_week_is_complete_only_after_its_sunday_ist():
@@ -172,6 +184,20 @@ def test_reviewed_translation_is_served(geo, settings):
                              format='json').status_code == 200
 
 
+def test_one_rule_for_telangana_in_export_notice_and_onboarding(geo):
+    from servers.admin_access.models import GeoNode
+
+    us_phone = driver('+12085550199', city=geo['IN-TG-HYD'])          # US phone, homed in Hyderabad
+    alt_state = GeoNode.objects.create(kind='state', code='TG', name='Telangana (alt code)', parent=geo['IN'])
+    plain = driver(city=GeoNode.objects.create(kind='city', code='TGX', name='Alt city', parent=alt_state))
+    content, _ = gig_export.build(current_period())
+    exported = {r['worker_ref'] for r in rows(content)}
+    for d in (us_phone, plain):
+        assert (d.public_ref or f'D-{d.pk}') in exported
+        assert gbn.required_for(d) and as_driver(d).get(NOTICE).json()['data']['pending']
+        assert 'gig_board_notice' in [i['key'] for i in requirements.checklist(d)['items']]
+
+
 def test_notice_is_not_required_outside_telangana(geo):
     for d in (driver(city=geo['IN-AP-VJA']), driver()):
         got = as_driver(d).get(NOTICE).json()['data']
@@ -240,10 +266,46 @@ def test_retention_months_is_a_setting_and_month_ends_roll_over(geo, settings):
     quarter = gig_export.parse_period('2026-Q4')
     row, _ = gig_export.run(quarter, actor_label='test', today=date(2027, 1, 1))
     assert gig_export.expires_on(row) == date(2029, 1, 1)
-    settings.TELANGANA_EXPORT_RETENTION_MONTHS = 1
-    assert gig_export.expires_on(row) == date(2027, 2, 1)
-    assert gig_export.expire(today=date(2027, 1, 31)) == []
-    assert gig_export.expire(today=date(2027, 2, 1)) == ['2026-Q4']
+    settings.TELANGANA_EXPORT_RETENTION_MONTHS = '36'
+    assert gig_export.expires_on(row) == date(2030, 1, 1)
+    assert gig_export.expire(today=date(2029, 12, 31)) == []
+    assert gig_export.expire(today=date(2030, 1, 1)) == ['2026-Q4']
+
+
+@pytest.mark.parametrize('raw,months', [(0, 24), (-1, 24), ('abc', 24), ('', 24), (None, 24), ('36', 36), (36, 36)])
+def test_retention_has_a_floor_and_survives_a_bad_value(settings, raw, months):
+    settings.TELANGANA_EXPORT_RETENTION_MONTHS = raw
+    assert gig_export.retention_months() == months
+
+
+def test_a_zero_retention_deletes_nothing_early(geo, settings):
+    driver(city=geo['IN-TG-HYD'])
+    gig_export.run(gig_export.parse_period('2026-W53'), actor_label='test', today=date(2027, 1, 4))
+    settings.TELANGANA_EXPORT_RETENTION_MONTHS = 0
+    assert gig_export.expire(today=date(2027, 1, 5)) == []
+
+
+def test_one_failing_delete_does_not_stop_the_others(geo, monkeypatch):
+    driver(city=geo['IN-TG-HYD'])
+    for label in ('2026-W52', '2026-W53'):
+        gig_export.run(gig_export.parse_period(label), actor_label='test', today=date(2027, 1, 4))
+    storage = GigWorkerExport._meta.get_field('file').storage
+    first = GigWorkerExport.objects.get(period='2026-W52').file.name
+    real = storage.delete
+    monkeypatch.setattr(storage, 'delete', lambda name: (_ for _ in ()).throw(OSError('no')) if name == first
+                        else real(name))
+    assert gig_export.expire(today=date(2030, 1, 1)) == ['2026-W53']
+    stuck = GigWorkerExport.objects.get(period='2026-W52')
+    assert stuck.file_deleted_at is None and stuck.file.name == first
+    monkeypatch.setattr(storage, 'delete', real)
+    assert gig_export.expire(today=date(2030, 1, 1)) == ['2026-W52']
+
+
+def test_a_submitted_file_is_not_rebuilt(geo):
+    row = past_export()
+    GigWorkerExportUpload.objects.create(export=row, uploaded_at=timezone.now(), board_reference='ACK-1')
+    with pytest.raises(ValueError):
+        gig_export.run(gig_export.parse_period(row.period), actor_label='test', rebuild=True)
 
 
 def test_storage_without_encryption_is_refused(settings):

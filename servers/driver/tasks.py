@@ -224,3 +224,21 @@ def recheck_background():
     from .background import recheck_due
 
     return recheck_due()
+
+
+@shared_task(name='driver.export_gig_workers')
+def export_gig_workers(today=None):
+    """Telangana gig-worker database (docs/telangana-gig-worker-export.md): the last completed month
+    and quarter, each written once. Daily so a missed run catches up; logs counts only."""
+    from servers.admin_audit.context import audit_context
+    from servers.driver import gig_export
+
+    label = 'system:beat via driver.export_gig_workers'
+    written = []
+    for period in (gig_export.last_completed_month(today), gig_export.last_completed_quarter(today)):
+        with audit_context(actor_label=label, reason=f'Gig-worker export {period.label}'):
+            row, created = gig_export.run(period, actor_label=label, today=today)
+        if created:
+            written.append(period.label)
+            logger.info('gig export %s stored: rows=%s', period.label, row.row_count)
+    return written

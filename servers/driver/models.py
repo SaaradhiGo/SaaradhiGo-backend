@@ -916,3 +916,28 @@ class TollClaim(CurrencyStampedModel, models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['status', '-created_at'], name='tollclaim_queue_idx')]
+
+
+class GigWorkerExport(models.Model):
+    """One run of the Telangana gig-worker database export (Act 21 of 2026 s. 10; servers/driver/gig_export.py).
+    One row per period, so a repeated run never makes a second file; the CSV lives in the private bucket."""
+
+    period = models.CharField(max_length=10, unique=True)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    file = models.FileField(max_length=512, storage=private_document_storage,
+                            upload_to=PrefixedUUIDPath('gig_worker_exports'))
+    sha256 = models.CharField(max_length=64)
+    row_count = models.PositiveIntegerField(default=0)
+    #: Counts only (rows, exclusions by reason); never a name, number or id.
+    counts = models.JSONField(default=dict)
+    columns = models.JSONField(default=list)
+    created_by_label = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    rebuilt_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-period_start']
+
+    def __str__(self):
+        return f'GigWorkerExport {self.period} rows={self.row_count}'

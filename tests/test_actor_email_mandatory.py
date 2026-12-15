@@ -81,6 +81,8 @@ WRITING_COMMANDS = [
     'bootstrap_qa_operator',
     'create_operator',
     'enroll_operator_mfa',
+    # 14 Dec: the Telangana gig-worker database file (personal data leaves through it).
+    'export_gig_workers',
     'mark_test_accounts',
     'migrate_operators',
     'qa_simulate_driver_eligibility',
@@ -596,6 +598,23 @@ def _fp_report_rollups():
             DailyCityMetrics.objects.count())
 
 
+def _prepare_gig_export(settings, monkeypatch):
+    import tempfile
+
+    from django.core.files.storage import FileSystemStorage
+    from servers.driver.models import GigWorkerExport
+
+    monkeypatch.setattr(GigWorkerExport._meta.get_field('file'), 'storage',
+                        FileSystemStorage(location=tempfile.mkdtemp()))
+    return ['--period', '2026-Q3'], {}
+
+
+def _fp_gig_exports():
+    from servers.driver.models import GigWorkerExport
+
+    return tuple(GigWorkerExport.objects.values_list('period', 'sha256'))
+
+
 CASES = [
     Case('migrate_operators --apply', 'migrate_operators',
          _prepare_migrate, _fp_migrate, dry_run=(['--plan', 'qa'], {}),
@@ -658,6 +677,8 @@ CASES = [
     Case('send_queued_notices', 'send_queued_notices',
          _prepare_send_queued_notices, _fp_queued_notices, dry_run=(['--dry-run'], {}),
          needs_operator_to_prepare=True),
+    Case('export_gig_workers', 'export_gig_workers',
+         _prepare_gig_export, _fp_gig_exports, dry_run=(['--period', '2026-Q3', '--dry-run'], {})),
     Case('backfill_reports', 'backfill_reports',
          _prepare_backfill_reports, _fp_report_rollups, needs_operator_to_prepare=True),
     Case('seed_us_test_city', 'seed_us_test_city',

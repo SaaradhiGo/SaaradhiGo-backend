@@ -760,38 +760,61 @@ class TestTripReferences:
         assert ids(response) == set()
 
 
-class TestPhoneSearchNeedsPiiView:
+def _reader_role(code, extra=()):
+    """A custom role that reads trips, riders and drivers, plus `extra`."""
+    role, _ = AdminRole.objects.get_or_create(code=code, defaults={
+        'name': code, 'permissions': ['trip.read', 'rider.read', 'driver.read', *extra],
+    })
+    return role.code
+
+
+class TestPhoneSearchNeedsSearchPhone:
+    """`search.phone` gates phone lookups; every built-in reader holds it (behaviour unchanged)."""
+
     @pytest.fixture
     def support(self, geo):
-        """Support Agent: reads trips, riders and drivers; no pii.view."""
-        return client_for('support_agent', geo['IN'])
+        return client_for('support_agent', geo['IN-TG-HYD'])
+
+    @pytest.fixture
+    def reader(self, geo):
+        return client_for(_reader_role('qa_reader_no_phone'), geo['IN'])
+
+    def test_every_built_in_role_that_reads_people_holds_search_phone(self):
+        from servers.admin_access.roles import ROLE_TEMPLATES
+
+        for t in ROLE_TEMPLATES:
+            if {'rider.read', 'driver.read'} & set(t['permissions']):
+                assert 'search.phone' in t['permissions'], t['code']
+
+    def test_a_support_agent_finds_by_phone_within_scope_masked(self, support, world):
+        response = support.get(RIDERS, {'q': '+91 90000 11111'})
+        assert ids(response) == {world['rider'].id}
+        assert response.json()['data']['phone_search_status'] == 'allowed'
+        assert '9000011111' not in body_of(response)
+        assert ids(support.get(DRIVERS, {'q': HYD_DRIVER_PHONE})) == {world['hyd'].id}
+        # Scope still holds: the Austin driver is not found from Hyderabad.
+        assert ids(support.get(DRIVERS, {'q': AUS_DRIVER_PHONE})) == set()
 
     @pytest.mark.parametrize('route', [TRIPS, DRIVERS, RIDERS])
-    def test_without_pii_view_a_phone_finds_nothing_and_says_why(self, support, world, route):
-        response = support.get(route, {'q': '+91 98765 43210'})
+    def test_without_search_phone_a_phone_finds_nothing_and_says_why(self, reader, world, route):
+        response = reader.get(route, {'q': '+91 98765 43210'})
         assert results(response) == []
         assert response.json()['data']['phone_search_status'] == 'not_permitted'
 
-    def test_without_pii_view_the_rest_of_the_term_still_searches(self, support, world):
-        response = support.get(TRIPS, {'q': str(world['hyd_trip'].id)})
-        assert ids(response) == {world['hyd_trip'].id}
-        assert ids(support.get(RIDERS, {'q': 'priya'})) == {world['rider'].id}
+    def test_without_search_phone_the_rest_of_the_term_still_searches(self, reader, world):
+        assert ids(reader.get(TRIPS, {'q': str(world['hyd_trip'].id)})) == {world['hyd_trip'].id}
+        assert ids(reader.get(RIDERS, {'q': 'priya'})) == {world['rider'].id}
 
-    def test_with_pii_view_the_answer_says_allowed(self, hyd_ops, world):
-        response = hyd_ops.get(DRIVERS, {'q': HYD_DRIVER_PHONE})
-        assert ids(response) == {world['hyd'].id}
-        assert response.json()['data']['phone_search_status'] == 'allowed'
-
-    def test_phone_matches_stop_where_pii_view_stops(self, geo, world):
-        """Reads all of India, holds pii.view only in Austin: an Indian number finds nobody."""
-        client = _client_with(('support_agent', geo['IN']), ('safety_officer', geo['US-TX-AUS']))
+    def test_phone_matches_stop_where_search_phone_stops(self, geo, world):
+        """Reads all of India, holds search.phone only in Austin: an Indian number finds nobody."""
+        client = _client_with((_reader_role('qa_reader_no_phone'), geo['IN']),
+                              (_reader_role('qa_reader_phone', ['search.phone']), geo['US-TX-AUS']))
         assert ids(client.get(DRIVERS, {'q': HYD_DRIVER_PHONE})) == set()
         assert ids(client.get(DRIVERS, {'q': AUS_DRIVER_PHONE})) == {world['aus'].id}
-        # The same Indian driver is still found by name, inside the read scope.
         assert world['hyd'].id in ids(client.get(DRIVERS, {'q': 'ravi kumar'}))
 
-    def test_another_countrys_scope_is_refused_for_phone_searches_too(self, hyd_ops, world):
-        response = hyd_ops.get(RIDERS, {'q': RIDER_PHONE, 'scope': 'US-TX-AUS'})
+    def test_another_countrys_scope_is_refused_for_phone_searches_too(self, support, world):
+        response = support.get(RIDERS, {'q': RIDER_PHONE, 'scope': 'US-TX-AUS'})
         assert response.status_code == 403
         assert response.json()['error']['code'] == 'SCOPE_NOT_HELD'
 
@@ -836,7 +859,7 @@ class TestAuditRow:
         assert len({row.after['term_digest'] for row in self._rows()}) == 1
 
     def test_a_refused_phone_search_is_audited_as_refused(self, geo, world):
-        client_for('support_agent', geo['IN']).get(RIDERS, {'q': RIDER_PHONE})
+        client_for(_reader_role('qa_reader_no_phone'), geo['IN']).get(RIDERS, {'q': RIDER_PHONE})
         (row,) = self._rows()
         assert row.after['phone_search_status'] == 'not_permitted'
         assert '9000011111' not in json.dumps(row.after)

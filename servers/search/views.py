@@ -39,10 +39,10 @@ addresses and documents are never in a search result. Names follow the
 project rule (`masking.mask_for`): first name plus initial unless the
 operator holds `pii.view`.
 
-SEARCHING BY PHONE NEEDS `pii.view`
------------------------------------
+SEARCHING BY PHONE NEEDS `search.phone`
+---------------------------------------
 A phone lookup confirms whose number it is, so it runs only where the caller
-holds `pii.view` (`payments.scope.paths_for`), inside their read scope. Without
+holds `search.phone` (`payments.scope.paths_for`), inside their read scope. Without
 it the rest of the term still searches and the answer says
 `phone_search_status: "not_permitted"`.
 
@@ -87,6 +87,7 @@ MAX_LIMIT = 25
 #: Paging stops here: search finds a record, it is not a way to walk a table.
 MAX_OFFSET = 100
 AUDIT_ACTION = 'records_searched'
+PHONE_PERMISSION = 'search.phone'
 
 
 # ---------------------------------------------------------------------------
@@ -133,12 +134,12 @@ def _phone_scope(request):
     """`(allowed, paths)`: where this caller may search by phone.
 
     `paths` None means wherever they may read; a list narrows phone matches to
-    the places `pii.view` is held, further narrowed by `?scope=`.
+    the places `search.phone` is held, further narrowed by `?scope=`.
     """
     user = request.user
-    if not granted(user, 'pii.view')[0]:
+    if not granted(user, PHONE_PERMISSION)[0]:
         return False, []
-    paths = paths_for(user, 'pii.view')
+    paths = paths_for(user, PHONE_PERMISSION)
     node = market_node(request)
     if node is not None:
         if paths is None or any(node.path.startswith(p) for p in paths):
@@ -261,7 +262,7 @@ def admin_search_trips(request):
         q = Q(public_ref__startswith=term.trip_ref_prefix)
     elif phone_ok:
         # A rider's phone finds their latest trips (owner task: "find a trip by
-        # rider phone"), where the caller holds pii.view; phones stay masked.
+        # rider phone"), where the caller holds search.phone; phones stay masked.
         q = _phone_q(term) & _within(phone_paths, 'zone__geo_node__path')
     if q is not None:
         seen = {r['id'] for r in rows}
@@ -360,9 +361,9 @@ def admin_search_riders(request):
     if phone_ok:
         phone = _phone_q(term)
         if phone_paths is not None:
-            # Only riders anchored where pii.view is held (the rider rule, narrowed).
-            pii_riders = riders_visible_to(request.user, None, Rider.objects.all(), paths=phone_paths)
-            phone &= Q(pk__in=pii_riders.values('pk'))
+            # Only riders anchored where search.phone is held (the rider rule, narrowed).
+            phone_riders = riders_visible_to(request.user, None, Rider.objects.all(), paths=phone_paths)
+            phone &= Q(pk__in=phone_riders.values('pk'))
         q |= phone
     if term.name:
         q |= Q(user_id__full_name__icontains=term.name)

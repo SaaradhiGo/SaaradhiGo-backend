@@ -65,7 +65,7 @@ def _ids(response):
 class TestTheTemplate:
     def test_kyc_verifier_holds_no_trip_read(self):
         kyc = next(t for t in ROLE_TEMPLATES if t['code'] == 'kyc_verifier')
-        assert set(kyc['permissions']) == {'driver.read', 'driver.kyc', 'pii.view'}
+        assert set(kyc['permissions']) == {'driver.read', 'driver.kyc', 'pii.view', 'search.phone'}
 
     @pytest.mark.parametrize('role, expected', [
         ('kyc_verifier', True),

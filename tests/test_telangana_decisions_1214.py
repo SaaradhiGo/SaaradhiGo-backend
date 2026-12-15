@@ -324,3 +324,27 @@ def test_csv_reader_still_parses_the_file(geo):
     driver(city=geo['IN-TG-HYD'])
     content, _ = gig_export.build(current_period())
     assert list(csv.reader(io.StringIO(content.decode('utf-8-sig'))))[0] == list(gig_export.COLUMNS)
+
+
+#: Each exported column -> the words the English notice must use for it; None = always empty, not collected.
+NOTICE_WORDS = {
+    'worker_ref': 'reference number', 'full_name': 'name', 'gender': 'gender', 'date_of_birth': 'date of birth',
+    'mobile_number': 'mobile number', 'email': 'email', 'aadhaar_last4': 'last four digits of your aadhaar',
+    'bank_ifsc': 'ifsc', 'bank_account_last4': 'bank account', 'operating_city': 'city',
+    'operating_state': 'state', 'e_shram_uan': None, 'education': None, 'active_days': 'days',
+    'active_hours': 'hours', 'onboarded_on': 'when you joined', 'engagement_status': 'status',
+}
+
+
+def test_the_english_notice_names_every_exported_column():
+    assert set(NOTICE_WORDS) == set(gig_export.COLUMNS)
+    text = ' '.join(gbn.notice('en')['paragraphs']).lower()
+    for column, words in NOTICE_WORDS.items():
+        if words is not None:
+            assert words in text, column
+    for words in ('platform-based gig workers', 'act, 2026', 'every week', 'every quarter', '24 months',
+                  'not changed after it is sent'):
+        assert words in text, words
+    for lang in ('hi', 'te'):
+        assert len(gbn.TEXTS[lang]['paragraphs']) == len(gbn.TEXTS['en']['paragraphs'])
+        assert '{months}' in gbn.TEXTS[lang]['paragraphs'][3] and 'IFSC' in gbn.TEXTS[lang]['paragraphs'][1]

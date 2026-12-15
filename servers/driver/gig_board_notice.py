@@ -6,7 +6,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 
 #: Bump on any change of wording: every in-scope driver is then asked again.
-VERSION = 'tg-board-2026-12-v1'
+VERSION = 'tg-board-2026-12-v2'
 LANGUAGES = ('en', 'hi', 'te')
 REQUIREMENT_KEY = 'gig_board_notice'
 
@@ -16,58 +16,52 @@ TEXTS = {
     'en': {
         'title': 'Sharing your details with the Telangana Gig Workers Welfare Board',
         'paragraphs': [
-            'The Telangana Platform Based Gig Workers (Registration, Social Security and Welfare) Act, 2026 '
-            'requires every platform to share the details of the gig workers who work through it in Telangana '
-            'with the Telangana Platform Based Gig Workers Welfare Board, so that you can be registered and '
-            'receive welfare benefits.',
-            'Because you drive with SaaradhiGo in Telangana, we share: your name, gender, date of birth, mobile '
-            'number and email; the last 4 digits of your Aadhaar and of your bank account, and your bank\'s IFSC; '
-            'your operating city; the days and hours you were online; when you joined; and whether you are active.',
-            'We send this to the Board every week and every quarter through the Board\'s official channel. The law '
-            'requires this sharing, so it continues while you drive in Telangana; we tell you so that you know '
-            'what is shared and why.',
-            'We keep each file we send for {months} months in encrypted storage that only authorised staff can '
-            'open. If you delete your account, files already sent to the Board are not changed, because they are '
-            'a legal record; they are deleted when that period ends.',
-            'If something in your details is wrong, or you have a question, contact SaaradhiGo support from the app.',
+            'The Telangana Platform-Based Gig Workers (Registration, Social Security and Welfare) Act, 2026 '
+            'requires us to share the details of drivers who work in Telangana with the Telangana Gig Workers '
+            'Welfare Board, so that you can be registered for welfare benefits.',
+            'We share: your name, gender, date of birth, mobile number and email; your city and state; the last '
+            'four digits of your Aadhaar and of your bank account, and your bank IFSC; the days and hours you were '
+            'active; when you joined; your status (for example active or suspended); and our reference number '
+            'for you.',
+            'We send this every week and every quarter. The law requires it, so it continues while you drive in '
+            'Telangana.',
+            'We keep each file for {months} months in encrypted storage. A file is not changed after it is sent, '
+            'even if you delete your account; it is deleted when that time ends.',
+            'If something is wrong, or you have a question, contact SaaradhiGo support in the app.',
         ],
         'accept_label': 'I have read this notice',
     },
     'hi': {
         'title': 'तेलंगाना गिग वर्कर्स कल्याण बोर्ड के साथ आपकी जानकारी साझा करना',
         'paragraphs': [
-            'तेलंगाना प्लेटफ़ॉर्म आधारित गिग वर्कर्स (पंजीकरण, सामाजिक सुरक्षा और कल्याण) अधिनियम, 2026 के अनुसार हर '
-            'प्लेटफ़ॉर्म को तेलंगाना में उसके माध्यम से काम करने वाले गिग वर्कर्स की जानकारी तेलंगाना प्लेटफ़ॉर्म आधारित '
-            'गिग वर्कर्स कल्याण बोर्ड के साथ साझा करनी होती है, ताकि आपका पंजीकरण हो सके और आपको कल्याण लाभ मिल सकें।',
-            'आप तेलंगाना में SaaradhiGo के साथ गाड़ी चलाते हैं, इसलिए हम साझा करते हैं: आपका नाम, लिंग, जन्म तिथि, मोबाइल '
-            'नंबर और ईमेल; आपके आधार और बैंक खाते के अंतिम 4 अंक, और आपके बैंक का IFSC; आपका कार्य-शहर; आप किन दिनों '
-            'और कितने घंटे ऑनलाइन रहे; आप कब जुड़े; और आप सक्रिय हैं या नहीं।',
-            'हम यह जानकारी हर सप्ताह और हर तिमाही बोर्ड के आधिकारिक माध्यम से भेजते हैं। कानून के अनुसार यह साझा करना '
-            'ज़रूरी है, इसलिए जब तक आप तेलंगाना में गाड़ी चलाते हैं, यह जारी रहता है; हम आपको बता रहे हैं ताकि आप जानें '
-            'कि क्या साझा होता है और क्यों।',
-            'हम भेजी गई हर फ़ाइल को {months} महीने तक एन्क्रिप्टेड स्टोरेज में रखते हैं, जिसे केवल अधिकृत कर्मचारी खोल '
-            'सकते हैं। यदि आप अपना खाता हटाते हैं, तो बोर्ड को पहले भेजी गई फ़ाइलें नहीं बदली जातीं, क्योंकि वे कानूनी '
-            'रिकॉर्ड हैं; वह अवधि पूरी होने पर उन्हें हटा दिया जाता है।',
-            'यदि आपकी जानकारी में कुछ गलत है या आपका कोई प्रश्न है, तो ऐप से SaaradhiGo सहायता से संपर्क करें।',
+            'तेलंगाना प्लेटफ़ॉर्म-आधारित गिग वर्कर्स (पंजीकरण, सामाजिक सुरक्षा और कल्याण) अधिनियम, 2026 के अनुसार हमें '
+            'तेलंगाना में काम करने वाले ड्राइवरों की जानकारी तेलंगाना गिग वर्कर्स कल्याण बोर्ड के साथ साझा करनी होती है, '
+            'ताकि आप कल्याण लाभों के लिए पंजीकृत हो सकें।',
+            'हम साझा करते हैं: आपका नाम, लिंग, जन्म तिथि, मोबाइल नंबर और ईमेल; आपका शहर और राज्य; आपके आधार और बैंक '
+            'खाते के अंतिम चार अंक, और आपके बैंक का IFSC; आप किन दिनों और कितने घंटे सक्रिय रहे; आप कब जुड़े; आपकी '
+            'स्थिति (जैसे सक्रिय या निलंबित); और आपके लिए हमारा संदर्भ नंबर।',
+            'हम यह हर सप्ताह और हर तिमाही भेजते हैं। कानून के अनुसार यह ज़रूरी है, इसलिए जब तक आप तेलंगाना में गाड़ी '
+            'चलाते हैं, यह जारी रहता है।',
+            'हम हर फ़ाइल को {months} महीने तक एन्क्रिप्टेड स्टोरेज में रखते हैं। भेजने के बाद फ़ाइल बदली नहीं जाती, भले '
+            'ही आप अपना खाता हटा दें; यह समय पूरा होने पर उसे हटा दिया जाता है।',
+            'यदि कुछ गलत है या आपका कोई प्रश्न है, तो ऐप में SaaradhiGo सहायता से संपर्क करें।',
         ],
         'accept_label': 'मैंने यह सूचना पढ़ ली है',
     },
     'te': {
         'title': 'తెలంగాణ గిగ్ వర్కర్ల సంక్షేమ బోర్డుతో మీ వివరాలను పంచుకోవడం',
         'paragraphs': [
-            'తెలంగాణ ప్లాట్‌ఫామ్ ఆధారిత గిగ్ వర్కర్ల (నమోదు, సామాజిక భద్రత మరియు సంక్షేమం) చట్టం, 2026 ప్రకారం, ప్రతి '
-            'ప్లాట్‌ఫామ్ తెలంగాణలో తన ద్వారా పని చేసే గిగ్ వర్కర్ల వివరాలను తెలంగాణ ప్లాట్‌ఫామ్ ఆధారిత గిగ్ వర్కర్ల '
-            'సంక్షేమ బోర్డుతో పంచుకోవాలి, తద్వారా మీరు నమోదు కావచ్చు మరియు సంక్షేమ ప్రయోజనాలు పొందవచ్చు.',
-            'మీరు తెలంగాణలో SaaradhiGo తో డ్రైవ్ చేస్తున్నందున, మేము ఇవి పంచుకుంటాము: మీ పేరు, లింగం, పుట్టిన తేదీ, '
-            'మొబైల్ నంబర్ మరియు ఇమెయిల్; మీ ఆధార్ మరియు బ్యాంక్ ఖాతా చివరి 4 అంకెలు, మీ బ్యాంక్ IFSC; మీరు పని చేసే '
-            'నగరం; మీరు ఆన్‌లైన్‌లో ఉన్న రోజులు మరియు గంటలు; మీరు ఎప్పుడు చేరారు; మరియు మీరు చురుకుగా ఉన్నారా అనేది.',
-            'మేము ఈ వివరాలను ప్రతి వారం మరియు ప్రతి త్రైమాసికం బోర్డు అధికారిక మార్గం ద్వారా పంపుతాము. చట్టం ప్రకారం ఇది '
-            'తప్పనిసరి, కాబట్టి మీరు తెలంగాణలో డ్రైవ్ చేసినంత కాలం ఇది కొనసాగుతుంది; ఏమి పంచుకుంటామో, ఎందుకో మీకు '
-            'తెలియాలని మేము ఇది చెబుతున్నాము.',
-            'మేము పంపిన ప్రతి ఫైల్‌ను {months} నెలల పాటు ఎన్‌క్రిప్ట్ చేసిన నిల్వలో ఉంచుతాము, దానిని అధీకృత సిబ్బంది మాత్రమే '
-            'తెరవగలరు. మీరు మీ ఖాతాను తొలగిస్తే, బోర్డుకు ఇప్పటికే పంపిన ఫైళ్లు మారవు, ఎందుకంటే అవి చట్టపరమైన రికార్డు; ఆ '
-            'కాలం ముగిసినప్పుడు అవి తొలగించబడతాయి.',
-            'మీ వివరాలలో ఏదైనా తప్పు ఉంటే లేదా మీకు ప్రశ్న ఉంటే, యాప్ నుండి SaaradhiGo సహాయాన్ని సంప్రదించండి.',
+            'తెలంగాణ ప్లాట్‌ఫామ్ ఆధారిత గిగ్ వర్కర్ల (నమోదు, సామాజిక భద్రత మరియు సంక్షేమం) చట్టం, 2026 ప్రకారం, '
+            'తెలంగాణలో పని చేసే డ్రైవర్ల వివరాలను మేము తెలంగాణ గిగ్ వర్కర్ల సంక్షేమ బోర్డుతో పంచుకోవాలి, తద్వారా మీరు '
+            'సంక్షేమ ప్రయోజనాల కోసం నమోదు కావచ్చు.',
+            'మేము పంచుకునేవి: మీ పేరు, లింగం, పుట్టిన తేదీ, మొబైల్ నంబర్ మరియు ఇమెయిల్; మీ నగరం మరియు రాష్ట్రం; మీ '
+            'ఆధార్ మరియు బ్యాంక్ ఖాతా చివరి నాలుగు అంకెలు, మీ బ్యాంక్ IFSC; మీరు చురుకుగా ఉన్న రోజులు మరియు గంటలు; '
+            'మీరు ఎప్పుడు చేరారు; మీ స్థితి (ఉదాహరణకు చురుకుగా లేదా నిలిపివేయబడింది); మరియు మీ కోసం మా రిఫరెన్స్ నంబర్.',
+            'మేము దీనిని ప్రతి వారం మరియు ప్రతి త్రైమాసికం పంపుతాము. చట్టం ప్రకారం ఇది తప్పనిసరి, కాబట్టి మీరు '
+            'తెలంగాణలో డ్రైవ్ చేసినంత కాలం ఇది కొనసాగుతుంది.',
+            'మేము ప్రతి ఫైల్‌ను {months} నెలల పాటు ఎన్‌క్రిప్ట్ చేసిన నిల్వలో ఉంచుతాము. పంపిన తర్వాత ఫైల్ మార్చబడదు, '
+            'మీరు మీ ఖాతాను తొలగించినా కూడా; ఆ సమయం ముగిసినప్పుడు అది తొలగించబడుతుంది.',
+            'ఏదైనా తప్పు ఉంటే లేదా మీకు ప్రశ్న ఉంటే, యాప్‌లో SaaradhiGo సహాయాన్ని సంప్రదించండి.',
         ],
         'accept_label': 'నేను ఈ నోటీసును చదివాను',
     },

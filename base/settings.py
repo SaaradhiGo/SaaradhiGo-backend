@@ -1591,9 +1591,9 @@ EXOTEL_API_TOKEN = os.environ.get('EXOTEL_API_TOKEN', '')
 EXOTEL_CALLER_ID = os.environ.get('EXOTEL_CALLER_ID', '')
 EXOTEL_SUBDOMAIN = os.environ.get('EXOTEL_SUBDOMAIN', 'api.in.exotel.com')
 EXOTEL_SOS_FLOW_ID = os.environ.get('EXOTEL_SOS_FLOW_ID', '')
-# 13 Nov: direct SMS (sign-in codes, shares, SOS, pages) per market, JSON {"IN": "msg91", "US":
-# "twilio"}. A market not listed keeps AWS SNS. MSG91 needs, per kind in base/sms_templates.py, a
-# flow id and a DLT template id (JSON objects keyed by kind), plus the sender id and DLT entity id.
+# 13 Nov: direct SMS (sign-in codes, shares, SOS, pages) per market, JSON {"US": "twilio"}. A market
+# not listed keeps AWS SNS, except India: MSG91 only (owner ruling, 14 Dec), refused otherwise below.
+# MSG91 needs, per kind in base/sms_templates.py, a flow id and a DLT template id (JSON by kind).
 def _json_env(name):
     try:
         return json.loads(os.environ.get(name, '') or '{}')
@@ -1601,7 +1601,10 @@ def _json_env(name):
         return {}
 
 
-SMS_DIRECT_PROVIDERS = _json_env('SMS_DIRECT_PROVIDERS')
+SMS_DIRECT_PROVIDERS = {'IN': 'msg91', **_json_env('SMS_DIRECT_PROVIDERS')}
+if str(SMS_DIRECT_PROVIDERS.get('IN') or '').strip().lower() != 'msg91':
+    from django.core.exceptions import ImproperlyConfigured as _SmsIC
+    raise _SmsIC('SMS_DIRECT_PROVIDERS: India SMS goes through MSG91 only ("IN": "msg91").')
 MSG91_FLOW_IDS = _json_env('MSG91_FLOW_IDS')
 MSG91_DLT_TEMPLATE_IDS = _json_env('MSG91_DLT_TEMPLATE_IDS')
 MSG91_SENDER_ID = os.environ.get('MSG91_SENDER_ID', '')
@@ -1970,8 +1973,8 @@ NOTIFY_PROVIDERS = {
 # channel in a country, set NOTIFY_PROVIDERS_JSON to a partial table, e.g.
 #   {"sms": {"US": "sns"}, "push": {"IN": "sns"}}
 # It is merged over the table above, channel by channel and country by country; a null value
-# removes the provider (messages are suppressed). Valid names per channel: sms msg91|twilio|sns,
-# whatsapp msg91, email ses, push fcm|sns, in_app in_app, and `stub` anywhere.
+# removes the provider (messages are suppressed). Valid names per channel: sms msg91|twilio|sns
+# (India msg91 only), whatsapp msg91, email ses, push fcm|sns, in_app in_app, and `stub` anywhere.
 _notify_override = os.environ.get('NOTIFY_PROVIDERS_JSON', '').strip()
 if _notify_override:
     import json as _json_np
@@ -1989,6 +1992,9 @@ if _notify_override:
     except (ValueError, AssertionError):
         from django.core.exceptions import ImproperlyConfigured as _IC
         raise _IC('NOTIFY_PROVIDERS_JSON must be a JSON object of channel -> country -> provider')
+if NOTIFY_PROVIDERS.get('sms', {}).get('IN') not in (None, 'msg91', 'stub'):
+    from django.core.exceptions import ImproperlyConfigured as _IC
+    raise _IC('NOTIFY_PROVIDERS: India SMS goes through MSG91 only (owner ruling, 14 Dec).')
 # Promotional quiet hours, recipient-local, per country (start hour inclusive, end hour
 # exclusive). GO-LIVE LEGAL ITEM: the exact TRAI (India) and TCPA (US) windows need legal
 # confirmation before any live promotional send.

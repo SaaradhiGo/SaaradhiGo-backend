@@ -27,6 +27,7 @@ from base.sentry_scrub import FILTERED, before_breadcrumb, before_send
 pytestmark = pytest.mark.django_db
 
 PHONE = '+919888000077'
+SNS_PHONE = '+12125550177'  # the SNS task path is US only: India goes through MSG91 (14 Dec)
 OTP = '482913'
 
 
@@ -139,28 +140,28 @@ class TestTheTask:
     def test_it_sends_the_stashed_text_and_deletes_it(self, monkeypatch):
         ref = base_utils.stash_sms_message(f'Your OTP is {OTP}')
         sns = _Sns()
-        result = _run_task(monkeypatch, sns, PHONE, ref)
+        result = _run_task(monkeypatch, sns, SNS_PHONE, ref)
         assert result['success'] is True
         assert [m['Message'] for m in sns.sent] == [f'Your OTP is {OTP}']
-        assert sns.sent[0]['PhoneNumber'] == PHONE
+        assert sns.sent[0]['PhoneNumber'] == SNS_PHONE
         assert cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{ref}') is None
 
     def test_a_retried_send_keeps_the_text_for_the_retry(self, monkeypatch):
         ref = base_utils.stash_sms_message(f'Your OTP is {OTP}')
         with pytest.raises(Retry):
-            _run_task(monkeypatch, _Sns(fail=True), PHONE, ref)
+            _run_task(monkeypatch, _Sns(fail=True), SNS_PHONE, ref)
         assert cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{ref}') == f'Your OTP is {OTP}'
 
     def test_a_missing_or_expired_reference_is_terminal_and_sends_nothing(self, monkeypatch):
         sns = _Sns()
-        result = _run_task(monkeypatch, sns, PHONE, 'no-such-ref')
+        result = _run_task(monkeypatch, sns, SNS_PHONE, 'no-such-ref')
         assert result['success'] is False and result['terminal'] is True
         assert sns.sent == []
 
     def test_plaintext_passed_as_the_reference_is_not_sent(self, monkeypatch):
         """An old-style call (the text itself) must not quietly keep working."""
         sns = _Sns()
-        result = _run_task(monkeypatch, sns, PHONE, f'Your OTP is {OTP}')
+        result = _run_task(monkeypatch, sns, SNS_PHONE, f'Your OTP is {OTP}')
         assert result['success'] is False and sns.sent == []
 
 

@@ -1,8 +1,8 @@
 """Direct SMS over AWS SNS: the vendor half of `servers.notifications.direct.sms.send_sms_task`.
 
 Same client construction (AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), same split
-between terminal failures (never retried) and transient ones (retried by Celery). An India
-message also carries its DLT entity and template id (AWS.MM.SMS.* attributes) and DLT header.
+between terminal failures (never retried) and transient ones (retried by Celery). Never India:
+a +91 number goes through MSG91 only (owner ruling, 14 Dec) and is refused here as terminal.
 """
 
 import logging
@@ -53,36 +53,31 @@ def get_sns_client():
         return None
 
 
-def _attributes(registration):
-    """SNS message attributes. `registration` is India's DLT ids (empty elsewhere)."""
-    reg = registration or {}
-    attributes = {
+def _attributes():
+    return {
         'AWS.SNS.SMS.SenderID': {
             'DataType': 'String',
-            'StringValue': reg.get('sender_id') or settings.AWS_SNS_SENDER_ID
+            'StringValue': settings.AWS_SNS_SENDER_ID
         },
         'AWS.SNS.SMS.SMSType': {
             'DataType': 'String',
             'StringValue': 'Transactional'
         }
     }
-    for key, attribute in (('entity_id', 'AWS.MM.SMS.EntityId'),
-                           ('dlt_template_id', 'AWS.MM.SMS.TemplateId')):
-        if reg.get(key):
-            attributes[attribute] = {'DataType': 'String', 'StringValue': reg[key]}
-    return attributes
 
 
-def publish_otp(client, phone_number, message, registration=None):
+def publish_otp(client, phone_number, message):
     """Publish one SMS. Returns the SNS MessageId.
 
     Raises OtpTerminalError or OtpTransientError. Any other exception propagates unchanged.
     """
+    if str(phone_number or '').startswith('+91'):
+        raise OtpTerminalError('india_msg91_only', 'India SMS goes through MSG91 only, never SNS.')
     try:
         resp = client.publish(
             PhoneNumber=phone_number,
             Message=message,
-            MessageAttributes=_attributes(registration),
+            MessageAttributes=_attributes(),
         )
     except ClientError as e:
         code = (e.response or {}).get('Error', {}).get('Code', '')

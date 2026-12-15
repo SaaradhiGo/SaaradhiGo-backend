@@ -70,10 +70,18 @@ def on_allowlist(*addresses):
     return any(a and normalise(a) in allowed for a in addresses)
 
 
+#: Owner ruling (14 Dec): India SMS goes through MSG91 only. Any other configured name is read as
+#: msg91 (the settings boot guard refuses it too), so an India SMS never reaches SNS or Twilio.
+INDIA_SMS_PROVIDERS = frozenset({'msg91', 'stub'})
+
+
 def configured_provider(channel, country):
     """The provider NAME configured for this channel in this country, or None."""
     table = getattr(settings, 'NOTIFY_PROVIDERS', {}) or {}
-    return (table.get(channel) or {}).get(country or '')
+    name = (table.get(channel) or {}).get(country or '')
+    if channel == 'sms' and country == 'IN' and name is not None and name not in INDIA_SMS_PROVIDERS:
+        return 'msg91'
+    return name
 
 
 def credentials_present(provider):

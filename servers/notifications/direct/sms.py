@@ -4,9 +4,9 @@
 argument (see SMS_MESSAGE_CACHE_PREFIX). The task's Celery name stays `base.utils.send_otp_via_sns`
 so queued tasks survive the move and the recovery policy keeps describing it.
 
-India (TRAI DLT): every SMS to a +91 number carries the DLT template id of its kind
-(`MSG91_DLT_TEMPLATE_IDS[kind]`), the DLT entity (`MSG91_DLT_ENTITY_ID`) and the header
-(`MSG91_SENDER_ID`); see `dlt_registration`. Other markets carry none.
+India: every +91 SMS goes through MSG91 only (owner ruling, 14 Dec), with the DLT template id of
+its kind (`MSG91_DLT_TEMPLATE_IDS[kind]`); the MSG91 flow holds the entity and header. Without
+MSG91 configured the send fails terminal ("not configured"); it never falls back to AWS SNS.
 """
 
 import logging
@@ -65,19 +65,16 @@ def sms_route_missing(phone):
 
 
 def dlt_registration(phone, kind):
-    """What an India SMS must carry for DLT: template id of `kind`, entity id and header.
+    """The DLT template id an India SMS of `kind` must carry (MSG91 refuses the send without it).
     Empty for any other market. Values come from settings and are never logged."""
     if sms_templates.country_of_phone(phone) != 'IN':
         return {}
     ids = getattr(settings, 'MSG91_DLT_TEMPLATE_IDS', None) or {}
     template_id = str(ids.get(kind) or '') if kind else ''
     if not template_id:
-        # No registered template yet: send as before (no DLT header or entity), but say so.
         logger.warning('sms_dlt_template_missing kind=%s', kind or '-')
         return {}
-    return {'dlt_template_id': template_id,
-            'entity_id': getattr(settings, 'MSG91_DLT_ENTITY_ID', '') or '',
-            'sender_id': getattr(settings, 'MSG91_SENDER_ID', '') or ''}
+    return {'dlt_template_id': template_id}
 
 
 @shared_task(
@@ -89,8 +86,8 @@ def dlt_registration(phone, kind):
     retry_jitter=True,
 )
 def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
-    """Send one stashed SMS: MSG91 / Twilio when SMS_DIRECT_PROVIDERS names one for the number's
-    market, else AWS SNS.
+    """Send one stashed SMS: MSG91 for India (always), Twilio when SMS_DIRECT_PROVIDERS names it
+    for the number's market, else AWS SNS.
 
     Transient failures raise so Celery retries them, with backoff. Terminal failures (a malformed
     number, an opted-out recipient, a text that does not match its DLT template) return a dict,
@@ -123,7 +120,9 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
                 message_id = direct_sms.send(phone_number, message, kind, values, registration)
             except PermanentProviderError as exc:
                 cache.delete(message_key)
-                logger.error('otp_send_terminal reason=%s', str(exc)[:200])
+                # By kind and provider only: never the number or the text (SOS failures show here).
+                logger.error('otp_send_terminal provider=%s kind=%s reason=%s',
+                             direct_sms.provider_for(phone_number), kind or '-', str(exc)[:200])
                 return {'success': False, 'error': str(exc)[:200], 'terminal': True}
             except TransientProviderError as exc:
                 logger.error('otp_send_failure reason=direct_transient retry=%s/%s',
@@ -142,7 +141,7 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
             )
             raise self.retry(exc=RuntimeError('SNS client unavailable'))
 
-        message_id = publish_otp(client, phone_number, message, registration)
+        message_id = publish_otp(client, phone_number, message)
         cache.delete(message_key)
 
         logger.info("OTP sent successfully")  # never the number: logs are not private
@@ -154,7 +153,7 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
     except OtpTerminalError as e:
         cache.delete(message_key)
         logger.error(
-            "otp_send_terminal reason=sns_client_error code=%s", e.code,
+            "otp_send_terminal reason=sns_client_error code=%s kind=%s", e.code, kind or '-',
         )
         return {
             "success": False,

@@ -359,3 +359,15 @@ def test_admin_access_not_strict_is_refused_in_production():
 
     assert rc != 0, 'production booted with ADMIN_ACCESS_STRICT=false'
     assert 'ADMIN_ACCESS_STRICT is false' in out
+
+
+@pytest.mark.parametrize('name,value', [
+    ('SMS_DIRECT_PROVIDERS', '{"IN": "sns"}'),
+    ('NOTIFY_PROVIDERS_JSON', '{"sms": {"IN": "sns"}}'),
+])
+def test_india_sms_other_than_msg91_is_refused(name, value):
+    """Owner ruling (14 Dec): India SMS goes through MSG91 only, never AWS SNS."""
+    rc, out = _boot(**{name: value})
+
+    assert rc != 0, f'booted with {name}={value}'
+    assert 'India SMS goes through MSG91 only' in out

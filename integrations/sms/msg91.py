@@ -86,6 +86,8 @@ class Msg91Sms(Provider):
         template_id = reg.get('provider_template_id')
         if not template_id:
             raise PermanentProviderError('No MSG91 flow id is registered for this template.')
+        if not reg.get('dlt_template_id'):
+            raise PermanentProviderError('MSG91 not configured: no DLT template id for this template.')
         recipient = {'mobiles': _digits(outbound.to_phone)}
         # Flow variables carry the placeholder names, in body order.
         for name, value in zip(outbound.data.get('variable_names') or [], outbound.values, strict=False):

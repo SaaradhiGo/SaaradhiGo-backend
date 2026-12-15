@@ -1,8 +1,8 @@
 """Direct SMS by market (13 Nov): sign-in codes, trip shares, SOS alerts and on-call pages.
 
-Srini's ruling: India sends through MSG91 (DLT), the USA through Twilio. `SMS_DIRECT_PROVIDERS`
-(JSON, e.g. {"IN": "msg91", "US": "twilio"}) picks the provider per number's country; a country
-not listed keeps AWS SNS, exactly as before, so nothing changes until Srini sets it.
+Owner ruling (14 Dec): every +91 number goes through MSG91 only, never AWS SNS; without MSG91
+configured the send fails as "not configured". Other markets: `SMS_DIRECT_PROVIDERS` (JSON, e.g.
+{"US": "twilio"}) picks the provider by the number's country; a country not listed keeps AWS SNS.
 
 MSG91 needs, per message kind (base/sms_templates.py): the DLT template id
 (`MSG91_DLT_TEMPLATE_IDS`) and the MSG91 flow id that carries it (`MSG91_FLOW_IDS`); the flow holds
@@ -22,16 +22,22 @@ logger = logging.getLogger(__name__)
 
 
 def provider_for(phone):
+    country = sms_templates.country_of_phone(phone)
+    if country == 'IN':
+        return 'msg91'  # whatever the table says: India never falls back to SNS
     table = getattr(settings, 'SMS_DIRECT_PROVIDERS', None) or {}
-    return (table.get(sms_templates.country_of_phone(phone)) or '').strip().lower()
+    return (table.get(country) or '').strip().lower()
 
 
 def production_sms_missing(phone):
-    """Production, and nothing can text this number: no direct provider for its market and AWS SNS
-    not confirmed by the owner (17 Nov). Outside production this is always False."""
+    """Production, and nothing can text this number: India without the MSG91 key, or another
+    market with no direct provider and AWS SNS not confirmed (17 Nov). False outside production."""
     if not getattr(settings, 'IS_PRODUCTION', False):
         return False
-    return not provider_for(phone) and not getattr(settings, 'SNS_LIVE_CONFIRMED', False)
+    provider = provider_for(phone)
+    if provider == 'msg91':
+        return not getattr(settings, 'MSG91_AUTH_KEY', '')
+    return not provider and not getattr(settings, 'SNS_LIVE_CONFIRMED', False)
 
 
 def send(phone, text, kind='', values=None, registration=None):
@@ -52,6 +58,8 @@ def send(phone, text, kind='', values=None, registration=None):
 def _msg91(phone, text, kind, values, registration):
     from integrations.sms import msg91
 
+    if not getattr(settings, 'MSG91_AUTH_KEY', ''):
+        raise PermanentProviderError(f'MSG91 not configured for "{kind or "-"}": auth key missing')
     if not kind or kind not in sms_templates.TEMPLATES:
         raise PermanentProviderError('MSG91: this message has no registered DLT template kind')
     if not sms_templates.matches(kind, text):
@@ -59,7 +67,8 @@ def _msg91(phone, text, kind, values, registration):
     flow = (getattr(settings, 'MSG91_FLOW_IDS', None) or {}).get(kind)
     dlt = registration.get('dlt_template_id')
     if not (flow and dlt and getattr(settings, 'MSG91_AUTH_KEY', '')):
-        raise PermanentProviderError(f'MSG91: flow id, DLT template id or auth key missing for "{kind}"')
+        raise PermanentProviderError(
+            f'MSG91 not configured for "{kind}": flow id, DLT template id or auth key missing')
     recipient = {'mobiles': ''.join(ch for ch in phone if ch.isdigit())}
     recipient.update({name: str(values.get(name, '')) for name in sms_templates.variables(kind)})
     data = msg91._post(msg91.SMS_URL, {'template_id': flow, 'short_url': '0', 'recipients': [recipient]})

@@ -51,7 +51,12 @@ def test_qa_still_sends_codes_through_its_usual_path(settings):
     assert production_sms_missing('+919812345670') is False
     settings.IS_PRODUCTION = True
     settings.SMS_DIRECT_PROVIDERS = {'IN': 'msg91'}
+    settings.MSG91_AUTH_KEY = 'test-key'
     assert production_sms_missing('+919812345670') is False
+    # India is MSG91 only (14 Dec): without its key nothing can text the number, SNS or not.
+    settings.MSG91_AUTH_KEY = ''
+    settings.SNS_LIVE_CONFIRMED = True
+    assert production_sms_missing('+919812345670') is True
 
 
 @pytest.mark.django_db

@@ -1,7 +1,7 @@
 """Every OTP, SMS, push and email leaves through servers/notifications (14 Dec).
 
 A source guard (no sender outside the module), each rewired path keeping its text and queue, and
-India SMS carrying its DLT ids while US SMS carries none. Fake numbers and fake ids only.
+India SMS going through MSG91 only (never SNS, 14 Dec) while US SMS is unchanged. Fake numbers and fake ids only.
 """
 
 import ast
@@ -145,65 +145,90 @@ def test_sos_emergency_sms_goes_on_the_safety_queue(django_user_model):
     assert _stashed(ref)['text'] == sms_templates.render('sos_emergency', name='Asha', sos_id=event.id)
 
 
-# --- DLT: India carries the template id, entity and header; the US carries none ---------------
+# --- India: MSG91 only, never SNS (owner ruling, 14 Dec); the US is unchanged -----------------
 
 @pytest.fixture
 def dlt(settings):
     settings.SMS_DIRECT_PROVIDERS = {}
+    settings.MSG91_AUTH_KEY = ''
+    settings.MSG91_FLOW_IDS = {}
     settings.MSG91_DLT_TEMPLATE_IDS = {'otp': '1707000000000000001'}
-    settings.MSG91_DLT_ENTITY_ID = '1701000000000000009'
-    settings.MSG91_SENDER_ID = 'TSTHDR'
     settings.AWS_SNS_SENDER_ID = 'SNSID'
     return settings
 
 
-def _publish_attributes(phone):
+def _send(phone, kind='otp', **values):
+    values = values or {'otp': '111222'}
+    ref = direct_sms.stash_sms_message(sms_templates.render(kind, **values), kind=kind, values=values)
     client = mock.Mock()
     client.publish.return_value = {'MessageId': 'm-1'}
-    ref = direct_sms.stash_sms_message(sms_templates.render('otp', otp='111222'), kind='otp',
-                                       values={'otp': '111222'})
-    with mock.patch.object(direct_sms, 'get_sns_client', return_value=client):
-        assert direct_sms.send_sms_task.run(phone, ref)['success'] is True
-    return {k: v['StringValue'] for k, v in client.publish.call_args.kwargs['MessageAttributes'].items()}
+    with mock.patch.object(direct_sms, 'get_sns_client', return_value=client) as factory, \
+            mock.patch('integrations.sms.msg91._post', return_value={'message': 'r-1'}) as post:
+        result = direct_sms.send_sms_task.run(phone, ref)
+    return result, factory, client, post
 
 
-def test_india_sns_sms_carries_the_dlt_ids(dlt):
-    attrs = _publish_attributes('+919888000308')
-    assert attrs['AWS.MM.SMS.TemplateId'] == '1707000000000000001'
-    assert attrs['AWS.MM.SMS.EntityId'] == '1701000000000000009'
-    assert attrs['AWS.SNS.SMS.SenderID'] == 'TSTHDR'
+@pytest.mark.parametrize('table', [{}, {'IN': 'sns'}, {'IN': 'twilio'}])
+def test_india_without_msg91_fails_terminal_and_never_calls_sns(dlt, caplog, table):
+    dlt.SMS_DIRECT_PROVIDERS = table
+    with caplog.at_level('WARNING'):
+        result, factory, client, post = _send('+919888000308')
+    assert result['success'] is False and result['terminal'] is True
+    assert 'not configured' in result['error']
+    factory.assert_not_called()
+    client.publish.assert_not_called()
+    post.assert_not_called()
+    assert 'provider=msg91 kind=otp' in caplog.text
+    assert '9888000308' not in caplog.text and '111222' not in caplog.text
 
 
-def test_us_sns_sms_carries_no_dlt_ids(dlt):
-    attrs = _publish_attributes('+12125550199')
-    assert 'AWS.MM.SMS.TemplateId' not in attrs and 'AWS.MM.SMS.EntityId' not in attrs
-    assert attrs['AWS.SNS.SMS.SenderID'] == 'SNSID'
+def test_india_kind_without_dlt_template_fails_terminal(dlt, caplog):
+    dlt.MSG91_AUTH_KEY = 'test-key'
+    dlt.MSG91_FLOW_IDS = {'sos_emergency': 'flow-sos'}
+    with caplog.at_level('WARNING'):
+        result, factory, _, post = _send('+919888000309', 'sos_emergency', name='A', sos_id='1')
+    assert result['terminal'] is True and 'not configured' in result['error']
+    factory.assert_not_called()
+    post.assert_not_called()
+    assert 'sms_dlt_template_missing kind=sos_emergency' in caplog.text
+    assert 'kind=sos_emergency' in caplog.text and '9888000309' not in caplog.text
+
+
+def test_india_with_msg91_configured_sends_through_msg91(dlt):
+    dlt.MSG91_AUTH_KEY = 'test-key'
+    dlt.MSG91_FLOW_IDS = {'otp': 'flow-otp'}
+    result, factory, _, post = _send('+919888000310')
+    assert result == {'success': True, 'message_id': 'r-1'}
+    assert post.call_args.args[1]['template_id'] == 'flow-otp'
+    factory.assert_not_called()
+
+
+def test_us_sns_sms_is_unchanged(dlt):
+    result, factory, client, _ = _send('+12125550199')
+    assert result == {'success': True, 'message_id': 'm-1'}
+    assert client.publish.call_args.kwargs['MessageAttributes'] == {
+        'AWS.SNS.SMS.SenderID': {'DataType': 'String', 'StringValue': 'SNSID'},
+        'AWS.SNS.SMS.SMSType': {'DataType': 'String', 'StringValue': 'Transactional'}}
 
 
 def test_dlt_registration_by_market(dlt):
-    assert direct_sms.dlt_registration('+919888000309', 'otp') == {
-        'dlt_template_id': '1707000000000000001', 'entity_id': '1701000000000000009',
-        'sender_id': 'TSTHDR'}
+    assert direct_sms.dlt_registration('+919888000309', 'otp') == {'dlt_template_id': '1707000000000000001'}
     assert direct_sms.dlt_registration('+12125550199', 'otp') == {}
 
 
-def test_india_kind_without_template_id_sends_as_before(dlt, caplog):
-    # Until a kind's DLT template is registered, SNS keeps the old sender and adds no DLT ids.
-    with caplog.at_level('WARNING'):
-        assert direct_sms.dlt_registration('+919888000309', 'sos_emergency') == {}
-    assert 'sms_dlt_template_missing kind=sos_emergency' in caplog.text
-    assert '9888000309' not in caplog.text
-    from integrations.sms.sns_otp import _attributes
-    attrs = _attributes(direct_sms.dlt_registration('+919888000309', 'sos_emergency'))
-    assert attrs['AWS.SNS.SMS.SenderID']['StringValue'] == 'SNSID'
-    assert 'AWS.MM.SMS.EntityId' not in attrs and 'AWS.MM.SMS.TemplateId' not in attrs
+def test_sns_publish_refuses_an_india_number():
+    from integrations.sms.sns_otp import OtpTerminalError, publish_otp
+
+    client = mock.Mock()
+    with pytest.raises(OtpTerminalError):
+        publish_otp(client, '+919888000311', 'text')
+    client.publish.assert_not_called()
 
 
 def test_msg91_refuses_an_india_kind_without_its_dlt_id(dlt):
     from integrations.sms import direct
     from servers.notifications.providers.base import PermanentProviderError
 
-    dlt.SMS_DIRECT_PROVIDERS = {'IN': 'msg91'}
     dlt.MSG91_FLOW_IDS = {'otp': 'flow-otp', 'sos_emergency': 'flow-sos'}
     dlt.MSG91_AUTH_KEY = 'test-key'
     text = sms_templates.render('sos_emergency', name='A', sos_id='1')
@@ -216,30 +241,50 @@ def test_msg91_refuses_an_india_kind_without_its_dlt_id(dlt):
     assert post.call_args.args[1]['template_id'] == 'flow-otp'
 
 
-def test_pipeline_sns_sms_carries_dlt_ids_for_india_only(dlt):
-    from integrations.sms.sns import SnsSms
-    from servers.notifications.providers.base import Outbound
+@pytest.mark.django_db
+def test_sos_push_still_goes_when_the_india_sms_is_not_configured(dlt, django_user_model, caplog):
+    from servers.sos.models import SOSEvent
+    from servers.sos.tasks import dispatch_sos
 
+    user = django_user_model.objects.create_user(phone_number='+919888000313', role='rider')
+    user.emergency_contact = '+919888000314'
+    user.save(update_fields=['emergency_contact'])
+    event = SOSEvent.objects.create(user=user, user_label='A', initiated_by='rider',
+                                    event_type='panic', status='open')
+    results = []
+    run_inline = lambda args, **opts: results.append(direct_sms.send_sms_task.run(*args))  # noqa: E731
+    with mock.patch.object(direct_sms.send_sms_task, 'apply_async', side_effect=run_inline), \
+            mock.patch('servers.safety.scope.responders_for', return_value=[mock.Mock(fcm_token='t')]), \
+            mock.patch('servers.auth_user.services.send_push_notification', return_value=True) as push, \
+            mock.patch.object(direct_sms, 'get_sns_client') as sns, caplog.at_level('WARNING'):
+        assert dispatch_sos(event.id) is True
+    push.assert_called_once()
+    sns.assert_not_called()
+    assert results[0]['terminal'] is True and 'not configured' in results[0]['error']
+    assert 'provider=msg91 kind=sos_emergency' in caplog.text and '9888000314' not in caplog.text
+
+
+def test_pipeline_sns_refuses_india_and_keeps_the_us_unchanged(settings):
+    from integrations.sms.sns import SnsSms
+    from servers.notifications.providers.base import Outbound, PermanentProviderError
+
+    settings.SNS_SMS_SENDER_ID = ''
     sent = []
     provider = SnsSms.__new__(SnsSms)
     provider._client = mock.Mock()
     with mock.patch('integrations.aws_sns.call',
                     side_effect=lambda fn, label, **kw: sent.append(kw) or {'MessageId': 'm'}):
-        for country, phone in (('IN', '+919888000311'), ('US', '+12125550198')):
-            provider.send(Outbound(message_id=1, channel='sms', category='service', country=country,
-                                   user_id=1, to_phone=phone, body='b',
-                                   registration={'dlt_template_id': '1707000000000000002'}))
-    india, usa = ({k: v['StringValue'] for k, v in s['MessageAttributes'].items()} for s in sent)
-    assert india['AWS.MM.SMS.TemplateId'] == '1707000000000000002'
-    assert india['AWS.MM.SMS.EntityId'] == '1701000000000000009'
-    assert 'AWS.MM.SMS.TemplateId' not in usa and 'AWS.MM.SMS.EntityId' not in usa
-    sent.clear()
-    with mock.patch('integrations.aws_sns.call',
-                    side_effect=lambda fn, label, **kw: sent.append(kw) or {'MessageId': 'm'}):
-        provider.send(Outbound(message_id=2, channel='sms', category='service', country='IN',
-                               user_id=1, to_phone='+919888000312', body='b', registration={}))
-    bare = sent[0]['MessageAttributes']
-    assert 'AWS.MM.SMS.EntityId' not in bare and 'AWS.MM.SMS.TemplateId' not in bare
+        for country, phone in (('IN', '+919888000311'), ('US', '+919888000312')):
+            with pytest.raises(PermanentProviderError):
+                provider.send(Outbound(message_id=1, channel='sms', category='service', country=country,
+                                       user_id=1, to_phone=phone, body='b',
+                                       registration={'dlt_template_id': '1707000000000000002'}))
+        assert sent == []
+        provider.send(Outbound(message_id=2, channel='sms', category='service', country='US',
+                               user_id=1, to_phone='+12125550198', body='b',
+                               registration={'dlt_template_id': '1707000000000000002'}))
+    assert sent[0]['MessageAttributes'] == {
+        'AWS.SNS.SMS.SMSType': {'DataType': 'String', 'StringValue': 'Transactional'}}
 
 
 # --- push and email ---------------------------------------------------------------------------

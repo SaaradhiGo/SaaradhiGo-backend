@@ -14,7 +14,8 @@ data "aws_caller_identity" "me" {}
 
 locals {
   # India SMS (TRAI DLT, approved on STPL 11 Dec 2026): the entity and the header, not secrets.
-  india_sms = { MSG91_DLT_ENTITY_ID = "1701179092181018311", MSG91_SENDER_ID = "SARDGO" }
+  # MSG91 only, never SNS (owner ruling, 14 Dec); the backend refuses to start otherwise.
+  india_sms = { MSG91_DLT_ENTITY_ID = "1701179092181018311", MSG91_SENDER_ID = "SARDGO", SMS_DIRECT_PROVIDERS = jsonencode({ IN = "msg91" }) }
   registry  = "${data.aws_caller_identity.me.account_id}.dkr.ecr.${var.region}.amazonaws.com"
   log_root  = "/saaradhigo/${var.market == "in" ? "production" : "production-${var.market}"}"
   backend_cmd = join(" ", [

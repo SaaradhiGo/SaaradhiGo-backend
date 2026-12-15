@@ -51,6 +51,9 @@ resource "aws_ssm_parameter" "backend" {
     # India SMS (TRAI DLT, approved on STPL 11 Dec 2026): the entity and the header, not secrets.
     MSG91_DLT_ENTITY_ID = "1701179092181018311"
     MSG91_SENDER_ID     = "SARDGO"
+
+    # MSG91 only, never SNS (owner ruling, 14 Dec). Without MSG91 keys QA texts no India number.
+    SMS_DIRECT_PROVIDERS = jsonencode({ IN = "msg91" })
   })
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"

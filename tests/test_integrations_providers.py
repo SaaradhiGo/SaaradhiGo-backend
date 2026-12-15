@@ -137,46 +137,46 @@ class TestSnsIsSandboxOnly:
 @pytest.mark.django_db
 class TestSnsInTheDispatcher:
     def _switch_sms_to_sns(self, settings):
+        # India is configured to SNS too: the outbox must still read it as MSG91 (14 Dec).
         settings.NOTIFY_PROVIDERS = {**settings.NOTIFY_PROVIDERS,
                                      'sms': {'IN': 'sns', 'US': 'sns'}}
         settings.NOTIFY_LIVE_SEND = True
         settings.NOTIFY_TEST_RECIPIENTS = ['+919700000001']
 
-    def test_selection_is_by_configuration_only(self, settings):
+    def test_selection_is_by_configuration_only_and_india_stays_on_msg91(self, settings):
         self._switch_sms_to_sns(settings)
-        assert config.effective_provider('sms', 'IN') == ('sns', True)
+        assert config.effective_provider('sms', 'IN') == ('msg91', True)
         assert config.effective_provider('sms', 'US') == ('sns', True)
         settings.NOTIFY_LIVE_SEND = False
-        assert config.effective_provider('sms', 'IN') == ('stub', False)
+        assert config.effective_provider('sms', 'US') == ('stub', False)
 
-    def test_unconfirmed_sns_is_recorded_as_suppressed_and_makes_no_call(
+    def test_india_without_msg91_fails_terminal_and_never_calls_sns(
             self, geo, settings, monkeypatch):
         self._switch_sms_to_sns(settings)
-        settings.SNS_LIVE_CONFIRMED = False
+        settings.SNS_LIVE_CONFIRMED = True
+        settings.MSG91_AUTH_KEY = ''
         import servers.notifications.tasks as tasks
         monkeypatch.setattr(tasks.send_message, 'delay', lambda *a, **k: None)
         world = sms_world(geo)
         with mock.patch('boto3.client') as factory:
-            rows = dispatcher.notify('test.event', world.user, {'thing': 'x'},
-                                     idempotency_key='sns-1')
-            sms = next(m for m in NotificationMessage.objects.filter(
-                recipient_user_id=world.user.pk, channel='sms'))
-            assert sms.status == SUPPRESSED
-            assert sms.suppression_reason == 'sns not confirmed'
-            assert dispatcher.deliver(sms.pk) == 'skipped'
+            dispatcher.notify('test.event', world.user, {'thing': 'x'}, idempotency_key='sns-1')
+            sms = NotificationMessage.objects.get(recipient_user_id=world.user.pk, channel='sms')
+            assert sms.provider == 'msg91'
+            assert dispatcher.deliver(sms.pk) == 'failed'
         factory.assert_not_called()
-        assert rows
+        sms.refresh_from_db()
+        assert sms.status == 'failed' and 'MSG91_AUTH_KEY' in sms.last_error
 
     def test_the_decision_names_the_reason(self, geo, settings):
         self._switch_sms_to_sns(settings)
         settings.SNS_LIVE_CONFIRMED = False
         world = sms_world(geo)
         decision = dispatcher.decide(world.user, channel='sms', category='transactional',
-                                     country='IN')
+                                     country='US')
         assert decision.status == SUPPRESSED and decision.reason == 'sns not confirmed'
         settings.SNS_LIVE_CONFIRMED = True
         decision = dispatcher.decide(world.user, channel='sms', category='transactional',
-                                     country='IN')
+                                     country='US')
         assert decision.status != SUPPRESSED
 
 

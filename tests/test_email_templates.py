@@ -71,12 +71,10 @@ def test_tips_show_in_the_usa_only():
 
 
 @pytest.mark.django_db
-def test_entity_and_support_contact_come_from_legal_entities_json(settings):
-    settings.LEGAL_ENTITIES_JSON = ('{"IN": {"support_email": "help-in@example.com"}, '
-                                    '"US": {"support_email": "help-us@example.com"}}')
-    assert 'help-in@example.com' in _full('driver.kyc_approved', 'IN')[2]
-    us_text = _full('driver.kyc_approved', 'US')[1]
-    assert 'help-us@example.com' in us_text and 'help-in' not in us_text
+def test_riders_and_drivers_are_told_to_reply_not_given_an_address(settings):
+    settings.LEGAL_ENTITIES_JSON = '{"IN": {"support_email": "help-in@example.com"}}'
+    text = _full('driver.kyc_approved', 'IN')[1]
+    assert 'Reply to this email' in text and 'help-in@example.com' not in text
 
 
 @pytest.mark.django_db

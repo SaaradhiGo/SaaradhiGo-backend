@@ -306,7 +306,7 @@ ROLE_TEMPLATES = [
         'description': 'Dashboards and reports. Explicitly NO personal data '
                        '— `pii.view` is absent and must stay absent.',
         'permissions': [
-            'search.phone',
+            # No search.phone: Analyst searches by trip reference and plate only (owner, 15 Dec).
             'trip.read', 'driver.read', 'rider.read', 'report.read',
             # Reports need rate context; a rate card names no person.
             'zone.read',

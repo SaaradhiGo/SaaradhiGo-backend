@@ -10,6 +10,7 @@ STRINGS = {
             'hello': 'Hello,',
             'support': 'Questions? Contact {support}.',
             'support_app': 'Questions? Use Help in the {brand} app.',
+            'support_reply': 'Questions? Reply to this email or use Help in the {brand} app.',
             'link_fallback': 'If the button does not work, open this link:',
             'method_upi': 'UPI ID',
             'method_bank': 'bank account',
@@ -18,6 +19,7 @@ STRINGS = {
             'hello': 'नमस्ते,',
             'support': 'कोई सवाल? {support} से संपर्क करें।',
             'support_app': 'कोई सवाल? {brand} ऐप में Help खोलें।',
+            'support_reply': 'कोई सवाल? इस ईमेल का जवाब दें या {brand} ऐप में Help खोलें।',  # native review
             'link_fallback': 'अगर बटन काम न करे, तो यह लिंक खोलें:',
             'method_upi': 'UPI ID',
             'method_bank': 'बैंक खाते',
@@ -26,6 +28,7 @@ STRINGS = {
             'hello': 'నమస్కారం,',
             'support': 'ప్రశ్నలు ఉన్నాయా? {support} ను సంప్రదించండి.',
             'support_app': 'ప్రశ్నలు ఉన్నాయా? {brand} యాప్‌లో Help తెరవండి.',
+            'support_reply': 'ప్రశ్నలు ఉన్నాయా? ఈ ఇమెయిల్‌కు రిప్లై ఇవ్వండి లేదా {brand} యాప్‌లో Help తెరవండి.',  # native review
             'link_fallback': 'బటన్ పని చేయకపోతే, ఈ లింక్‌ను తెరవండి:',
             'method_upi': 'UPI ID',
             'method_bank': 'బ్యాంక్ ఖాతా',

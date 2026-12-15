@@ -12,7 +12,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 logger = logging.getLogger('base.auth_email')  # the log events keep their logger name
 
 
-def send_email(*, to, subject, body, html=None, attachments=None, country=None):
+def send_email(*, to, subject, body, html=None, attachments=None, country=None, reply_to=None):
     """Hand one message to the configured backend. Returns (sent, reason); never raises.
 
     `attachments` is a list of (filename, content, mimetype) tuples (a receipt PDF). The reason
@@ -57,6 +57,7 @@ def send_email(*, to, subject, body, html=None, attachments=None, country=None):
             body=body,
             from_email=_from_address(market),
             to=[to],
+            reply_to=list(reply_to or []),
             connection=get_connection(fail_silently=False),
         )
         if html:

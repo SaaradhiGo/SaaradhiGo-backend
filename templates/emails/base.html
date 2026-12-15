@@ -25,7 +25,8 @@
 {% block heading %}<h1 style="margin:0 0 16px;font:600 20px/28px {{ font }};color:{{ ink }};">{{ s.title }}</h1>{% endblock %}
 {% block content %}{% endblock %}
 <p style="margin:24px 0 0;font:400 14px/20px {{ font }};color:{{ text3 }};">{{ support_line }}</p>
-<!--footer-->
+{% if grievance_line %}<p style="margin:8px 0 0;font:400 14px/20px {{ font }};color:{{ text3 }};">{{ grievance_line }}</p>
+{% endif %}<!--footer-->
 </td></tr>
 </table>
 </td></tr>

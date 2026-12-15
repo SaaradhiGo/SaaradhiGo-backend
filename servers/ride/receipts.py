@@ -25,6 +25,7 @@ from decimal import Decimal
 from typing import Optional
 
 from django.conf import settings
+from base.emails.render import market_of, reply_to_for
 from servers.notifications.direct.email import send_email
 from django.db import transaction
 from django.utils import timezone
@@ -132,17 +133,20 @@ def _legal_entity(trip=None):
 
 def aggregator_line(trip=None):
     """The issuer statement. India: the MVAG 2025 aggregator statement. Elsewhere: who arranged it."""
+    from base import legal_entity
     from base.legal_entity import licence_text
     e = _entity(trip)
     who = e.get('legal_name', '')
     licence = licence_text(e)
     if e['country'] != 'IN':
         return (f'This trip was arranged by {who}' + (f', {licence}.' if licence else '.')) if who else ''
+    grievance = legal_entity.grievance_line('IN')
+    tail = f' {grievance}.' if grievance else ''
     if who and licence:  # 12 Dec: the licence number, once configured
-        return f'{who} is a licensed aggregator under the Motor Vehicles Aggregator Guidelines 2025, {licence}.'
+        return f'{who} is a licensed aggregator under the Motor Vehicles Aggregator Guidelines 2025, {licence}.' + tail
     return (f'{who} is an aggregator' if who else 'This trip was arranged by an aggregator') + (
         ' under the Motor Vehicles Aggregator Guidelines 2025 issued by the Ministry of Road '
-        'Transport & Highways, Government of India.')
+        'Transport & Highways, Government of India.') + tail
 
 
 def tax_shown_for(trip, gst_amount=None):
@@ -759,6 +763,7 @@ def _send_receipt_email(receipt):
         html=receipt.html_body,
         attachments=attachments,
         country=country,
+        reply_to=reply_to_for('ride.receipt', market_of(country)),
     )
     if not sent:
         logger.warning(

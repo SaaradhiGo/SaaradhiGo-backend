@@ -2,5 +2,6 @@
 
 {% endblock %}{% block content %}{% endblock %}
 
-{{ support_line }}
+{{ support_line }}{% if grievance_line %}
+{{ grievance_line }}{% endif %}
 {% endautoescape %}

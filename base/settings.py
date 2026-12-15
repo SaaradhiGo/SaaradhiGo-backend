@@ -349,6 +349,17 @@ try:
 except ValueError:
     EMAIL_FROM_BY_COUNTRY = {}
 
+# 15 Dec (owner): India's grievance officer, printed on India receipts and driver emails. Blank
+# hides the line; production refuses India receipts while either is blank (base/legal_entity.py).
+GRIEVANCE_OFFICER_NAME = os.environ.get('GRIEVANCE_OFFICER_NAME', '').strip()
+GRIEVANCE_OFFICER_EMAIL = os.environ.get('GRIEVANCE_OFFICER_EMAIL', '').strip()
+# Reply-To of rider and driver emails, per market; JSON {"IN": "...", "US": "..."} overrides.
+SUPPORT_EMAIL_BY_COUNTRY = {'IN': 'support@saaradhigo.in', 'US': 'support@saaradhigo.com'}
+try:
+    SUPPORT_EMAIL_BY_COUNTRY.update(json.loads(os.environ.get('SUPPORT_EMAIL_BY_COUNTRY', '') or '{}'))
+except ValueError:
+    pass
+
 # Domain used to build the operational contact addresses shown to drivers.
 #
 # THE OFFICIAL DOMAIN IS saaradhigo.com. This was hardcoded to vahango.com

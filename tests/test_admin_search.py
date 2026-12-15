@@ -783,8 +783,18 @@ class TestPhoneSearchNeedsSearchPhone:
         from servers.admin_access.roles import ROLE_TEMPLATES
 
         for t in ROLE_TEMPLATES:
-            if {'rider.read', 'driver.read'} & set(t['permissions']):
+            if t['code'] != 'analyst' and {'rider.read', 'driver.read'} & set(t['permissions']):
                 assert 'search.phone' in t['permissions'], t['code']
+
+    @pytest.mark.parametrize('route', [TRIPS, DRIVERS, RIDERS])
+    def test_the_analyst_cannot_search_a_whole_phone_number(self, analyst, world, route):
+        response = analyst.get(route, {'q': '+91 98765 43210'})
+        assert results(response) == []
+        assert response.json()['data']['phone_search_status'] == 'not_permitted'
+
+    def test_the_analyst_still_searches_by_trip_reference_and_plate(self, analyst, world):
+        assert ids(analyst.get(TRIPS, {'q': str(world['hyd_trip'].id)})) == {world['hyd_trip'].id}
+        assert ids(analyst.get(VEHICLES, {'q': 'TS09AB1234'})) == {world['hyd_vehicle'].id}
 
     def test_a_support_agent_finds_by_phone_within_scope_masked(self, support, world):
         response = support.get(RIDERS, {'q': '+91 90000 11111'})

@@ -4,6 +4,7 @@ name: QA ops
 #   email_samples          send every email template (IN and US) to the test inbox(es) on QA
 #   ses_status             SES account and the three domain identities (no addresses printed)
 #   ses_production_access  file the SES production-access request in ap-south-1 (once)
+#   seed_admin_access      re-seed admin roles from the templates on QA (no flags; never --test-admins)
 #   gig_export_counts      Telangana gig-worker export dry run: counts and column names only
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
@@ -11,7 +12,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -57,7 +58,7 @@ jobs:
             echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
           fi
       - name: SES status
-        if: inputs.task != 'gig_export_counts'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -73,3 +74,6 @@ jobs:
         env:
           PERIOD: ${{ inputs.period }}
         run: infra/scripts/qa-gig-export.sh "$AWS_REGION" "$PERIOD"
+      - name: Re-seed admin role templates on the QA server
+        if: inputs.task == 'seed_admin_access'
+        run: infra/scripts/qa-seed-admin-access.sh "$AWS_REGION"

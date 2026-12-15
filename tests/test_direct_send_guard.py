@@ -314,4 +314,4 @@ def test_auth_email_send_message_delegates_to_the_module():
                     return_value=(True, '')) as send:
         assert auth_email.send_message(to='a@example.test', subject='s', body='b') == (True, '')
     send.assert_called_once_with(to='a@example.test', subject='s', body='b', html=None,
-                                 attachments=None, country=None)
+                                 attachments=None, country=None, reply_to=None)

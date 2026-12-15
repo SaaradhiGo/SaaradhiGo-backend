@@ -94,6 +94,7 @@ def test_production_holds_an_india_receipt_without_the_licence_then_resends_it(m
     from servers.ride.receipts import issue_receipt
 
     settings.IS_PRODUCTION = True
+    settings.GRIEVANCE_OFFICER_NAME, settings.GRIEVANCE_OFFICER_EMAIL = 'A. Officer', 'g@example.com'
     trip = _trip(market)
     trip.user_id.email = 'rider@example.com'
     trip.user_id.save(update_fields=['email'])
@@ -183,6 +184,7 @@ def test_production_holds_the_receipt_pdf_while_the_licence_is_blank(market, set
     from rest_framework.test import APIClient
 
     settings.IS_PRODUCTION = True
+    settings.GRIEVANCE_OFFICER_NAME, settings.GRIEVANCE_OFFICER_EMAIL = 'A. Officer', 'g@example.com'
     trip = _trip(market)
     client = APIClient()
     client.force_authenticate(trip.user_id)

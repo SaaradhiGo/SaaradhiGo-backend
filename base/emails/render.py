@@ -31,6 +31,10 @@ STAFF_KEYS = frozenset({'auth.staff_invite', 'approvals.waiting', 'reports.daily
                         'fleet.partner_invite'})  # partners use the console (owner, 14 Dec)
 
 
+#: Driver-facing emails: India's grievance officer line is printed on them (IT Rules 2021).
+DRIVER_PREFIXES = ('driver.', 'payout.', 'commission.')
+
+
 @dataclass(frozen=True)
 class Rendered:
     subject: str
@@ -93,6 +97,14 @@ def support_text(market):
     return ' or '.join(x for x in (e.get('support_email'), e.get('support_phone')) if x)
 
 
+def reply_to_for(key, market):
+    """Reply-To for a rider/driver email: the market's support mailbox. Staff emails have none."""
+    if key in STAFF_KEYS:
+        return []
+    address = (getattr(settings, 'SUPPORT_EMAIL_BY_COUNTRY', None) or {}).get(market)
+    return [address] if address else []
+
+
 def _tidy(text):
     text = re.sub(r'[ \t]+\n', '\n', text)
     return re.sub(r'\n{3,}', '\n\n', text).strip() + '\n'
@@ -101,6 +113,7 @@ def _tidy(text):
 def render(key, *, country=None, language=None, facts=None, html=True):
     """Subject, plain text and HTML for `key`. Facts are raw values; Money, Phone, dates and
     datetimes are formatted here for the market (datetimes in facts['tz'], else the market's zone)."""
+    from base import legal_entity
     from base.countries import get_country
 
     spec = CATALOG[key]
@@ -121,7 +134,10 @@ def render(key, *, country=None, language=None, facts=None, html=True):
     words = _strings(key, language, values)
     context = {
         's': words, 'c': common, 'v': values, 'brand': brand, 'market': market, 'language': language,
-        'support_line': common['support'] if support else common['support_app'],
+        'support_line': (common['support'] if support else common['support_app']) if key in STAFF_KEYS
+        else common['support_reply'],
+        'grievance_line': (legal_entity.grievance_line(market) if market == 'IN'
+                           and key.startswith(DRIVER_PREFIXES) else ''),
         'rows': [(words.get(sk, sk), values.get(vk, '')) for sk, vk in spec.rows],
         'next_text': words.get(f'next_{market}', words.get('next', '')),
         'ink': email_layout.INK, 'text2': email_layout.TEXT_2, 'text3': email_layout.TEXT_3,
@@ -158,7 +174,8 @@ def send(key, *, to, country=None, language=None, facts=None, attachments=None, 
 
     r = render(key, country=country, language=language, facts=facts, html=html)
     return send_email(to=to, subject=r.subject, body=r.text, html=r.html or None,
-                        attachments=attachments, country=market_of(country))
+                        attachments=attachments, country=market_of(country),
+                        reply_to=reply_to_for(key, market_of(country)))
 
 
 def send_to_user(key, user, facts=None, *, country=None):

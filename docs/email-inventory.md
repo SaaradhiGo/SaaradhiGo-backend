@@ -49,3 +49,8 @@ Counts: 7 existing (4 switched to templates, 3 on the notifications pipeline), 7
 
 All new sends run after the state change commits (`transaction.on_commit`) and never raise; no money
 logic, payout state machine or permission changed.
+
+15 Dec: rider and driver emails set Reply-To from `SUPPORT_EMAIL_BY_COUNTRY` and end "Questions? Reply to
+this email or use Help in the app"; staff emails (`STAFF_KEYS`) keep the internal contact and no Reply-To.
+India receipts and driver emails print "Grievance officer: <name>, <email>" from `GRIEVANCE_OFFICER_NAME`
+and `GRIEVANCE_OFFICER_EMAIL`; production holds India receipts while either is blank.

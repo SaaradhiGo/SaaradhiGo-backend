@@ -289,30 +289,32 @@ def with_entity_footer(body, html, market):
     return body, html
 
 
-def send_message(*, to, subject, body, html=None, attachments=None, country=None):
+def send_message(*, to, subject, body, html=None, attachments=None, country=None, reply_to=None):
     """Hand one message to the mail backend through the notifications module's way out
     (`servers.notifications.direct.email.send_email`). Returns (sent, reason); never raises."""
     from servers.notifications.direct.email import send_email
 
     return send_email(to=to, subject=subject, body=body, html=html, attachments=attachments,
-                      country=country)
+                      country=country, reply_to=reply_to)
 
 
-def _send(*, to, subject, body, html=None, country=None):
+def _send(*, to, subject, body, html=None, country=None, reply_to=None):
     """Boolean form, for the auth flows whose callers only log success."""
-    sent, _reason = send_message(to=to, subject=subject, body=body, html=html, country=country)
+    sent, _reason = send_message(to=to, subject=subject, body=body, html=html, country=country,
+                                reply_to=reply_to)
     return sent
 
 
 def _auth_email(key, user, path, uid, token, **facts):
     """Render an account email from its template. No host for the link: text only, with the raw values."""
-    from base.emails.render import render, user_language, user_market
+    from base.emails.render import render, reply_to_for, user_language, user_market
 
     market = user_market(user)
     link = _frontend_link(path, uid, token, market)
     facts.update(link=link, uid='' if link else uid, token='' if link else token)
     r = render(key, country=market, language=user_language(user), facts=facts, html=bool(link))
-    return _send(to=user.email, subject=r.subject, body=r.text, html=r.html or None, country=market)
+    return _send(to=user.email, subject=r.subject, body=r.text, html=r.html or None, country=market,
+                 reply_to=reply_to_for(key, market))
 
 
 def send_password_reset(*, user, uid, token):

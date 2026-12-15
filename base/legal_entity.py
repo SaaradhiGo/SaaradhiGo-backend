@@ -155,7 +155,18 @@ def receipt_blocked(country=None, state=None):
     if licence_required(e['country']) and not licence_text(e):
         field = 'aggregator_licence_number' if e['country'] == 'IN' else 'permit_number'
         return f"{field}_missing:{e['country']}"
+    if e['country'] == 'IN' and not grievance_line('IN'):
+        return 'grievance_officer_missing:IN'
     return ''
+
+
+def grievance_line(country):
+    """'Grievance officer: <name>, <email>' for India from settings; '' when either is blank."""
+    if str(country or '').upper()[:2] != 'IN':
+        return ''
+    name = (getattr(settings, 'GRIEVANCE_OFFICER_NAME', '') or '').strip()
+    email = (getattr(settings, 'GRIEVANCE_OFFICER_EMAIL', '') or '').strip()
+    return f'Grievance officer: {name}, {email}' if name and email else ''
 
 
 def missing(country):

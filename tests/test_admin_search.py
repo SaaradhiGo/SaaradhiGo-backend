@@ -770,7 +770,7 @@ class TestPhoneSearchNeedsPiiView:
     def test_without_pii_view_a_phone_finds_nothing_and_says_why(self, support, world, route):
         response = support.get(route, {'q': '+91 98765 43210'})
         assert results(response) == []
-        assert response.json()['data']['phone_search'] == 'not_permitted'
+        assert response.json()['data']['phone_search_status'] == 'not_permitted'
 
     def test_without_pii_view_the_rest_of_the_term_still_searches(self, support, world):
         response = support.get(TRIPS, {'q': str(world['hyd_trip'].id)})
@@ -780,7 +780,7 @@ class TestPhoneSearchNeedsPiiView:
     def test_with_pii_view_the_answer_says_allowed(self, hyd_ops, world):
         response = hyd_ops.get(DRIVERS, {'q': HYD_DRIVER_PHONE})
         assert ids(response) == {world['hyd'].id}
-        assert response.json()['data']['phone_search'] == 'allowed'
+        assert response.json()['data']['phone_search_status'] == 'allowed'
 
     def test_phone_matches_stop_where_pii_view_stops(self, geo, world):
         """Reads all of India, holds pii.view only in Austin: an Indian number finds nobody."""
@@ -838,7 +838,7 @@ class TestAuditRow:
     def test_a_refused_phone_search_is_audited_as_refused(self, geo, world):
         client_for('support_agent', geo['IN']).get(RIDERS, {'q': RIDER_PHONE})
         (row,) = self._rows()
-        assert row.after['phone_search'] == 'not_permitted'
+        assert row.after['phone_search_status'] == 'not_permitted'
         assert '9000011111' not in json.dumps(row.after)
 
 

@@ -44,7 +44,7 @@ SEARCHING BY PHONE NEEDS `pii.view`
 A phone lookup confirms whose number it is, so it runs only where the caller
 holds `pii.view` (`payments.scope.paths_for`), inside their read scope. Without
 it the rest of the term still searches and the answer says
-`phone_search: "not_permitted"`.
+`phone_search_status: "not_permitted"`.
 
 AUDITED, WITHOUT THE TERM
 -------------------------
@@ -188,14 +188,14 @@ def _answer(request, term, what, rows, next_offset=None, phone_refused=False):
             'route': what, 'kind': term.kind, 'term_len': term.length,
             'term_digest': term_digest(term), 'results': len(rows),
             'offset': _offset(request), 'scope': request.query_params.get('scope') or '',
-            'phone_search': 'not_permitted' if phone_refused else 'allowed',
+            'phone_search_status': 'not_permitted' if phone_refused else 'allowed',
         },
     )
     body = {
         'kind': term.kind,
         'results': mask_for(request.user, rows),
         'next_offset': next_offset,
-        'phone_search': 'not_permitted' if phone_refused else 'allowed',
+        'phone_search_status': 'not_permitted' if phone_refused else 'allowed',
     }
     return success_response(body, status.HTTP_200_OK)
 

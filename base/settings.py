@@ -598,9 +598,14 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': _crontab(minute='*/15'),
     },
     'driver-export-gig-workers-daily': {
-        # Telangana Gig Act s. 10 / Rules r. 3: last month's and quarter's gig-worker file, once each.
+        # Telangana Gig Act s. 10 / Rules r. 3: last week's and quarter's gig-worker file, once each.
         'task': 'driver.export_gig_workers',
         'schedule': _crontab(hour=5, minute=10),
+    },
+    'driver-expire-gig-worker-exports-daily': {
+        # Removes stored gig-worker files older than TELANGANA_EXPORT_RETENTION_MONTHS; rows stay.
+        'task': 'driver.expire_gig_worker_exports',
+        'schedule': _crontab(hour=5, minute=40),
     },
     'account-closure-sweep-hourly': {
         # 13 Nov: accounts closing after their last payout are anonymised once nothing is owed.
@@ -1012,6 +1017,23 @@ logger.info(f"Loaded {len(TEST_PHONE_NUMBERS)} test phone numbers for OTP bypass
 # by setting a flag is not a guard.
 ENVIRONMENT = os.environ.get('ENVIRONMENT', 'production' if not DEBUG else 'development')
 IS_PRODUCTION = ENVIRONMENT.strip().lower() == 'production'
+
+# Telangana gig-worker export (owner, 14 Dec; docs/telangana-gig-worker-export.md). A lawyer may change these.
+#: Indian state codes whose drivers (by operating city) are exported and shown the Board notice.
+GIG_EXPORT_STATES = ['TG']
+#: Periods the daily beat writes: 'week' (ISO, IST; new drivers reach the Board within 30 days) and 'quarter'.
+GIG_EXPORT_PERIODS = ['week', 'quarter']
+#: Full Aadhaar/bank numbers need the Board's notified format AND owner legal sign-off; True is refused.
+GIG_EXPORT_FULL_IDENTIFIERS = False
+#: s. 10 is a statutory duty, so a driver is exported whether or not they accepted the notice.
+GIG_EXPORT_REQUIRE_NOTICE = False
+#: Whether an unaccepted Board notice keeps a driver from approval and going online.
+GIG_BOARD_NOTICE_BLOCKS_ONLINE = False
+#: Board-notice languages a native speaker has reviewed; the others read English until listed here.
+GIG_BOARD_NOTICE_REVIEWED_LANGUAGES = ['en']
+#: Stored export files are deleted this many months after their period ends; rows and uploads stay.
+#: Read through gig_export.retention_months(): a bad value means 24 and nothing below 24 is used.
+TELANGANA_EXPORT_RETENTION_MONTHS = os.environ.get('TELANGANA_EXPORT_RETENTION_MONTHS', '24')
 
 # Phase 3 (11 Dec): the markets this deployment serves, "IN", "US" or "IN,US" (QA). Unset means every
 # supported market. Other markets' cities, zones, riders, drivers and trips are refused, and

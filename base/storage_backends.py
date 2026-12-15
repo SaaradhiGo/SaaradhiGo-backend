@@ -149,9 +149,23 @@ class PrivateDocumentStorage(SharedSessionMixin, S3Boto3Storage):
         super().__init__(*args, **kwargs)
 
 
+class EncryptedPrivateDocumentStorage(PrivateDocumentStorage):
+    """The private bucket, and every write asks S3 for SSE (AES256) itself, so a file stays
+    encrypted at rest even if the bucket's default encryption were removed."""
+
+    def get_object_parameters(self, name):
+        params = super().get_object_parameters(name)
+        params.setdefault('ServerSideEncryption', 'AES256')
+        return params
+
+
 def public_media_storage():
     return PublicMediaStorage()
 
 
 def private_document_storage():
     return PrivateDocumentStorage()
+
+
+def encrypted_private_storage():
+    return EncryptedPrivateDocumentStorage()

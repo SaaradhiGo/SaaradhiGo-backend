@@ -12,6 +12,8 @@ indexed expression, or `icontains` on `full_name` alone. There is no
 free-text search over addresses, notes or documents: those fields hold
 personal data and the console has no business grepping them.
 
+  trip reference     exact (`HYD-261116-K7Q4`), or a prefix of one from the
+                     city and day on (`HYD-261116`, `hyd-261116-k7`)
   digits only        trip id (exact), phone (national prefix, or the whole
                      number if ten or more digits), plate prefix
   phone punctuation  phone only: `+91 98765 43210`, `(512) 555-0101`
@@ -46,6 +48,8 @@ MAX_PLATE_PREFIX_DIGITS = 8
 
 _DIGITS_ONLY = re.compile(r'^\d+$')
 _PHONE_SHAPE = re.compile(r'^\+?[\d\s().\-]+$')
+#: The start of a trip reference, city and full day at least (base.public_ref).
+_TRIP_REF_PREFIX = re.compile(r'^[A-Za-z]{2,4}-\d{6}(?:-[A-Za-z0-9]{0,4})?$')
 _PLATE_SHAPE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9\s\-]*$')
 # Letters in any script, plus the punctuation that appears inside names.
 _NAME_SHAPE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[\s.'\-])*$", re.UNICODE)
@@ -75,6 +79,7 @@ class Term:
     # A human-readable record ID ("T-881230", "D-2231", "SOS-1042"; base.refs).
     ref_kind: str | None = None
     ref_id: int | None = None
+    trip_ref_prefix: str | None = None  # prefix match on Trip.public_ref
 
     @property
     def searches_phones(self):
@@ -105,6 +110,9 @@ def parse_term(raw):
         kind, pk = ref
         return Term(raw=text, kind='ref', ref_kind=kind, ref_id=pk,
                     trip_id=pk if kind == 'trip' else None)
+    if _TRIP_REF_PREFIX.match(text):
+        # Part of a reference, or a whole one that matched nothing: never a plate.
+        return Term(raw=text, kind='ref', ref_kind='trip', trip_ref_prefix=text.upper())
 
     if _PHONE_SHAPE.match(text):
         return _phone(text)

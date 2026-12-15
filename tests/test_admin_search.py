@@ -510,9 +510,10 @@ class TestWhatLeavesTheServer:
         with_pii = results(super_admin.get(DRIVERS, {'q': HYD_DRIVER_PHONE}))[0]
         assert with_pii['user']['full_name'] == HYD_DRIVER_NAME
 
-        without = results(analyst.get(DRIVERS, {'q': HYD_DRIVER_PHONE}))[0]
+        # The analyst holds no pii.view, so finds by name rather than phone.
+        without = results(analyst.get(DRIVERS, {'q': 'ravi kumar'}))[0]
         assert without['user']['full_name'] == 'Ravi K.'
-        assert 'Kumar' not in body_of(analyst.get(DRIVERS, {'q': HYD_DRIVER_PHONE}))
+        assert 'Kumar' not in body_of(analyst.get(DRIVERS, {'q': 'ravi kumar'}))
 
     def test_an_out_of_scope_row_is_absent_not_forbidden(self, hyd_ops, world):
         """The same 200 with an empty list whether the row is elsewhere or nowhere."""
@@ -712,3 +713,146 @@ class TestReadableIds:
         assert (t.kind, t.ref_kind, t.trip_id) == ('ref', 'trip', 12)
         d = parse_term('d-2231')
         assert (d.kind, d.ref_kind, d.ref_id) == ('ref', 'driver', 2231)
+
+
+# ---------------------------------------------------------------------------
+# AUDIT §18 item 8: trip references, the pii.view gate, paging, the audit row
+# ---------------------------------------------------------------------------
+
+def _set_ref(trip, ref):
+    Trip.objects.filter(pk=trip.pk).update(public_ref=ref)
+
+
+def _client_with(*grants):
+    """One operator holding several (role_code, scope) assignments."""
+    n = next(_counter)
+    phone = f'+9188000{n:05d}'
+    user = User.objects.create_user(
+        phone_number=phone, username=phone, email=f'op{n}@saaradhigo.test',
+        role='admin', is_staff=True,
+    )
+    for role_code, scope in grants:
+        AdminAssignment.objects.create(admin=user, role=AdminRole.objects.get(code=role_code), scope=scope)
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(user)}')
+    return client
+
+
+class TestTripReferences:
+    @pytest.fixture
+    def refs(self, world):
+        _set_ref(world['hyd_trip'], 'HYD-261116-K7Q4')
+        _set_ref(world['aus_trip'], 'AUS-261116-M3XA')
+
+    @pytest.mark.parametrize('q', ['HYD-261116-K7Q4', 'hyd-261116-k7q4', 'HYD-261116', 'hyd-261116-k7'])
+    def test_a_reference_or_its_start_finds_the_trip(self, super_admin, world, refs, q):
+        response = super_admin.get(TRIPS, {'q': q})
+        assert ids(response) == {world['hyd_trip'].id}
+        assert kind(response) == 'ref'
+
+    def test_a_reference_that_matches_nothing_finds_nothing_and_is_not_a_plate(self, super_admin, world, refs):
+        assert parse_term('HYD-261116-XXXX').plate is None
+        assert ids(super_admin.get(TRIPS, {'q': 'HYD-261117'})) == set()
+
+    def test_another_countrys_reference_is_absent(self, hyd_ops, world, refs):
+        response = hyd_ops.get(TRIPS, {'q': 'AUS-261116'})
+        assert response.status_code == 200
+        assert ids(response) == set()
+
+
+class TestPhoneSearchNeedsPiiView:
+    @pytest.fixture
+    def support(self, geo):
+        """Support Agent: reads trips, riders and drivers; no pii.view."""
+        return client_for('support_agent', geo['IN'])
+
+    @pytest.mark.parametrize('route', [TRIPS, DRIVERS, RIDERS])
+    def test_without_pii_view_a_phone_finds_nothing_and_says_why(self, support, world, route):
+        response = support.get(route, {'q': '+91 98765 43210'})
+        assert results(response) == []
+        assert response.json()['data']['phone_search'] == 'not_permitted'
+
+    def test_without_pii_view_the_rest_of_the_term_still_searches(self, support, world):
+        response = support.get(TRIPS, {'q': str(world['hyd_trip'].id)})
+        assert ids(response) == {world['hyd_trip'].id}
+        assert ids(support.get(RIDERS, {'q': 'priya'})) == {world['rider'].id}
+
+    def test_with_pii_view_the_answer_says_allowed(self, hyd_ops, world):
+        response = hyd_ops.get(DRIVERS, {'q': HYD_DRIVER_PHONE})
+        assert ids(response) == {world['hyd'].id}
+        assert response.json()['data']['phone_search'] == 'allowed'
+
+    def test_phone_matches_stop_where_pii_view_stops(self, geo, world):
+        """Reads all of India, holds pii.view only in Austin: an Indian number finds nobody."""
+        client = _client_with(('support_agent', geo['IN']), ('safety_officer', geo['US-TX-AUS']))
+        assert ids(client.get(DRIVERS, {'q': HYD_DRIVER_PHONE})) == set()
+        assert ids(client.get(DRIVERS, {'q': AUS_DRIVER_PHONE})) == {world['aus'].id}
+        # The same Indian driver is still found by name, inside the read scope.
+        assert world['hyd'].id in ids(client.get(DRIVERS, {'q': 'ravi kumar'}))
+
+    def test_another_countrys_scope_is_refused_for_phone_searches_too(self, hyd_ops, world):
+        response = hyd_ops.get(RIDERS, {'q': RIDER_PHONE, 'scope': 'US-TX-AUS'})
+        assert response.status_code == 403
+        assert response.json()['error']['code'] == 'SCOPE_NOT_HELD'
+
+
+class TestPaging:
+    def test_pages_do_not_overlap_and_the_last_says_so(self, super_admin, world):
+        first = super_admin.get(DRIVERS, {'q': 'ravi', 'limit': 1}).json()['data']
+        assert len(first['results']) == 1 and first['next_offset'] == 1
+        second = super_admin.get(DRIVERS, {'q': 'ravi', 'limit': 1, 'offset': 1}).json()['data']
+        assert len(second['results']) == 1 and second['next_offset'] is None
+        assert first['results'][0]['id'] != second['results'][0]['id']
+
+    def test_the_offset_is_capped(self, super_admin, world):
+        from servers.search.views import MAX_OFFSET, _offset
+
+        class Req:
+            query_params = {'offset': '100000'}
+
+        assert _offset(Req) == MAX_OFFSET
+        assert super_admin.get(DRIVERS, {'q': 'ravi', 'offset': 'x'}).status_code == 200
+
+
+class TestAuditRow:
+    def _rows(self):
+        from servers.admin_audit.models import AdminAuditLog
+
+        return list(AdminAuditLog.objects.filter(action='records_searched').order_by('id'))
+
+    def test_every_search_writes_one_row_with_the_kind_and_never_the_number(self, hyd_ops, world):
+        hyd_ops.get(DRIVERS, {'q': '+91 98765 43210'})
+        (row,) = self._rows()
+        assert (row.target_type, row.target_id) == ('search', 'drivers')
+        assert row.after['kind'] == 'phone' and row.after['results'] == 1
+        assert len(row.after['term_digest']) == 32
+        stored = json.dumps(row.after) + json.dumps(row.before) + row.reason
+        for fragment in ('9876543210', '98765', '43210', HYD_DRIVER_PHONE):
+            assert fragment not in stored
+
+    def test_every_spelling_of_a_number_has_one_digest(self, hyd_ops, world):
+        for q in ('+91 98765 43210', '9876543210', '+919876543210'):
+            hyd_ops.get(DRIVERS, {'q': q})
+        assert len({row.after['term_digest'] for row in self._rows()}) == 1
+
+    def test_a_refused_phone_search_is_audited_as_refused(self, geo, world):
+        client_for('support_agent', geo['IN']).get(RIDERS, {'q': RIDER_PHONE})
+        (row,) = self._rows()
+        assert row.after['phone_search'] == 'not_permitted'
+        assert '9000011111' not in json.dumps(row.after)
+
+
+@pytest.mark.postgres
+def test_postgresql_answers_a_trip_reference_prefix_from_an_index(world):
+    """`public_ref` is unique, so Django also builds its `varchar_pattern_ops`
+    (`_like`) index: the prefix must plan as an index condition."""
+    qs = Trip.objects.filter(public_ref__startswith='HYD-261116')
+    with connection.cursor() as cursor:
+        cursor.execute('SET enable_seqscan = off')
+        try:
+            sql, params = qs.query.sql_with_params()
+            cursor.execute('EXPLAIN ' + sql, params)
+            plan = '\n'.join(row[0] for row in cursor.fetchall())
+        finally:
+            cursor.execute('RESET enable_seqscan')
+    assert 'Index Cond' in plan and 'public_ref' in plan, plan

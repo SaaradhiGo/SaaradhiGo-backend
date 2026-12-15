@@ -29,6 +29,7 @@ ACTION_WORDS = {
     'zone_deactivated': 'Turned off a service zone',
     'test_account_flagged': 'Marked an account as a test account',
     'wallet_currency_relabelled': 'Corrected a wallet\'s currency',
+    'records_searched': 'Searched the console for a record',
 }
 
 #: Page views and session events: hidden by default on the audit page (owner, 22 Nov).

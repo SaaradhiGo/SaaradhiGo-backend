@@ -48,6 +48,8 @@ PERMISSIONS = {
     # Personal data. Held separately from every read above, so a role can
     # see the work without seeing the person.
     'pii.view': 'Reveal masked personal data (each reveal is logged)',
+    # Find a record by phone number in console search; results stay masked (AUDIT 18.8).
+    'search.phone': 'Find riders, drivers and trips by phone number (results stay masked)',
 
     # Acting
     'trip.write': 'Cancel, adjust or flag a trip',
@@ -168,6 +170,7 @@ ROLE_TEMPLATES = [
         'description': 'Runs live operations for their scope: drivers, '
                        'zones, incentives. Proposes pricing; cannot publish it.',
         'permissions': [
+            'search.phone',
             'trip.read', 'trip.write', 'trip.stale_resolve', 'rider.read', 'driver.read',
             'driver.write', 'support.read', 'report.read', 'zone.read',
             'zone.write', 'pii.view',
@@ -202,6 +205,7 @@ ROLE_TEMPLATES = [
         'description': 'Handles tickets and issues refunds up to the '
                        'configured limit. Sees masked contact details.',
         'permissions': [
+            'search.phone',
             'trip.read', 'rider.read', 'driver.read',
             'support.read', 'support.reply', 'support.refund',
             'rider.note', 'rider.flag', 'rider.signout',
@@ -216,6 +220,7 @@ ROLE_TEMPLATES = [
                        'limit, saved replies and the SLA dashboard. Same '
                        'scope rules as every role; assigned by people.',
         'permissions': [
+            'search.phone',
             'trip.read', 'rider.read', 'driver.read',
             'support.read', 'support.reply', 'support.refund',
             'support.macro', 'support.dashboard',
@@ -229,6 +234,7 @@ ROLE_TEMPLATES = [
         'description': 'SOS queue, incidents and emergency actions. May '
                        'unmask a contact during a live incident.',
         'permissions': [
+            'search.phone',
             'trip.read', 'rider.read', 'driver.read', 'driver.write',
             'safety.respond', 'safety.read', 'support.read',
             'rider.note', 'rider.flag', 'rider.signout', 'rider.block',
@@ -249,6 +255,7 @@ ROLE_TEMPLATES = [
         # `trip.read` is what `driver.admin_views.kyc_only` keys on to
         # narrow the driver list to drivers still in KYC.
         'permissions': [
+            'search.phone',
             'driver.read', 'driver.kyc', 'pii.view',
         ],
     },
@@ -258,6 +265,7 @@ ROLE_TEMPLATES = [
         'description': 'Payouts, settlements, ledgers, refunds above the '
                        'support limit, invoices and reconciliation.',
         'permissions': [
+            'search.phone',
             'trip.read', 'driver.read', 'rider.read', 'support.read',
             'finance.read', 'finance.payout', 'finance.adjust', 'finance.export',
             'finance.config', 'finance.aggregate',
@@ -298,6 +306,7 @@ ROLE_TEMPLATES = [
         'description': 'Dashboards and reports. Explicitly NO personal data '
                        '— `pii.view` is absent and must stay absent.',
         'permissions': [
+            'search.phone',
             'trip.read', 'driver.read', 'rider.read', 'report.read',
             # Reports need rate context; a rate card names no person.
             'zone.read',

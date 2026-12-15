@@ -1,8 +1,8 @@
 """Per-operator cap on console search.
 
-Search is a read and writes no audit row, so the only thing standing between
-an operator's session token and a script that walks every phone prefix is
-this. Sixty searches a minute, per operator, per result type: generous for a
+Every search leaves an audit row, but a row is evidence after the fact; what
+stands between an operator's session token and a script that walks every
+phone prefix is this. Sixty searches a minute, per operator, per result type: generous for a
 person typing (the console debounces at 250 ms and fans one keystroke out to
 four endpoints), and far below the rate at which enumeration is worth doing.
 

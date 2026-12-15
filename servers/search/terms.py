@@ -12,6 +12,8 @@ indexed expression, or `icontains` on `full_name` alone. There is no
 free-text search over addresses, notes or documents: those fields hold
 personal data and the console has no business grepping them.
 
+  trip reference     exact (`HYD-261116-K7Q4`), or a prefix of one from the
+                     city and day on (`HYD-261116`, `hyd-261116-k7`)
   digits only        trip id (exact), phone (national prefix, or the whole
                      number if ten or more digits), plate prefix
   phone punctuation  phone only: `+91 98765 43210`, `(512) 555-0101`
@@ -46,6 +48,8 @@ MAX_PLATE_PREFIX_DIGITS = 8
 
 _DIGITS_ONLY = re.compile(r'^\d+$')
 _PHONE_SHAPE = re.compile(r'^\+?[\d\s().\-]+$')
+#: The start of a trip reference, city and full day at least (base.public_ref).
+_TRIP_REF_PREFIX = re.compile(r'^[A-Za-z]{2,4}-\d{6}(?:-[A-Za-z0-9]{0,4})?$')
 _PLATE_SHAPE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9\s\-]*$')
 # Letters in any script, plus the punctuation that appears inside names.
 _NAME_SHAPE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[\s.'\-])*$", re.UNICODE)
@@ -75,6 +79,7 @@ class Term:
     # A human-readable record ID ("T-881230", "D-2231", "SOS-1042"; base.refs).
     ref_kind: str | None = None
     ref_id: int | None = None
+    trip_ref_prefix: str | None = None  # prefix match on Trip.public_ref
 
     @property
     def searches_phones(self):
@@ -105,6 +110,9 @@ def parse_term(raw):
         kind, pk = ref
         return Term(raw=text, kind='ref', ref_kind=kind, ref_id=pk,
                     trip_id=pk if kind == 'trip' else None)
+    if _TRIP_REF_PREFIX.match(text):
+        # Part of a reference, or a whole one that matched nothing: never a plate.
+        return Term(raw=text, kind='ref', ref_kind='trip', trip_ref_prefix=text.upper())
 
     if _PHONE_SHAPE.match(text):
         return _phone(text)
@@ -139,8 +147,8 @@ def _number(text):
     e164 = tail = prefix = None
     if len(digits) >= PHONE_TAIL_DIGITS:
         e164, tail = _phone_parts(digits, had_plus=False, raw=text)
-    elif len(digits) >= MIN_PHONE_PARTIAL:
-        prefix = digits
+    elif len(_national(digits)) >= MIN_PHONE_PARTIAL:
+        prefix = _national(digits)
     # US plates may begin with digits (`7ABC123`), so a short digit string
     # is also tried as a plate prefix. Indexed, and capped by `limit`.
     plate = digits if len(digits) <= MAX_PLATE_PREFIX_DIGITS else None
@@ -158,9 +166,25 @@ def _phone(text):
     if len(digits) >= PHONE_TAIL_DIGITS:
         e164, tail = _phone_parts(digits, had_plus=had_plus, raw=text)
         return Term(raw=text, kind='phone', digits=digits, phone_e164=e164, phone_tail=tail)
-    if len(digits) >= MIN_PHONE_PARTIAL:
-        return Term(raw=text, kind='phone', digits=digits, phone_prefix=digits)
+    national = _national(digits, had_plus)
+    if len(national) >= MIN_PHONE_PARTIAL:
+        return Term(raw=text, kind='phone', digits=digits, phone_prefix=national)
     return Term(raw=text, kind='unsupported', digits=digits)
+
+
+def _national(digits, had_plus=False):
+    """A partial number as its national part: no calling code after a `+`, no trunk `0`.
+
+    The prefix is matched against the last ten digits, which never hold either.
+    """
+    from base.countries import COUNTRIES
+
+    if had_plus:
+        for code in sorted((c.calling_code for c in COUNTRIES.values()), key=len, reverse=True):
+            if digits.startswith(code):
+                digits = digits[len(code):]
+                break
+    return digits.lstrip('0')
 
 
 def _public(text):

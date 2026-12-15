@@ -93,6 +93,8 @@ LEGACY_OPEN_TO_ANY_OPERATOR = frozenset({
     # any operator (`IsPlatformAdmin` let every operator read). Migrated
     # accounts need `zone.read`; unmigrated ones keep today's read.
     'zone.read',
+    # Console search found anyone by phone for every operator before it had its own permission.
+    'search.phone',
 })
 
 # A typo here would silently grant or deny. Checked at import.

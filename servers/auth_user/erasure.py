@@ -224,6 +224,9 @@ def _anonymise_driver_profile(user, failures):
     if changed:
         driver.save(update_fields=changed)
         cleared.extend(f'driver.{name}' for name in changed)
+    # Welfare Board notice log: the acceptance stays as a record, the address it came from goes.
+    if driver.gig_board_notice_acceptances.exclude(ip_address=None).update(ip_address=None):
+        cleared.append('driver.gig_board_notice_ip')
 
     for vehicle in driver.vehicle_set.all():
         vehicle_changed = [name for name in _VEHICLE_FILE_FIELDS

@@ -1,4 +1,5 @@
-from . import catalogue_views, earnings_history_views, gig_export_views, profile_views, toll_claims
+from . import (catalogue_views, earnings_history_views, gig_board_notice_views, gig_export_views, profile_views,
+               toll_claims)
 from django.urls import path
 from .views import (
     driver_earnings, driver_earnings_summary, driver_earnings_daily, driver_fee_plan, driver_earnings_period,
@@ -77,6 +78,8 @@ urlpatterns = [
     # Telangana gig-worker database (privacy.manage, India): docs/telangana-gig-worker-export.md.
     path('admin/gig-worker-exports/', gig_export_views.gig_worker_exports),
     path('admin/gig-worker-exports/<int:export_id>/download/', gig_export_views.gig_worker_export_download),
+    path('admin/gig-worker-exports/<int:export_id>/uploads/', gig_export_views.gig_worker_export_upload),
+    path('gig-board-notice/', gig_board_notice_views.gig_board_notice),
     path('admin/vehicle-catalogue/', catalogue_views.catalogue),
     path('admin/vehicle-catalogue/<int:entry_id>/', catalogue_views.catalogue_entry),
     path('admin/', list_drivers_admin),

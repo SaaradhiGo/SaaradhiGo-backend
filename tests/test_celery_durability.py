@@ -349,6 +349,9 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # Telangana gig-worker file (daily, beat, 14 Dec). Safe to redeliver: one row per period
         # (unique), so a doubled run writes no second file; a raced loser deletes its own upload.
         'driver.export_gig_workers',
+        # Retention (14 Dec): deletes files past TELANGANA_EXPORT_RETENTION_MONTHS. Redelivery finds nothing
+        # left to delete, since a row with file_deleted_at set is skipped.
+        'driver.expire_gig_worker_exports',
         # City rollups (every minute and nightly, beat). acks_late is safe: each run
         # replaces the rows of the buckets it recounts, in one transaction, from the
         # source tables, so a redelivered or doubled run writes the same rows; a cache

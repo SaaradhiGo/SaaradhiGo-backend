@@ -228,17 +228,31 @@ def recheck_background():
 
 @shared_task(name='driver.export_gig_workers')
 def export_gig_workers(today=None):
-    """Telangana gig-worker database (docs/telangana-gig-worker-export.md): the last completed month
-    and quarter, each written once. Daily so a missed run catches up; logs counts only."""
+    """Telangana gig-worker database (docs/telangana-gig-worker-export.md): the last completed week
+    and quarter (GIG_EXPORT_PERIODS), each written once. Daily so a missed run catches up; logs counts only."""
     from servers.admin_audit.context import audit_context
     from servers.driver import gig_export
 
     label = 'system:beat via driver.export_gig_workers'
     written = []
-    for period in (gig_export.last_completed_month(today), gig_export.last_completed_quarter(today)):
+    for period in gig_export.scheduled_periods(today):
         with audit_context(actor_label=label, reason=f'Gig-worker export {period.label}'):
             row, created = gig_export.run(period, actor_label=label, today=today)
         if created:
             written.append(period.label)
             logger.info('gig export %s stored: rows=%s', period.label, row.row_count)
     return written
+
+
+@shared_task(name='driver.expire_gig_worker_exports')
+def expire_gig_worker_exports(today=None):
+    """Deletes gig-worker files past TELANGANA_EXPORT_RETENTION_MONTHS; rows, audit and uploads stay."""
+    from servers.admin_audit.context import audit_context
+    from servers.driver import gig_export
+
+    with audit_context(actor_label='system:beat via driver.expire_gig_worker_exports',
+                       reason='Gig-worker file retention'):
+        expired = gig_export.expire(today)
+    if expired:
+        logger.info('gig export retention: %s file(s) deleted', len(expired))
+    return expired

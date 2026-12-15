@@ -1,7 +1,7 @@
 from django.db import models
 from django.contrib.auth import get_user_model
 from base.media import PrefixedUUIDPath, validate_document_file, validate_file_size, validate_image_file
-from base.storage_backends import private_document_storage, public_media_storage
+from base.storage_backends import encrypted_private_storage, private_document_storage, public_media_storage
 from base.currency_stamp import CurrencyStampedModel
 from base.money import MinorUnitsAmount
 from base.db_indexes import PatternPrefixIndex
@@ -925,7 +925,7 @@ class GigWorkerExport(models.Model):
     period = models.CharField(max_length=10, unique=True)
     period_start = models.DateField()
     period_end = models.DateField()
-    file = models.FileField(max_length=512, storage=private_document_storage,
+    file = models.FileField(max_length=512, storage=encrypted_private_storage, blank=True,
                             upload_to=PrefixedUUIDPath('gig_worker_exports'))
     sha256 = models.CharField(max_length=64)
     row_count = models.PositiveIntegerField(default=0)
@@ -935,9 +935,43 @@ class GigWorkerExport(models.Model):
     created_by_label = models.CharField(max_length=255, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     rebuilt_at = models.DateTimeField(null=True, blank=True)
+    #: Set when retention removed the file (TELANGANA_EXPORT_RETENTION_MONTHS); the row and counts stay.
+    file_deleted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-period_start']
 
     def __str__(self):
         return f'GigWorkerExport {self.period} rows={self.row_count}'
+
+
+class GigWorkerExportUpload(models.Model):
+    """Ops uploaded an export to the Welfare Board's portal: who, when, the Board's reference.
+    Holds no personal data, so it outlives the file (docs/telangana-gig-worker-export.md)."""
+
+    export = models.ForeignKey(GigWorkerExport, on_delete=models.PROTECT, related_name='uploads')
+    uploaded_at = models.DateTimeField()
+    board_reference = models.CharField(max_length=100)
+    note = models.CharField(max_length=500, blank=True, default='')
+    recorded_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='+')
+    recorded_by_label = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-uploaded_at', '-id']
+
+
+class GigBoardNoticeAcceptance(models.Model):
+    """A driver accepted one version of the Welfare Board data-sharing notice (servers/driver/gig_board_notice.py).
+    Append-only log; the IP is cleared when the account is anonymised."""
+
+    driver = models.ForeignKey(Driver, on_delete=models.CASCADE, related_name='gig_board_notice_acceptances')
+    version = models.CharField(max_length=40)
+    language = models.CharField(max_length=5)
+    accepted_at = models.DateTimeField(auto_now_add=True)
+    app_version = models.CharField(max_length=40, blank=True, default='')
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-accepted_at', '-id']
+        constraints = [models.UniqueConstraint(fields=['driver', 'version'], name='gig_notice_once_per_version')]

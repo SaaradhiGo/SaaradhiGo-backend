@@ -49,6 +49,9 @@ ITEMS = {
     'background_check': ('identity', 'Background check', 'We start this for you once your details are in.'),
     'accessibility_ack': ('personal', 'Non-discrimination and accessibility',
                           'Agree to serve every rider, including service animals and riders with wheelchairs.'),
+    # 14 Dec (owner): Telangana drivers read how their details go to the Welfare Board (gig_board_notice.py).
+    'gig_board_notice': ('personal', 'Welfare Board notice',
+                         'Read how we share your details with the Telangana Gig Workers Welfare Board.'),
     'vehicle': ('vehicle', 'Vehicle details', 'Type, make, model, year, colour and number plate.'),
     'vehicle_photos': ('vehicle', 'Vehicle photos', 'Front, back, both sides and the inside.'),
     'rc': ('vehicle', 'Registration Certificate (RC)', 'Issued by the RTO.'),
@@ -64,6 +67,8 @@ ITEMS = {
 }
 #: Items that gate going online but never approval (a fleet driver is approved before any shift).
 ONLINE_ONLY = ('assigned_vehicle',)
+#: Items set by settings, never by a market row (the console cannot switch them).
+SETTINGS_DRIVEN = ('gig_board_notice',)
 
 VEHICLE_DOCS = ('rc', 'registration', 'insurance', 'permit', 'fitness', 'puc', 'inspection')
 PHOTO_COLUMNS = (('front', 'vehicle_pic'), ('back', 'photo_back'), ('left', 'photo_left'),
@@ -117,6 +122,8 @@ def resolve(country, state=''):
     # wallet ("Waiting for payout setup") and payouts go only to a confirmed account.
     if 'payout_method' in items:
         items['payout_method']['blocks_online'] = False
+    # The Board notice follows the gig-worker export's states (GIG_EXPORT_STATES), not a market row.
+    items['gig_board_notice'] = _gig_board_notice_need(country, state)
 
     def pick(field, default=None):
         for row in rows:
@@ -128,6 +135,16 @@ def resolve(country, state=''):
             'min_driver_age': pick('min_driver_age'), 'max_vehicle_age_years': pick('max_vehicle_age_years'),
             'min_vehicle_year': pick('min_vehicle_year'), 'vehicle_min_doors': pick('vehicle_min_doors'),
             'languages': pick('languages') or DEFAULT_LANGUAGES.get(country, ['en'])}
+
+
+def _gig_board_notice_need(country, state):
+    from django.conf import settings
+
+    states = {s.strip().upper() for s in getattr(settings, 'GIG_EXPORT_STATES', ['TG'])}
+    if country == 'IN' and state and state.upper() in states:
+        return {'need': REQUIRED, 'blocks_online': bool(getattr(settings, 'GIG_BOARD_NOTICE_BLOCKS_ONLINE', False)),
+                'source': 'gig_act'}
+    return {'need': OFF, 'blocks_online': False, 'source': None}
 
 
 def for_driver(driver):
@@ -263,6 +280,10 @@ def item_status(driver, key, config, *, vehicle=None, reviews=None, today=None):
         return done(bool(driver.background_consent_at))
     if key == 'accessibility_ack':
         return done(bool(driver.accessibility_ack_at))
+    if key == 'gig_board_notice':
+        from .gig_board_notice import acceptance
+
+        return done(acceptance(driver) is not None)
     if key == 'vehicle':
         if vehicle is None:
             return out
@@ -383,7 +404,7 @@ def checklist(driver, today=None):
 #: for is not shown.
 STEPS = (
     ('personal', ('profile_photo', 'legal_name', 'date_of_birth', 'address', 'permanent_address', 'address_proof',
-                  'accessibility_ack')),
+                  'accessibility_ack', 'gig_board_notice')),
     ('contact', ('emergency_contact',)),
     ('identity', ('driving_licence', 'aadhaar', 'pan', 'police_verification', 'background_consent',
                   'background_check')),
@@ -396,7 +417,7 @@ STEP_OF = {key: step for step, keys in STEPS for key in keys}
 MINUTES = {'profile_photo': 1, 'legal_name': 1, 'date_of_birth': 1, 'address': 2, 'permanent_address': 1,
            'address_proof': 1, 'emergency_contact': 1, 'driving_licence': 2, 'aadhaar': 1, 'pan': 1,
            'police_verification': 1, 'background_check': 0, 'vehicle': 2, 'vehicle_photos': 3,
-           'background_consent': 2, 'accessibility_ack': 1,
+           'background_consent': 2, 'accessibility_ack': 1, 'gig_board_notice': 1,
            'payout_method': 2}
 
 

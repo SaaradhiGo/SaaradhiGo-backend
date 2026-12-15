@@ -1,4 +1,4 @@
-"""Telangana gig-worker export (docs/telangana-gig-worker-export.md): India only, well-formed, private, once."""
+"""Telangana gig-worker export (docs/telangana-gig-worker-export.md): Telangana only, well-formed, private, once."""
 
 import csv
 import io
@@ -71,16 +71,19 @@ def stored(**kwargs):
     return gig_export.run(period, actor_label='test', today=period.end, **kwargs)
 
 
-def test_only_india_drivers_are_written(geo):
-    india = driver(city=geo['IN-TG-HYD'], approved=True)
-    india_by_phone = driver()                                   # no city, +91 phone
+def test_only_telangana_drivers_are_written(geo):
+    hyd = driver(city=geo['IN-TG-HYD'], approved=True)
+    wgl = driver(city=geo['IN-TG-WGL'])
+    driver()                                                    # no operating city, +91 phone
+    driver(city=geo['IN-AP-VJA'])                               # India, another state
     driver('+12085550101', city=geo['US-ID-TV'])                # US by city
-    driver('+12085550102')                                      # US by phone
+    driver('+12085550102')                                      # US phone, no city
     content, counts = gig_export.build(current_period())
     refs = {r['worker_ref'] for r in rows(content)}
-    assert refs == {india.public_ref or f'D-{india.pk}', india_by_phone.public_ref or f'D-{india_by_phone.pk}'}
-    assert b'+1208' not in content
-    assert counts['rows'] == 2 and counts['excluded_not_india'] == 2
+    assert refs == {hyd.public_ref or f'D-{hyd.pk}', wgl.public_ref or f'D-{wgl.pk}'}
+    assert b'+1208' not in content and b'Vijayawada' not in content
+    assert counts['rows'] == 2 and counts['excluded_no_city'] == 2
+    assert counts['excluded_other_state'] == 1 and counts['excluded_not_india'] == 1
 
 
 def test_columns_present_and_well_formed(geo):
@@ -145,18 +148,23 @@ def test_a_period_is_written_once_and_audited(geo):
     assert 'Worker' not in str(audit.last().after)
 
 
-def test_beat_writes_last_month_and_quarter_once(geo):
+def test_beat_writes_last_week_and_quarter_once(geo):
     driver(city=geo['IN-TG-HYD'])
     today = timezone.localdate() + timedelta(days=200)
-    assert len(export_gig_workers(today=today)) == 2
+    written = export_gig_workers(today=today)
+    assert [p.split('-')[1][0] for p in written] == ['W', 'Q']
     assert export_gig_workers(today=today) == []
     assert GigWorkerExport.objects.count() == 2
 
 
-def test_file_field_uses_the_private_bucket():
-    from base.storage_backends import private_document_storage
+def test_file_field_uses_the_private_bucket_and_asks_for_encryption():
+    from base.storage_backends import EncryptedPrivateDocumentStorage, PrivateDocumentStorage
 
-    assert GigWorkerExport._meta.get_field('file').storage.__class__ is private_document_storage().__class__
+    storage = GigWorkerExport._meta.get_field('file').storage
+    assert isinstance(storage, EncryptedPrivateDocumentStorage) and isinstance(storage, PrivateDocumentStorage)
+    assert storage.custom_domain is None
+    assert storage.get_object_parameters('gig_worker_exports/x.csv')['ServerSideEncryption'] == 'AES256'
+    gig_export.require_encrypted(storage, 'gig_worker_exports/x.csv')
 
 
 def test_dry_run_prints_counts_and_columns_only(geo):
@@ -173,6 +181,10 @@ def test_dry_run_prints_counts_and_columns_only(geo):
     ('2026-Q4', date(2026, 10, 1), date(2027, 1, 1)),
     ('2026-q1', date(2026, 1, 1), date(2026, 4, 1)),
     ('2026-12', date(2026, 12, 1), date(2027, 1, 1)),
+    ('2026-W51', date(2026, 12, 14), date(2026, 12, 21)),
+    ('2026-w53', date(2026, 12, 28), date(2027, 1, 4)),     # ISO year 2026 has 53 weeks
+    ('2027-W01', date(2027, 1, 4), date(2027, 1, 11)),
+    ('2026-W01', date(2025, 12, 29), date(2026, 1, 5)),     # week 1 starts in the year before
 ])
 def test_periods(label, start, end):
     p = gig_export.parse_period(label)
@@ -202,7 +214,8 @@ def test_download_needs_privacy_manage_for_india(geo):
 
 
 @pytest.mark.parametrize('label', ['2026-1', '2026-001', '2026-+1', '2026-Q04', '2026-Q0', '2026-13',
-                                   '2026-00', ' 2026 -11', '26-11', '2026-11-01', ''])
+                                   '2026-00', ' 2026 -11', '26-11', '2026-11-01', '', '2026-W1', '2026-W00',
+                                   '2026-W54', '2027-W53', '2026-W051'])
 def test_one_spelling_per_period(label):
     with pytest.raises(ValueError):
         gig_export.parse_period(label)
@@ -211,6 +224,7 @@ def test_one_spelling_per_period(label):
 def test_labels_are_rebuilt_from_numbers():
     assert gig_export.parse_period(' 2026-q4 ').label == '2026-Q4'
     assert gig_export.parse_period('2026-01').label == '2026-01'
+    assert gig_export.parse_period('2026-w05').label == '2026-W05'
 
 
 def test_a_period_that_has_not_ended_is_not_stored(geo):
@@ -245,13 +259,11 @@ def test_a_storage_failure_carries_no_rows_in_its_frames(geo, monkeypatch):
     assert GigWorkerExport.objects.count() == 0
 
 
-def test_a_city_with_no_country_does_not_decide_for_others(geo):
-    india = driver(city=geo['GLOBAL'])
-    driver('+12085550103', city=geo['GLOBAL'])
-    driver('+12085550104', city=geo['GLOBAL'])
+def test_a_city_with_no_state_is_not_telangana(geo):
+    driver(city=geo['GLOBAL'])
+    driver(city=geo['IN'])
     content, counts = gig_export.build(current_period())
-    assert [r['worker_ref'] for r in rows(content)] == [india.public_ref or f'D-{india.pk}']
-    assert counts['excluded_not_india'] == 2
+    assert rows(content) == [] and counts['excluded_no_city'] == 2
 
 
 def test_an_open_session_counts_to_the_period_end(geo):

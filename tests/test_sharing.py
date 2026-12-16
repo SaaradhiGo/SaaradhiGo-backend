@@ -255,17 +255,18 @@ def test_after_expiry_and_for_unknown_tokens_the_trip_has_ended(rider, auth_clie
 
 # --- auto-share and SOS ------------------------------------------------------
 
-def test_auto_share_is_off_by_default_and_shares_on_start(rider, auth_client_driver):
+def test_auto_share_is_retired_but_old_apps_still_get_an_answer(rider):
+    """16 Dec: riders share from the phone's share sheet; no trip-share SMS exists any more."""
+    from base import sms_templates
     client, user = rider
     _add(client)
-    trip = _trip(user, auth_client_driver[1], 'in_progress')
-    assert client.get('/api/v1/sharing/settings/').json()['data']['auto_share'] is False
-    assert services.on_trip_started(trip.id) == 0
-    assert client.patch('/api/v1/sharing/settings/', {'auto_share': True},
-                        format='json').json()['data']['auto_share'] is True
-    assert services.on_trip_started(trip.id) == 1
-    assert TripShare.objects.get(trip=trip).source == 'auto'
-    assert ContactSms.objects.filter(kind='trip_share', status='sink').count() == 1
+    SharingPreference.objects.create(user=user, auto_share=True)   # set by an old build
+    got = client.get('/api/v1/sharing/settings/')
+    assert got.status_code == 200 and got.json()['data'] == {'auto_share': False, 'contacts': 1}
+    patched = client.patch('/api/v1/sharing/settings/', {'auto_share': True}, format='json')
+    assert patched.status_code == 200 and patched.json()['data']['auto_share'] is False
+    assert not hasattr(services, 'on_trip_started')
+    assert not {'trip_share', 'trip_share_in'} & set(sms_templates.TEMPLATES)
 
 
 def test_sos_sends_every_contact_the_link(rider, auth_client_driver, settings):
@@ -339,7 +340,7 @@ def test_every_dlt_template_keeps_to_two_short_variables():
     from base import sms_templates
     from servers.notifications import seed_data
     for kind, t in sms_templates.TEMPLATES.items():
-        if kind in ('trip_share', 'sos_contact'):      # the US texts carry the whole URL (not DLT)
+        if kind == 'sos_contact':      # the US text carry the whole URL (not DLT)
             continue
         assert len(sms_templates.variables(kind)) <= 2, kind
         assert all(len(str(v)) <= 30 for v in t.sample.values()), kind

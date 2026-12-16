@@ -88,8 +88,9 @@ class TestTheLoginEnqueue:
         message = cache.get(f'{base_utils.SMS_MESSAGE_CACHE_PREFIX}{call.args[1]}')
         # 13 Nov: the stash carries the template kind and values beside the text (MSG91 DLT).
         message = message['text'] if isinstance(message, dict) else message
-        assert message == (f'Your OTP for {settings.PLATFORM_BRAND_NAME} is {OTP}. '
-                           f'It will expire in 10 minutes.')
+        # An India number gets the DLT-registered text (16 Dec).
+        assert message == (f'{OTP} is your OTP to sign in to SaaradhiGo. Valid for 10 minutes. '
+                           'Do not share it with anyone.')
 
 
 class TestTheSosEnqueue:

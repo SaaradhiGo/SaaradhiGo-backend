@@ -357,7 +357,7 @@ except ValueError:
 # 15 Dec (owner): India's grievance officer, printed on India receipts and driver emails. Blank
 # hides the line; production refuses India receipts while either is blank (base/legal_entity.py).
 GRIEVANCE_OFFICER_NAME = os.environ.get('GRIEVANCE_OFFICER_NAME', '').strip()
-GRIEVANCE_OFFICER_EMAIL = os.environ.get('GRIEVANCE_OFFICER_EMAIL', 'grievance@saaradhigo.in').strip()
+GRIEVANCE_OFFICER_EMAIL = os.environ.get('GRIEVANCE_OFFICER_EMAIL', 'grievanceofficer@saaradhigo.in').strip()
 # Reply-To of rider and driver emails, per market; JSON {"IN": "...", "US": "..."} overrides.
 SUPPORT_EMAIL_BY_COUNTRY = {'IN': 'support@saaradhigo.in', 'US': 'support@saaradhigo.com'}
 try:
@@ -1647,6 +1647,10 @@ MSG91_FLOW_IDS = _json_env('MSG91_FLOW_IDS')
 MSG91_DLT_TEMPLATE_IDS = _json_env('MSG91_DLT_TEMPLATE_IDS')
 MSG91_SENDER_ID = os.environ.get('MSG91_SENDER_ID', '')
 MSG91_DLT_ENTITY_ID = os.environ.get('MSG91_DLT_ENTITY_ID', '')
+# 16 Dec (owner): markets whose on-call SOS pages go by push + email instead of SMS (India until an
+# on-call SMS is DLT-registered). Comma-separated country codes; empty sends SMS everywhere.
+ONCALL_PUSH_EMAIL_COUNTRIES = [c.strip().upper() for c in
+                               os.environ.get('ONCALL_PUSH_EMAIL_COUNTRIES', 'IN').split(',') if c.strip()]
 ETA_ROAD_FACTOR = float(os.environ.get('ETA_ROAD_FACTOR', '1.3'))
 ETA_MARKET_KMH = {'IN': 18.0, 'US': 35.0}
 if os.environ.get('ETA_MARKET_KMH_JSON', '').strip():

@@ -6,19 +6,40 @@ business module imports the vendor SDK. The app is initialised once, at import o
 and with no credentials push is disabled and `is_initialised()` is False. The notifications
 module's `FcmPush` adapter shares this same app.
 
-The business layer sees only: `ensure_initialised()`, `is_initialised()`, `send()` and the typed
-errors `InvalidTokenError` and `QuotaExceededError`.
+The business layer sees only: `ensure_initialised()`, `is_initialised()`, `send()`,
+`android_channel()` and the typed errors `InvalidTokenError` and `QuotaExceededError`.
 """
 
 import json
 import logging
 import os
+import re
 
 import firebase_admin
 from django.conf import settings
 from firebase_admin import credentials, messaging
 
 logger = logging.getLogger(__name__)
+
+
+_SAFETY = {'sos', 'safety', 'incident', 'emergency'}
+_PAYMENTS = ('payment', 'payout', 'receipt', 'wallet', 'refund')
+
+
+def android_channel(kind):
+    """The Android notification channel the apps create (16 Dec) for a push's type or template key:
+    'safety', 'payments' or 'rides'."""
+    words = [w for w in re.split(r'[^a-z]+', str(kind or '').lower()) if w]
+    if any(w in _SAFETY for w in words):
+        return 'safety'
+    if any(w.startswith(_PAYMENTS) for w in words):
+        return 'payments'
+    return 'rides'
+
+
+def android_config(kind):
+    return messaging.AndroidConfig(
+        notification=messaging.AndroidNotification(channel_id=android_channel(kind)))
 
 
 class InvalidTokenError(Exception):
@@ -87,6 +108,7 @@ def send(token, title, body, data):
     message = messaging.Message(
         notification=messaging.Notification(title=title, body=body),
         data={str(k): str(v) for k, v in (data or {}).items()},
+        android=android_config((data or {}).get('type')),
         token=token,
     )
     try:

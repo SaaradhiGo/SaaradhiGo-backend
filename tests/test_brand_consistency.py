@@ -150,7 +150,7 @@ def test_the_otp_message_uses_the_brand_setting():
     from base import sms_templates
     source = (BACKEND_ROOT / 'servers' / 'auth_user' / 'views.py').read_text(
         encoding='utf-8')
-    assert "sms_templates.render('otp'" in source
+    assert 'sms_templates.render(otp_kind' in source
     assert sms_templates.render('otp', otp='1').startswith(
         f'Your OTP for {settings.PLATFORM_BRAND_NAME} is'), 'the OTP SMS names another brand'
 

@@ -31,7 +31,8 @@ def test_every_template_renders_matches_and_has_a_dlt_form():
         assert '{#var#}' in sms_templates.dlt_text(kind) or '{#url#}' in sms_templates.dlt_text(kind)
         assert t.category in ('service', 'promotional')
     assert not sms_templates.matches('otp', 'Your code is 123456')
-    assert sms_templates.dlt_text('trip_share').endswith('Follow it live: {#url#}')
+    assert sms_templates.dlt_text('sos_contact').startswith('{#var#} pressed SOS')
+    assert 'trip_share' not in sms_templates.TEMPLATES and 'trip_share_in' not in sms_templates.TEMPLATES
 
 
 @pytest.mark.django_db

@@ -191,26 +191,42 @@ def execute(request_row):
 
 def contact_for(node, role, now=None):
     """(name, phone) for `role` now: the hourly rota's primary or backup on shift, else the fixed rota."""
-    from django.contrib.auth import get_user_model
-
     from .oncall import rota_for
 
-    now = now or timezone.now()
-    if role in ('primary', 'backup'):
-        plan = active_plan(node)
-        shift = shift_at(plan, now) if plan else None
-        uid = shift.get(role) if shift else None
-        if uid:
-            u = get_user_model().objects.filter(pk=uid, is_active=True).first()
-            if u is not None and getattr(u, 'phone_number', ''):
-                return (u.full_name or u.email or ''), u.phone_number
+    u = _shift_user(node, role, now or timezone.now())
+    if u is not None and getattr(u, 'phone_number', ''):
+        return (u.full_name or u.email or ''), u.phone_number
     rota = rota_for(node)
     return rota.contact(role) if rota else ('', '')
 
 
+def _shift_user(node, role, now):
+    from django.contrib.auth import get_user_model
+
+    if role not in ('primary', 'backup'):
+        return None
+    plan = active_plan(node)
+    shift = shift_at(plan, now) if plan else None
+    uid = shift.get(role) if shift else None
+    return get_user_model().objects.filter(pk=uid, is_active=True).first() if uid else None
+
+
+def user_for(node, role, phone, now=None):
+    """The active operator account behind an on-call contact: the hourly shift's user, else the
+    account with the fixed rota's number. None when nobody matches or it is not an operator."""
+    from django.contrib.auth import get_user_model
+
+    from base.permissions import is_operator
+
+    u = _shift_user(node, role, now or timezone.now())
+    if u is None or u.phone_number != phone:
+        u = get_user_model().objects.filter(phone_number=phone, is_active=True).first() if phone else None
+    return u if u is not None and is_operator(u) else None
+
+
 def sweep_gaps(now=None):
     """A live city with an hourly plan and nobody on shift now: one critical alert, cleared when covered."""
-    from servers.admin_access.models import ACTIVE, CITY, GeoNode
+    from servers.admin_access.models import ACTIVE, CITY
     from servers.command_centre.models import CRITICAL, OperatorAlert
     from servers.command_centre.services import clear_alerts, raise_alert
 

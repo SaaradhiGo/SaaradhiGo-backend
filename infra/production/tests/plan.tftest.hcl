@@ -51,6 +51,10 @@ run "india_ap_south_1" {
     error_message = "India's certificate is on saaradhigo.in and it sends as saaradhigo.in through SES Mumbai"
   }
   assert {
+    condition     = jsondecode(aws_ssm_parameter.backend["MSG91_FLOW_IDS"].value).otp_in == "6b22f2f4aa64a2205f0b53a3" && jsondecode(aws_ssm_parameter.backend["MSG91_DLT_TEMPLATE_IDS"].value).contact_added_in == "1777179731725766103" && aws_ssm_parameter.backend["GRIEVANCE_OFFICER_EMAIL"].value == "grievanceofficer@saaradhigo.in"
+    error_message = "India carries the MSG91 template ids and the grievance officer"
+  }
+  assert {
     condition     = aws_db_instance.main.identifier == "saaradhigo-prod-db" && !aws_db_instance.main.multi_az && aws_db_instance.main.storage_encrypted && aws_db_instance.main.deletion_protection && aws_db_instance.main.backup_retention_period == 7 && aws_db_instance.main.instance_class == "db.t4g.small" && aws_db_instance.main.engine_version == "16"
     error_message = "India database: PG16 db.t4g.small Single-AZ, encrypted, 7-day PITR, deletion protected"
   }
@@ -129,7 +133,7 @@ run "usa_us_west_2" {
     error_message = "USA instances are told they serve the US market"
   }
   assert {
-    condition     = aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.com>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1" && !contains(keys(aws_ssm_parameter.backend), "MSG91_SENDER_ID")
+    condition     = aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.com>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1" && !contains(keys(aws_ssm_parameter.backend), "MSG91_SENDER_ID") && !contains(keys(aws_ssm_parameter.backend), "GRIEVANCE_OFFICER_NAME")
     error_message = "USA sends as saaradhigo.com through SES Mumbai, never a US region (12 Dec)"
   }
 }

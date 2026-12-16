@@ -80,7 +80,7 @@ def test_otp_request_enqueues_the_same_text_on_the_routine_queue(settings):
     assert response.status_code == 200, response.content
     phone, ref = delay.call_args.args
     assert phone == '+919888000301' and '482913' not in ref
-    assert _stashed(ref) == {'text': sms_templates.render('otp', otp='482913'), 'kind': 'otp',
+    assert _stashed(ref) == {'text': sms_templates.render('otp_in', otp='482913'), 'kind': 'otp_in',
                              'values': {'otp': '482913'}}
     safety.assert_not_called()
 
@@ -109,7 +109,7 @@ def test_oncall_page_goes_on_the_safety_queue(settings):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('kind,safety', [('sos', True), ('trip_share', False)])
+@pytest.mark.parametrize('kind,safety', [('sos', True), ('added', False)])
 def test_contact_sms_queue_follows_the_kind(settings, django_user_model, kind, safety):
     from servers.sharing import sms
     from servers.sharing.models import TrustedContact

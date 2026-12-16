@@ -17,7 +17,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from .models import SharingPreference, TripShare, TrustedContact
+from .models import TripShare, TrustedContact
 
 MAX_CONTACTS = 5
 #: A link dies this long after the trip ends.
@@ -130,36 +130,8 @@ def share_json(share):
             'expires_at': expires_at(share) if live else None, 'source': share.source}
 
 
-def auto_share_on(user):
-    pref = SharingPreference.objects.filter(user=user).first()
-    return bool(pref and pref.auto_share)
-
-
 def contacts_of(user):
     return list(TrustedContact.objects.filter(rider=user))
-
-
-def on_trip_started(trip_id):
-    """Auto-share: the rider's setting on, and contacts to share with -> one SMS each."""
-    from servers.ride.models import Trip
-
-    from . import sms
-
-    trip = Trip.objects.select_related('user_id', 'status_id').filter(pk=trip_id).first()
-    if trip is None or not auto_share_on(trip.user_id):
-        return 0
-    contacts = contacts_of(trip.user_id)
-    if not contacts:
-        return 0
-    share, _ = start_share(trip, source='auto')
-    name = first_name(trip.user_id.full_name, 'Your contact')
-    from base import sms_templates
-    sent = 0
-    for c in contacts:
-        kind, values = _link_sms('trip_share', name, share, c)
-        sent += bool(sms.send(trip.user_id, c, 'trip_share', sms_templates.render(kind, **values),
-                              trip_id=trip.id, template=(kind, values)))
-    return sent
 
 
 def on_sos(trip, user):

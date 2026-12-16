@@ -343,6 +343,22 @@ class TestOperatorMfa:
         assert response.status_code == 200, response.content
         assert response.json()['data']['token']
 
+    @override_settings(OPS_MFA_ENFORCED=True)
+    @pytest.mark.parametrize('password,mfa_code', [
+        ('wrong-password', None), (GOOD_PASSWORD, None), (GOOD_PASSWORD, '000000'),
+    ])
+    def test_a_refused_sign_in_never_stores_a_device_token(
+            self, client, password, mfa_code):
+        operator = self._operator()
+        body = {'email': 'ops@example.test', 'password': password,
+                'device_token': 'attacker-token'}
+        if mfa_code:
+            body['mfa_code'] = mfa_code
+        response = client.post(EMAIL_LOGIN, body, format='json')
+        assert response.status_code == 401
+        operator.refresh_from_db()
+        assert operator.fcm_token is None
+
     def test_a_rider_is_never_asked_for_a_second_factor(self, client):
         _user(email='plainrider@example.test', phone='+919820000007')
         response = client.post(EMAIL_LOGIN, {

@@ -166,6 +166,30 @@ class TestEmailLogin:
         assert data['refresh_token']
         assert data['user']['phone_number'] == '+919820000001'
 
+    def test_sign_in_registers_the_device_for_push(self, client):
+        user = _user(email='rider@example.test')
+        response = client.post(EMAIL_LOGIN, {
+            'email': 'rider@example.test', 'password': GOOD_PASSWORD,
+            'device_token': 'fcm-token-1',
+        }, format='json')
+        assert response.status_code == 200, response.content
+        user.refresh_from_db()
+        assert user.fcm_token == 'fcm-token-1'
+
+    @pytest.mark.parametrize('token', [None, '', '   ', 'x' * 256, 123])
+    def test_sign_in_without_a_usable_token_keeps_the_old_one(
+            self, client, token):
+        user = _user(email='rider@example.test')
+        user.fcm_token = 'kept'
+        user.save(update_fields=['fcm_token'])
+        body = {'email': 'rider@example.test', 'password': GOOD_PASSWORD}
+        if token is not None:
+            body['device_token'] = token
+        response = client.post(EMAIL_LOGIN, body, format='json')
+        assert response.status_code == 200, response.content
+        user.refresh_from_db()
+        assert user.fcm_token == 'kept'
+
     def test_the_address_is_case_insensitive(self, client):
         _user(email='rider@example.test')
         response = client.post(EMAIL_LOGIN, {

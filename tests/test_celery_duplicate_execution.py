@@ -97,6 +97,7 @@ def _trip(rider, status, **kw):
         fields['started_at'] = now
     if status == 'completed':
         fields['completed_at'] = now
+        fields.setdefault('payment_status', 'completed')  # 16 Dec: a receipt follows final payment
     fields.update(kw)
     return Trip.objects.create(**fields)
 

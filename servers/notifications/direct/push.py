@@ -108,6 +108,7 @@ def send_push_notification(user, title, body, data=None):
         logger.error(f"Failed to enqueue FCM task for user {user_id}: {e}")
         return False
 
+
 def send_test_push(user):
     """QA test push, sent now (not queued). Returns an outcome word or the error class name,
     never the token; the caller refuses production."""

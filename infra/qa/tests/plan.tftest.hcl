@@ -55,6 +55,10 @@ run "qa_single_server" {
     error_message = "QA carries the approved India DLT header and entity"
   }
   assert {
+    condition     = jsondecode(aws_ssm_parameter.backend["MSG91_FLOW_IDS"].value).otp_in == "6b22f2f4aa64a2205f0b53a3" && jsondecode(aws_ssm_parameter.backend["MSG91_DLT_TEMPLATE_IDS"].value).otp_in == "1777179741890937377" && aws_ssm_parameter.backend["GRIEVANCE_OFFICER_NAME"].value == "Srinivas GO"
+    error_message = "QA carries the India OTP template ids and the grievance officer"
+  }
+  assert {
     condition     = aws_cloudwatch_metric_alarm.qa["disk"].threshold == 80 && aws_cloudwatch_metric_alarm.qa["disk"].comparison_operator == "GreaterThanOrEqualToThreshold"
     error_message = "QA disk alarm at 80%"
   }

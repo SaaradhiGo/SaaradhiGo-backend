@@ -30,19 +30,16 @@ class SmsTemplate:
 TEMPLATES = {t.kind: t for t in (
     SmsTemplate('otp', 'Your OTP for SaaradhiGo is {otp}. It will expire in 10 minutes.',
                 'service', 'Sign-in one-time code', {'otp': '482913'}),
-    SmsTemplate('trip_share', '{name} is on a SaaradhiGo trip. Follow it live: {url}',
-                'service', "A rider's trip shared with their trusted contacts",
-                {'name': 'Asha', 'url': 'https://www.saaradhigo.in/t/Ab12Cd34'}, ('url',)),
+    # India: the DLT-registered text (MSG91 template, sender SARDGO), character for character.
+    SmsTemplate('otp_in', '{otp} is your OTP to sign in to SaaradhiGo. Valid for 10 minutes. '
+                'Do not share it with anyone.',
+                'service', 'Sign-in one-time code in India', {'otp': '482913'}),
     SmsTemplate('sos_contact', '{name} pressed SOS during a SaaradhiGo trip. Track the trip: {url}. '
                 'If you think they are in danger, call the local emergency number.',
                 'service', 'SOS alert to a rider\'s trusted contacts',
                 {'name': 'Asha', 'url': 'https://www.saaradhigo.in/t/Ab12Cd34'}, ('url',)),
     # India (DLT): a variable holds at most 30 characters, so the link's fixed part is in the
     # registered text (whitelisted as a dynamic URL) and only the 22-character token varies.
-    SmsTemplate('trip_share_in', '{name} is on a SaaradhiGo trip. Follow it live: '
-                'https://www.saaradhigo.in/t/{token}',
-                'service', "A rider's trip shared with their trusted contacts in India",
-                {'name': 'Asha', 'token': 'SampleTripLink00000000'}),
     SmsTemplate('sos_contact_in', '{name} pressed SOS during a SaaradhiGo trip. Track the trip: '
                 'https://www.saaradhigo.in/t/{token} . If you think they are in danger, call 112.',
                 'service', "SOS alert to a rider's trusted contacts in India",
@@ -94,3 +91,8 @@ def country_of_phone(phone):
     if phone.startswith('+1'):
         return 'US'
     return ''
+
+
+def otp_kind(phone):
+    """India sign-in codes use the DLT-registered text; other markets keep the original."""
+    return 'otp_in' if country_of_phone(phone) == 'IN' else 'otp'

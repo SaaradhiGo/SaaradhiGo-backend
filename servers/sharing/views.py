@@ -1,8 +1,8 @@
-"""Trusted contacts, the auto-share setting, trip share links and the public trip page data.
+"""Trusted contacts, the (retired) auto-share setting, trip share links and the public trip page data.
 
     GET  POST   /sharing/contacts/              {name, phone}
     DELETE      /sharing/contacts/<id>/
-    GET  PATCH  /sharing/settings/              {auto_share}
+    GET  PATCH  /sharing/settings/              {auto_share} always false; PATCH ignores it
     GET  POST  DELETE  /sharing/trips/<trip_id>/share/   (the rider of the trip)
     GET         /sharing/public/<token>/        no sign-in; services.public_trip
     POST        /sharing/sms/inbound/           provider webhook: STOP replies
@@ -21,7 +21,7 @@ from base.countries import country_of_phone, normalize_phone
 from base.utils import error_response, success_response
 
 from . import services, sms
-from .models import SharingPreference, TripShare, TrustedContact
+from .models import TripShare, TrustedContact
 
 NAME_MAX = 60
 PRIVACY_NOTE = 'Your contacts only see this trip, and only until 30 minutes after it ends.'
@@ -98,14 +98,9 @@ def contact_detail(request, contact_id):
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def sharing_settings(request):
-    pref, _ = SharingPreference.objects.get_or_create(user=request.user)
-    if request.method == 'PATCH':
-        value = request.data.get('auto_share')
-        if not isinstance(value, bool):
-            return _err('VALIDATION_ERROR', 'auto_share must be true or false.', 'auto_share')
-        pref.auto_share = value
-        pref.save(update_fields=['auto_share', 'updated_at'])
-    return success_response({'auto_share': pref.auto_share,
+    # 16 Dec (owner): no auto-share SMS any more; riders share from the phone's share sheet. Old
+    # app builds still read and write auto_share, so it stays in the answer, always false.
+    return success_response({'auto_share': False,
                              'contacts': TrustedContact.objects.filter(rider=request.user).count()},
                             status.HTTP_200_OK)
 

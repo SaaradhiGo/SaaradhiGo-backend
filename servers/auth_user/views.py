@@ -197,9 +197,10 @@ def request_otp(request):
                 # stashed and only its reference is enqueued: task arguments
                 # reach the broker, worker logs and Sentry.
                 from base import sms_templates
+                otp_kind = sms_templates.otp_kind(phone_number)
                 task_id = direct_sms.send_sms(
-                    phone_number, sms_templates.render('otp', otp=otp),
-                    kind='otp', values={'otp': otp}, ttl=OTP_EXPIRY,
+                    phone_number, sms_templates.render(otp_kind, otp=otp),
+                    kind=otp_kind, values={'otp': otp}, ttl=OTP_EXPIRY,
                 )
                 logger.info(f"OTP sent to {phone_number[:5]}***, task_id: {task_id}")
             except Exception as e:

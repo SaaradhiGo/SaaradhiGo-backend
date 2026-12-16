@@ -37,8 +37,8 @@ def production_sms_missing(phone):
     provider = provider_for(phone)
     if provider == 'msg91':
         # Sign-in is the only caller, so the OTP template's flow and DLT ids must be set too.
-        flow = (getattr(settings, 'MSG91_FLOW_IDS', None) or {}).get('otp')
-        dlt = (getattr(settings, 'MSG91_DLT_TEMPLATE_IDS', None) or {}).get('otp')
+        flow = (getattr(settings, 'MSG91_FLOW_IDS', None) or {}).get('otp_in')
+        dlt = (getattr(settings, 'MSG91_DLT_TEMPLATE_IDS', None) or {}).get('otp_in')
         return not (getattr(settings, 'MSG91_AUTH_KEY', '') and flow and dlt)
     return not provider and not getattr(settings, 'SNS_LIVE_CONFIRMED', False)
 

@@ -107,7 +107,7 @@ def test_analyst_template_has_no_phone_search():
 
 def test_round10_defaults_and_receipt_subject_in_hindi_and_telugu(settings):
     from django.conf import settings as live
-    assert live.GRIEVANCE_OFFICER_EMAIL == 'grievance@saaradhigo.in'
+    assert live.GRIEVANCE_OFFICER_EMAIL == 'grievanceofficer@saaradhigo.in'
     assert live.SUPPORT_EMAIL_BY_COUNTRY['IN'] == 'support@saaradhigo.in'
     assert live.SUPPORT_EMAIL_BY_COUNTRY['US'] == 'support@saaradhigo.com'
     settings.GRIEVANCE_OFFICER_NAME = ''

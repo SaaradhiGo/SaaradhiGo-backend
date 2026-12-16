@@ -4,7 +4,8 @@ After the country's `sos_ack_minutes` an unacknowledged SOS pages the city's on-
 interval later the BACKUP, then the CITY HEAD, then the primary again, round after round, one
 page per interval, until the SOS is acknowledged (or resolved). Each page is a call through the
 call bridge (`callbridge.providers.get_provider().page`), with an SMS when the call cannot be
-placed. Every page is a `SOSPage` row, a line on the incident's timeline and an audit row.
+placed (India, 16 Dec: a push and an email to the staff account until ONCALL_SMS_INDIA_ENABLED).
+Every page is a `SOSPage` row, a line on the incident's timeline and an audit row.
 
 The city is the SOS's anchor (or its nearest ancestor that has a rota). A city with no rota, or a
 role left empty, is recorded as such and the chain moves on, so the gap is visible, never silent.
@@ -13,6 +14,7 @@ On QA the call bridge is the fake (CALL_BRIDGE_PROVIDER=fake) and SMS is the sin
 import logging
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 
 from servers.admin_audit.services import record_admin_action
@@ -77,6 +79,31 @@ def _sms(phone, text, ref_name=''):
         return None
 
 
+def _alert_staff(user, ref_name):
+    """Push and email the on-call staff account. Returns the channels that went ('push+email')."""
+    if user is None:
+        return ''
+    from servers.notifications.direct.email import send_email
+    from servers.notifications.direct.push import send_push_notification
+
+    title, body = f'SOS {ref_name} needs you', f'SOS {ref_name} has not been acknowledged. Open the console now.'
+    went = []
+    try:
+        if send_push_notification(user, title, body, {'type': 'sos_oncall_page', 'ref': ref_name}):
+            went.append('push')
+    except Exception:  # noqa: BLE001 - the email still goes
+        logger.exception('oncall: push failed')
+    if user.email and send_email(to=user.email, subject=title, body=body, country='IN')[0]:
+        went.append('email')
+    return '+'.join(went)
+
+
+def _india_without_sms(phone):
+    from base.sms_templates import country_of_phone
+
+    return country_of_phone(phone) == 'IN' and not getattr(settings, 'ONCALL_SMS_INDIA_ENABLED', False)
+
+
 def page(event, step, now):
     """Send page `step` for `event`, once (a second run loses the unique row and does nothing)."""
     from base import refs
@@ -84,7 +111,7 @@ def page(event, step, now):
     role = target_of(step)
     rota = rota_for(event.anchor_node)
     # 25 Nov: the hourly rota's person on shift first, then the city's fixed list.
-    from .rota import active_plan, contact_for
+    from .rota import active_plan, contact_for, user_for
 
     name, phone = contact_for(event.anchor_node, role, now)
     if rota is None and active_plan(event.anchor_node) is not None:
@@ -97,6 +124,11 @@ def page(event, step, now):
         provider, ref = _call(phone, message)
         if ref:
             channel, outcome = 'call', 'placed'
+        elif _india_without_sms(phone):
+            user = user_for(event.anchor_node, role, phone, now)
+            went = _alert_staff(user, ref_name)
+            channel, outcome = 'push', ('sent' if went else 'failed')
+            provider = went or ('no_staff_user' if user is None else 'not_delivered')
         else:
             sent = _sms(phone, message, ref_name)
             channel, outcome, provider = 'sms', ('sent' if sent else 'failed'), sent or ''
@@ -106,7 +138,8 @@ def page(event, step, now):
                                          phone_last4=phone[-4:] if phone else '', channel=channel,
                                          outcome=outcome, provider=provider[:32], ref=(ref or '')[:64])
             who = f'{role} ({name})' if name else role
-            how = {'call': 'phoned', 'sms': 'sent an SMS to', 'none': 'could not page'}[channel]
+            how = {'call': 'phoned', 'sms': 'sent an SMS to', 'push': 'sent a push and email to',
+                   'none': 'could not page'}[channel]
             note = (f'Escalation {step}: {how} the on-call {who}' + (f' ending {phone[-4:]}' if phone else '')
                     + ('' if outcome in ('placed', 'sent') else f' ({outcome.replace("_", " ")})'))
             if event.incident_id:

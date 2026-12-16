@@ -22,5 +22,8 @@ for _ in $(seq 1 90); do
 done
 aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" \
   --query StandardOutputContent --output text | grep -E '^qa_receipt_inbox: ' || true
+# Our own refusals (CommandError) and a missing command carry no address; show only those.
+aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" \
+  --query StandardErrorContent --output text | grep -E '^(CommandError|Unknown command)' || true
 echo "qa_receipt_inbox $COUNTRY: $st"
 [ "$st" = "Success" ]

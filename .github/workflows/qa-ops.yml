@@ -7,13 +7,14 @@ name: QA ops
 #   seed_admin_access      re-seed admin roles from the templates on QA (no flags; never --test-admins)
 #   gig_export_counts      Telangana gig-worker export dry run: counts and column names only
 #   qa_receipt_inbox       point the QA test rider of one market (country input) at the test inbox
+#   qa_push_test           send a test push to the users input's ids (outcome per id, never a token)
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -23,6 +24,9 @@ on:
       country:
         description: 'qa_receipt_inbox: IN, US, or RESTORE (back to rider 31)'
         default: IN
+      users:
+        description: 'qa_push_test: 1-5 comma-separated user ids'
+        default: ''
       period:
         description: 'gig_export_counts: 2026-W51, 2026-Q4 or 2026-11; empty = last completed week'
         default: ''
@@ -67,7 +71,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -91,3 +95,8 @@ jobs:
         env:
           COUNTRY: ${{ inputs.country }}
         run: infra/scripts/qa-receipt-inbox.sh "$AWS_REGION" "$COUNTRY"
+      - name: Send a test push from the QA server
+        if: inputs.task == 'qa_push_test'
+        env:
+          USERS: ${{ inputs.users }}
+        run: infra/scripts/qa-push-test.sh "$AWS_REGION" "$USERS"

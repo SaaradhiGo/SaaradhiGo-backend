@@ -107,3 +107,19 @@ def send_push_notification(user, title, body, data=None):
     except Exception as e:
         logger.error(f"Failed to enqueue FCM task for user {user_id}: {e}")
         return False
+
+
+def send_test_push(user):
+    """QA test push, sent now (not queued). Returns an outcome word or the error class name,
+    never the token; the caller refuses production."""
+    fcm_direct.ensure_initialised()
+    if not fcm_direct.is_initialised():
+        return 'push disabled'
+    if not user.fcm_token:
+        return 'no device token'
+    try:
+        fcm_direct.send(user.fcm_token, 'SaaradhiGo test', 'QA push test. You can ignore this.',
+                        {'type': 'qa_push_test'})
+        return 'sent'
+    except Exception as exc:  # noqa: BLE001 -- class name only, never the token
+        return f'failed ({type(exc).__name__})'

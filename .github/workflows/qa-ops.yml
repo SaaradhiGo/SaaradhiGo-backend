@@ -8,13 +8,14 @@ name: QA ops
 #   gig_export_counts      Telangana gig-worker export dry run: counts and column names only
 #   qa_receipt_inbox       point the QA test rider of one market (country input) at the test inbox
 #   qa_push_test           send a test push to the users input's ids (outcome per id, never a token)
+#   real_password_reset    the real public 'forgot password' request for the test inbox (no labelled samples)
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -71,7 +72,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -100,3 +101,16 @@ jobs:
         env:
           USERS: ${{ inputs.users }}
         run: infra/scripts/qa-push-test.sh "$AWS_REGION" "$USERS"
+      - name: Real password-reset request for the test inbox (the public endpoint, as a user would)
+        if: inputs.task == 'real_password_reset'
+        env:
+          ALLOWLIST: ${{ secrets.QA_AUTH_EMAIL_ALLOWLIST }}
+        run: |
+          set -euo pipefail
+          # The first exact address on the allowlist; never echoed.
+          inbox=$(tr ',' '\n' <<<"$ALLOWLIST" | tr -d ' \r' | grep -E '^[^@]+@[^@]+$' | head -1 || true)
+          [ -n "$inbox" ] || { echo "::error::QA_AUTH_EMAIL_ALLOWLIST holds no exact address"; exit 1; }
+          code=$(jq -n --arg e "$inbox" '{email: $e}' | curl -sS -o /dev/null -w '%{http_code}' \
+            -H 'Content-Type: application/json' --data @- https://api.qa.saaradhigo.com/api/v1/auth/password/forgot/)
+          echo "real_password_reset: HTTP $code"
+          [ "$code" = 200 ]

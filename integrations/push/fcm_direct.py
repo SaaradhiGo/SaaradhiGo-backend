@@ -6,8 +6,8 @@ business module imports the vendor SDK. The app is initialised once, at import o
 and with no credentials push is disabled and `is_initialised()` is False. The notifications
 module's `FcmPush` adapter shares this same app.
 
-The business layer sees only: `ensure_initialised()`, `is_initialised()`, `send()`, `android_channel()` and the typed
-errors `InvalidTokenError` and `QuotaExceededError`.
+The business layer sees only: `ensure_initialised()`, `is_initialised()`, `send()`,
+`android_channel()` and the typed errors `InvalidTokenError` and `QuotaExceededError`.
 """
 
 import json

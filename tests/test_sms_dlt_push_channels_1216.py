@@ -101,12 +101,12 @@ def _rota(geo, primary='+919800000101', backup='+919800000102'):
                               backup_name='Sita', backup_phone=backup, head_name='Head', head_phone=backup)
 
 
-def _sweep(event, minutes):
+def _sweep(event, minutes, pushed=True):
     from servers.safety import escalation
 
     age(event, minutes)
     with mock.patch('servers.callbridge.providers.FakeProvider.page', return_value=None), \
-            mock.patch('servers.notifications.direct.push.send_push_notification', return_value=True) as push, \
+            mock.patch('servers.notifications.direct.push.send_push_notification', return_value=pushed) as push, \
             mock.patch('servers.notifications.direct.email.send_email', return_value=(True, '')) as email:
         escalation.sweep()
     pages = [c for c in push.call_args_list if (c.args[3] or {}).get('type') == 'sos_oncall_page']
@@ -118,7 +118,7 @@ def test_india_no_call_pages_the_staff_account_by_push_and_email(world, geo, dja
     from servers.safety.models import SOSPage
 
     _rota(geo)
-    staff = django_user_model.objects.create_user(phone_number='+919800000101', role='rider',
+    staff = django_user_model.objects.create_user(phone_number='+919800000101', role='admin', is_staff=True,
                                                   email='ravi@example.com')
     event = raise_sos(world['hyd_rider'], trip_id=world['hyd_trip'].id)
     pages, email = _sweep(event, 2)
@@ -130,6 +130,34 @@ def test_india_no_call_pages_the_staff_account_by_push_and_email(world, geo, dja
     page = SOSPage.objects.get(sos=event)
     assert (page.channel, page.outcome, page.provider) == ('push', 'sent', 'push+email')
     assert 'sent a push and email to the on-call primary (Ravi)' in event.updates.last().note
+
+
+@pytest.mark.django_db
+def test_india_operator_without_a_push_token_is_emailed_and_the_note_says_so(world, geo, django_user_model):
+    from servers.safety.models import SOSPage
+
+    _rota(geo)
+    django_user_model.objects.create_user(phone_number='+919800000101', role='admin', is_staff=True,
+                                          email='ravi@example.com')
+    event = raise_sos(world['hyd_rider'], trip_id=world['hyd_trip'].id)
+    _sweep(event, 2, pushed=False)
+    page = SOSPage.objects.get(sos=event)
+    assert (page.channel, page.outcome, page.provider) == ('push', 'sent', 'email')
+    note = event.updates.last().note
+    assert 'emailed the on-call primary (Ravi)' in note and 'push' not in note
+
+
+@pytest.mark.django_db
+def test_a_rider_holding_the_rota_number_is_not_paged(world, geo, django_user_model):
+    from servers.safety.models import SOSPage
+
+    _rota(geo)
+    django_user_model.objects.create_user(phone_number='+919800000101', role='rider', email='r@example.com')
+    event = raise_sos(world['hyd_rider'], trip_id=world['hyd_trip'].id)
+    pages, email = _sweep(event, 2)
+    assert pages == [] and not [c for c in email.call_args_list if c.kwargs['to'] == 'r@example.com']
+    page = SOSPage.objects.get(sos=event)
+    assert (page.outcome, page.provider) == ('failed', 'no_staff_user')
 
 
 @pytest.mark.django_db

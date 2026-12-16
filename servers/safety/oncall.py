@@ -86,7 +86,8 @@ def _alert_staff(user, ref_name):
     from servers.notifications.direct.email import send_email
     from servers.notifications.direct.push import send_push_notification
 
-    title, body = f'SOS {ref_name} needs you', f'SOS {ref_name} has not been acknowledged. Open the console now.'
+    title = f'SOS {ref_name} needs you'
+    body = f'SOS {ref_name} has not been acknowledged. Open the console now.'
     went = []
     try:
         if send_push_notification(user, title, body, {'type': 'sos_oncall_page', 'ref': ref_name}):
@@ -96,6 +97,9 @@ def _alert_staff(user, ref_name):
     if user.email and send_email(to=user.email, subject=title, body=body, country='IN')[0]:
         went.append('email')
     return '+'.join(went)
+
+
+_PUSH_HOW = {'push+email': 'sent a push and email to', 'push': 'sent a push to', 'email': 'emailed'}
 
 
 def _india_without_sms(phone):
@@ -138,8 +142,8 @@ def page(event, step, now):
                                          phone_last4=phone[-4:] if phone else '', channel=channel,
                                          outcome=outcome, provider=provider[:32], ref=(ref or '')[:64])
             who = f'{role} ({name})' if name else role
-            how = {'call': 'phoned', 'sms': 'sent an SMS to', 'push': 'sent a push and email to',
-                   'none': 'could not page'}[channel]
+            how = {'call': 'phoned', 'sms': 'sent an SMS to', 'none': 'could not page',
+                   'push': _PUSH_HOW.get(provider, 'could not alert')}[channel]
             note = (f'Escalation {step}: {how} the on-call {who}' + (f' ending {phone[-4:]}' if phone else '')
                     + ('' if outcome in ('placed', 'sent') else f' ({outcome.replace("_", " ")})'))
             if event.incident_id:

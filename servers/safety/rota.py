@@ -212,14 +212,16 @@ def _shift_user(node, role, now):
 
 
 def user_for(node, role, phone, now=None):
-    """The active staff account behind an on-call contact: the hourly shift's user, else the account
-    with the fixed rota's number. None when nobody matches."""
+    """The active operator account behind an on-call contact: the hourly shift's user, else the
+    account with the fixed rota's number. None when nobody matches or it is not an operator."""
     from django.contrib.auth import get_user_model
 
+    from base.permissions import is_operator
+
     u = _shift_user(node, role, now or timezone.now())
-    if u is not None and u.phone_number == phone:
-        return u
-    return get_user_model().objects.filter(phone_number=phone, is_active=True).first() if phone else None
+    if u is None or u.phone_number != phone:
+        u = get_user_model().objects.filter(phone_number=phone, is_active=True).first() if phone else None
+    return u if u is not None and is_operator(u) else None
 
 
 def sweep_gaps(now=None):

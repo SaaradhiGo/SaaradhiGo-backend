@@ -37,3 +37,17 @@ def test_refuses_on_production_or_when_another_account_holds_the_inbox(settings,
     User.objects.create_user(phone_number='+919000000099', role='rider', email=INBOX.upper())
     with pytest.raises(CommandError):
         call_command('qa_receipt_inbox', country='IN')
+
+
+def test_the_inbox_is_borrowed_from_rider_31_and_restored(settings, riders, capsys):
+    settings.AUTH_EMAIL_ALLOWLIST = [INBOX]
+    User.objects.create_user(id=31, phone_number='+919000000031', role='rider', email=INBOX, email_verified_at='2026-12-01T00:00Z')
+    call_command('qa_receipt_inbox', country='US')
+    assert User.objects.get(pk=71).email == INBOX and User.objects.get(pk=31).email is None
+    call_command('qa_receipt_inbox', restore=True)
+    assert User.objects.get(pk=31).email == INBOX and User.objects.get(pk=31).email_verified_at is not None
+    assert User.objects.get(pk=71).email is None
+    assert INBOX not in capsys.readouterr().out
+    with pytest.raises(CommandError):
+        call_command('qa_receipt_inbox')  # a country or --restore is required
+

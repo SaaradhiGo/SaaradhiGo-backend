@@ -5,12 +5,13 @@
 set -euo pipefail
 REGION="$1"
 COUNTRY="$2"
-[[ "$COUNTRY" =~ ^(IN|US)$ ]] || { echo "::error::country must be IN or US"; exit 2; }
+[[ "$COUNTRY" =~ ^(IN|US|RESTORE)$ ]] || { echo "::error::country must be IN, US or RESTORE"; exit 2; }
+ARG="--country=$COUNTRY"; [ "$COUNTRY" = RESTORE ] && ARG="--restore"
 id=$(aws ec2 describe-instances --region "$REGION" \
   --filters Name=tag:Name,Values=saaradhigo-qa-server Name=instance-state-name,Values=running \
   --query 'Reservations[0].Instances[0].InstanceId' --output text)
 [ -n "$id" ] && [ "$id" != "None" ] || { echo "::error::No running QA server"; exit 1; }
-params="{\"commands\":[\"set -e\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py qa_receipt_inbox --country=$COUNTRY\"]}"
+params="{\"commands\":[\"set -e\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py qa_receipt_inbox $ARG\"]}"
 cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
   --parameters "$params" --timeout-seconds 900 --query Command.CommandId --output text)
 st=Pending

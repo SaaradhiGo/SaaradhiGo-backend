@@ -103,3 +103,17 @@ def test_analyst_template_has_no_phone_search():
 
     analyst = next(t for t in ROLE_TEMPLATES if t['code'] == 'analyst')
     assert 'search.phone' not in analyst['permissions']
+
+
+def test_round10_defaults_and_receipt_subject_in_hindi_and_telugu(settings):
+    from django.conf import settings as live
+    assert live.GRIEVANCE_OFFICER_EMAIL == 'grievance@saaradhigo.in'
+    assert live.SUPPORT_EMAIL_BY_COUNTRY['IN'] == 'support@saaradhigo.in'
+    assert live.SUPPORT_EMAIL_BY_COUNTRY['US'] == 'support@saaradhigo.com'
+    settings.GRIEVANCE_OFFICER_NAME = ''
+    assert grievance_line('IN') == ''  # no name, no line
+    facts = CATALOG['ride.receipt'].sample('IN')
+    en = render('ride.receipt', country='IN', facts=facts, language='en').subject
+    for lang in ('hi', 'te'):
+        subject = render('ride.receipt', country='IN', facts=facts, language=lang).subject
+        assert subject != en and facts['receipt_number'] in subject

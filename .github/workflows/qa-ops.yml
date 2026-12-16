@@ -6,19 +6,23 @@ name: QA ops
 #   ses_production_access  file the SES production-access request in ap-south-1 (once)
 #   seed_admin_access      re-seed admin roles from the templates on QA (no flags; never --test-admins)
 #   gig_export_counts      Telangana gig-worker export dry run: counts and column names only
+#   qa_receipt_inbox       point the QA test rider of one market (country input) at the test inbox
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
       keys:
         description: 'email_samples: comma-separated template keys; empty sends all'
         default: ''
+      country:
+        description: 'qa_receipt_inbox: IN or US'
+        default: IN
       period:
         description: 'gig_export_counts: 2026-W51, 2026-Q4 or 2026-11; empty = last completed week'
         default: ''
@@ -58,7 +62,7 @@ jobs:
             echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
           fi
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -77,3 +81,8 @@ jobs:
       - name: Re-seed admin role templates on the QA server
         if: inputs.task == 'seed_admin_access'
         run: infra/scripts/qa-seed-admin-access.sh "$AWS_REGION"
+      - name: Point the test rider at the test inbox
+        if: inputs.task == 'qa_receipt_inbox'
+        env:
+          COUNTRY: ${{ inputs.country }}
+        run: infra/scripts/qa-receipt-inbox.sh "$AWS_REGION" "$COUNTRY"

@@ -172,6 +172,8 @@ def test_a_receipt_email_is_in_the_message_log_even_when_not_sent(world):
     row = NotificationMessage.objects.get(template_key='trip_receipt')
     assert row.channel == 'email' and row.status == 'failed' and 'not configured' in row.last_error
     assert row.recipient_masked == 'ri***@example.test'
+    # 15 Dec: the row carries the trip's market and place, or the console's India/US filter hides it.
+    assert row.country == 'US' and row.city_id is not None
 
 
 @override_settings(STRIPE_SECRET_KEY='sk_test_unit', IS_PRODUCTION=False)
@@ -196,3 +198,20 @@ def test_the_stripe_hold_is_manual_capture_card_only():
     with mock.patch('integrations.stripe_http.request', return_value=(200, {'status': 'succeeded'})) as rq:
         StripeGateway().capture_hold('pi_1', 1800, reference='t1')
     assert rq.call_args[0][1] == '/payment_intents/pi_1/capture' and rq.call_args[0][2] == {'amount_to_capture': 1800}
+
+
+def test_receipt_email_subject_follows_the_riders_language(world):
+    from servers.ride.models import Receipt
+    from servers.ride.receipts import _receipt_text
+
+    trip = _trip(world)
+    receipt = Receipt.objects.create(trip_id=trip, user_id=world['rider'], receipt_number='SG-TEST-2',
+                                     total_fare=Decimal('18.40'), gst_amount=Decimal('0'), currency='USD',
+                                     html_body='<p>x</p>')
+    en = _receipt_text(receipt, 'US')
+    assert en.subject.startswith('Your ')
+    from servers.auth_user.models import UserPreference
+    UserPreference.objects.update_or_create(user=world['rider'], defaults={'preferred_language': 'hi'})
+    world['rider'].refresh_from_db()
+    hi = _receipt_text(receipt, 'US')
+    assert hi.subject != en.subject and 'SG-TEST-2' in hi.subject and hi.text == en.text

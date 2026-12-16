@@ -694,7 +694,9 @@ def _attach_pdf_to_receipt(receipt) -> bool:
 
 def _receipt_text(receipt, country):
     """The plain-text part: the receipt's headline facts; the full receipt is the HTML and the PDF."""
-    from base.emails.render import render
+    from dataclasses import replace
+
+    from base.emails.render import render, user_language
 
     trip = getattr(receipt, 'trip_id', None)
     facts = {'receipt_number': receipt.receipt_number, 'rider_name': _email_name(getattr(receipt, 'user_id', None))}
@@ -704,7 +706,12 @@ def _receipt_text(receipt, country):
                      payment_status=payment_status_words(trip.payment_method, trip.payment_status))
     except Exception:  # noqa: BLE001 - the text part never stops a receipt going out
         logger.warning('receipt text facts incomplete for receipt=%s', getattr(receipt, 'id', None))
-    return render('ride.receipt', country=country, facts=facts, html=False)
+    out = render('ride.receipt', country=country, facts=facts, html=False)
+    lang = user_language(getattr(receipt, 'user_id', None))
+    if lang != 'en':  # only the subject is translated; the body and PDF stay English
+        out = replace(out, subject=render('ride.receipt', country=country, facts=facts, language=lang,
+                                          html=False).subject)
+    return out
 
 
 def _send_receipt_email(receipt):
@@ -808,8 +815,13 @@ def _log_receipt_email(receipt, to_addr, sent, reason):
         trip = getattr(receipt, 'trip_id', None)
         n = NotificationMessage.objects.filter(template_key='trip_receipt',
                                                idempotency_key__startswith=f'receipt:{receipt.id}:').count()
+        # The trip's place, so the console's market filter and city scope find the row.
+        city = getattr(getattr(trip, 'zone', None), 'geo_node', None)
+        if city is None and getattr(receipt, 'user_id', None) is not None:
+            from servers.notifications.recipients import city_of
+            city = city_of(receipt.user_id)
         NotificationMessage.objects.create(
-            template_key='trip_receipt', channel='email', category='transactional',
+            template_key='trip_receipt', channel='email', category='transactional', city=city,
             country=getattr(getattr(trip, 'zone', None), 'country', '') or '',
             recipient_user_id=getattr(receipt, 'user_id_id', 0) or 0, recipient_masked=masked,
             provider='ses', status=SENT if sent else FAILED, attempts=1,

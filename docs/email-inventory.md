@@ -14,7 +14,7 @@ phone number, else India. **Language** is `UserPreference.preferred_language` (e
 India never shows a tip line; tips appear only in the USA.
 
 **Hindi and Telugu strings need native review before launch.** Console (staff) emails are English
-only, like the console. The ride receipt is English only: it is a tax document and its PDF is English.
+only, like the console. The ride receipt body and PDF are English (a tax document); only its subject is translated.
 
 Previews: `python manage.py render_email_samples --out <dir> [--language en|hi|te|all]` writes every
 template for a sample India and US recipient. It sends nothing.

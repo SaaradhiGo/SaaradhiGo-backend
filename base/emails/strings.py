@@ -388,5 +388,8 @@ STRINGS = {
             'dispute': 'For any dispute about this fare, please contact support within 30 days quoting the '
                        'Receipt number above.',
         },
+        # Only the subject is translated; the receipt body and PDF stay English.
+        'hi': {'subject': 'आपकी {brand} रसीद {receipt_number}'},  # native review
+        'te': {'subject': 'మీ {brand} రసీదు {receipt_number}'},  # native review
     },
 }

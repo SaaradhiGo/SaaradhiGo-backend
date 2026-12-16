@@ -530,6 +530,12 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-south-1
+      - name: Provider keys into production SSM (Firebase push, MSG91; names only printed)
+        if: steps.preflight.outputs.configured == 'true'
+        env:
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+          MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
+        run: infra/scripts/secrets-to-ssm.sh "$SSM"
       - uses: hashicorp/setup-terraform@v3
         if: steps.preflight.outputs.configured == 'true'
         with:

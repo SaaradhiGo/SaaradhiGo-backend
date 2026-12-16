@@ -61,6 +61,11 @@ jobs:
           else
             echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
           fi
+      - name: Provider keys into QA's SSM (Firebase push, MSG91; names only printed)
+        env:
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+          MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
+        run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
         if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"

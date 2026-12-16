@@ -32,6 +32,12 @@ def issue_receipt_for_trip(self, trip_id):
         logger.warning('issue_receipt_for_trip: trip %s not found', trip_id)
         return f'trip {trip_id} not found'
 
+    # The receipt waits for the final payment (card captured, cash confirmed); the payment save
+    # (servers/ride/receipt_on_payment.py) queues this job again.
+    from servers.ride.receipt_on_payment import payment_is_final
+    if not payment_is_final(trip) or trip.status_id.status_code != 'completed':
+        return f'trip {trip_id} waiting for final payment'
+
     try:
         receipt = issue_receipt(trip)
     except Exception as exc:  # noqa: BLE001

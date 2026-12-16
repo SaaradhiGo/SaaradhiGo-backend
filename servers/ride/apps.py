@@ -13,3 +13,4 @@ class RideConfig(AppConfig):
         # gets a readable reference (base.public_ref).
         from base import public_ref
         public_ref.connect()
+        from . import receipt_on_payment  # noqa: F401  (15 Dec: the receipt follows final payment)

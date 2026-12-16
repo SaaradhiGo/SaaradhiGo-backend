@@ -339,6 +339,11 @@ PLATFORM_GSTIN = os.environ.get('PLATFORM_GSTIN', '')
 LEGAL_ENTITIES_JSON = os.environ.get('LEGAL_ENTITIES_JSON', '')
 # 12 Dec: India's receipts carry `aggregator_licence_number` (in LEGAL_ENTITIES_JSON "IN"); production
 # sends none without it. A US `permit_number` is required only when this is true.
+# 16 Dec: QA prints the licensed wording through the same path as production, with this SAMPLE number
+# (never a real licence). Elsewhere it is blank, so production still holds India receipts until the real
+# number is set. An env value overrides it.
+QA_SAMPLE_AGGREGATOR_LICENCE = os.environ.get('QA_SAMPLE_AGGREGATOR_LICENCE', 'SAMPLE-QA-MVAG-0001'
+                                               if os.environ.get('ENVIRONMENT', '').strip().lower() == 'qa' else '').strip()
 US_PERMIT_NUMBER_REQUIRED = os.environ.get('US_PERMIT_NUMBER_REQUIRED', '').strip().lower() in ('1', 'true', 'yes')
 # The email header's logo (12 Dec). Unset: the market's www host + /brand/email-logo.png. A URL, or
 # JSON {"IN": url, "US": url}, overrides it.

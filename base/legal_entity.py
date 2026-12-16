@@ -92,6 +92,9 @@ def entity(country=None, state=None):
     if state_code in configured:
         merged.update(_clean(configured[state_code]))
     merged = _clean(merged)
+    sample = (getattr(settings, 'QA_SAMPLE_AGGREGATOR_LICENCE', '') or '').strip()
+    if code == 'IN' and sample and not merged.get('aggregator_licence_number'):
+        merged['aggregator_licence_number'] = sample  # QA only: a marked sample, never a real number
     merged.setdefault('gst_registered', False)
     if not merged['gst_registered']:
         merged.pop('gstin', None)   # an unregistered entity never prints a GSTIN

@@ -260,7 +260,9 @@ def vehicle_line(v):
     """'White Maruti Suzuki Dzire · TS 09 QT 0059' (11 Nov), the same on the screen and the PDF."""
     if v is None:
         return ''
-    car = ' '.join(str(x) for x in (getattr(v, 'color', ''), getattr(v, 'brand', ''),
+    colour = str(getattr(v, 'color', '') or '').strip()
+    colour = colour[:1].upper() + colour[1:]  # 16 Dec: "Silver Hyundai Aura", not "silver"
+    car = ' '.join(str(x) for x in (colour, getattr(v, 'brand', ''),
                                     getattr(v, 'model', '')) if x)
     from servers.driver.plates import display_plate
     return ' · '.join(x for x in (car, display_plate(getattr(v, 'vehicle_number', ''))) if x)

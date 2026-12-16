@@ -108,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           # The first exact address on the allowlist; never echoed.
-          inbox=$(tr ',' '\n' <<<"$ALLOWLIST" | tr -d ' ' | grep -E '^[^@]+@[^@]+$' | head -1 || true)
+          inbox=$(tr ',' '\n' <<<"$ALLOWLIST" | tr -d ' \r' | grep -E '^[^@]+@[^@]+$' | head -1 || true)
           [ -n "$inbox" ] || { echo "::error::QA_AUTH_EMAIL_ALLOWLIST holds no exact address"; exit 1; }
           code=$(jq -n --arg e "$inbox" '{email: $e}' | curl -sS -o /dev/null -w '%{http_code}' \
             -H 'Content-Type: application/json' --data @- https://api.qa.saaradhigo.com/api/v1/auth/password/forgot/)

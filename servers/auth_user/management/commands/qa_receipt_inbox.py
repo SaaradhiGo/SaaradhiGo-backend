@@ -37,7 +37,7 @@ class Command(BaseCommand):
         other = User.objects.filter(email__iexact=inbox).exclude(pk=user.pk).first()
         if other is not None:
             if other.pk not in RIDERS.values():
-                raise CommandError('The inbox is already on another account; not touching it.')
+                raise CommandError(f'The inbox is already on another account (id={other.pk}, role={other.role}); not touching it.')
             User.objects.filter(pk=other.pk).update(email=None, email_verified_at=None)
         before = _mask(user.email)
         User.objects.filter(pk=user.pk).update(email=inbox, email_verified_at=timezone.now())

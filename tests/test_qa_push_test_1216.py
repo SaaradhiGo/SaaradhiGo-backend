@@ -50,8 +50,9 @@ def test_refused_on_production(live, settings):
     assert live == []
 
 
-def test_refused_without_firebase(monkeypatch):
+def test_reports_push_disabled_without_firebase(monkeypatch, capsys):
+    User.objects.create_user(id=69, phone_number='+919000000069', role='rider', fcm_token=TOKEN)
     monkeypatch.setattr(fcm_direct, 'ensure_initialised', lambda: None)
     monkeypatch.setattr(fcm_direct, 'is_initialised', lambda: False)
-    with pytest.raises(CommandError):
-        call_command('qa_push_test', user_ids=[69])
+    call_command('qa_push_test', user_ids=[69])
+    assert 'id=69 role=rider push disabled' in capsys.readouterr().out

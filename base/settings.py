@@ -1647,8 +1647,10 @@ MSG91_FLOW_IDS = _json_env('MSG91_FLOW_IDS')
 MSG91_DLT_TEMPLATE_IDS = _json_env('MSG91_DLT_TEMPLATE_IDS')
 MSG91_SENDER_ID = os.environ.get('MSG91_SENDER_ID', '')
 MSG91_DLT_ENTITY_ID = os.environ.get('MSG91_DLT_ENTITY_ID', '')
-# 16 Dec (owner): India on-call SOS pages go by push + email until an on-call SMS is DLT-registered.
-ONCALL_SMS_INDIA_ENABLED = os.environ.get('ONCALL_SMS_INDIA_ENABLED', 'False').lower() == 'true'
+# 16 Dec (owner): markets whose on-call SOS pages go by push + email instead of SMS (India until an
+# on-call SMS is DLT-registered). Comma-separated country codes; empty sends SMS everywhere.
+ONCALL_PUSH_EMAIL_COUNTRIES = [c.strip().upper() for c in
+                               os.environ.get('ONCALL_PUSH_EMAIL_COUNTRIES', 'IN').split(',') if c.strip()]
 ETA_ROAD_FACTOR = float(os.environ.get('ETA_ROAD_FACTOR', '1.3'))
 ETA_MARKET_KMH = {'IN': 18.0, 'US': 35.0}
 if os.environ.get('ETA_MARKET_KMH_JSON', '').strip():

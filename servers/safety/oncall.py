@@ -4,7 +4,7 @@ After the country's `sos_ack_minutes` an unacknowledged SOS pages the city's on-
 interval later the BACKUP, then the CITY HEAD, then the primary again, round after round, one
 page per interval, until the SOS is acknowledged (or resolved). Each page is a call through the
 call bridge (`callbridge.providers.get_provider().page`), with an SMS when the call cannot be
-placed (India, 16 Dec: a push and an email to the staff account until ONCALL_SMS_INDIA_ENABLED).
+placed (16 Dec: a push and an email to the staff account in ONCALL_PUSH_EMAIL_COUNTRIES).
 Every page is a `SOSPage` row, a line on the incident's timeline and an audit row.
 
 The city is the SOS's anchor (or its nearest ancestor that has a rota). A city with no rota, or a
@@ -79,7 +79,7 @@ def _sms(phone, text, ref_name=''):
         return None
 
 
-def _alert_staff(user, ref_name):
+def _alert_staff(user, ref_name, country=None):
     """Push and email the on-call staff account. Returns the channels that went ('push+email')."""
     if user is None:
         return ''
@@ -94,7 +94,7 @@ def _alert_staff(user, ref_name):
             went.append('push')
     except Exception:  # noqa: BLE001 - the email still goes
         logger.exception('oncall: push failed')
-    if user.email and send_email(to=user.email, subject=title, body=body, country='IN')[0]:
+    if user.email and send_email(to=user.email, subject=title, body=body, country=country)[0]:
         went.append('email')
     return '+'.join(went)
 
@@ -102,10 +102,10 @@ def _alert_staff(user, ref_name):
 _PUSH_HOW = {'push+email': 'sent a push and email to', 'push': 'sent a push to', 'email': 'emailed'}
 
 
-def _india_without_sms(phone):
+def _push_email_market(phone):
     from base.sms_templates import country_of_phone
 
-    return country_of_phone(phone) == 'IN' and not getattr(settings, 'ONCALL_SMS_INDIA_ENABLED', False)
+    return country_of_phone(phone) in getattr(settings, 'ONCALL_PUSH_EMAIL_COUNTRIES', [])
 
 
 def page(event, step, now):
@@ -128,9 +128,9 @@ def page(event, step, now):
         provider, ref = _call(phone, message)
         if ref:
             channel, outcome = 'call', 'placed'
-        elif _india_without_sms(phone):
+        elif _push_email_market(phone):
             user = user_for(event.anchor_node, role, phone, now)
-            went = _alert_staff(user, ref_name)
+            went = _alert_staff(user, ref_name, sms_templates.country_of_phone(phone))
             channel, outcome = 'push', ('sent' if went else 'failed')
             provider = went or ('no_staff_user' if user is None else 'not_delivered')
         else:

@@ -191,7 +191,7 @@ def test_india_sms_fallback_returns_behind_the_setting(world, geo, settings):
     from servers.safety.models import SOSPage
 
     settings.SHARING_SMS_MODE = 'sink'
-    settings.ONCALL_SMS_INDIA_ENABLED = True
+    settings.ONCALL_PUSH_EMAIL_COUNTRIES = []
     _rota(geo)
     event = raise_sos(world['hyd_rider'], trip_id=world['hyd_trip'].id)
     _sweep(event, 2)

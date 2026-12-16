@@ -106,7 +106,8 @@ def email_login(request):
         {
           "email": "someone@example.com",
           "password": "...",
-          "mfa_code": "123456"      # operators only
+          "mfa_code": "123456",     # operators only
+          "device_token": "..."     # optional push token
         }
 
     Responses:
@@ -244,7 +245,14 @@ def email_login(request):
     login_guard.clear(request, email)
 
     user.last_login = timezone.now()
-    user.save(update_fields=['last_login'])
+    fields = ['last_login']
+    # Register this device for push, as `/auth/login/` does. Only a usable
+    # token is stored, so a sign-in without one keeps the previous token.
+    device_token = request.data.get('device_token')
+    if isinstance(device_token, str) and 0 < len(device_token.strip()) <= 255:
+        user.fcm_token = device_token.strip()
+        fields.append('fcm_token')
+    user.save(update_fields=fields)
 
     logger.info(
         'email_login_ok user_id=%s role=%s operator=%s',

@@ -166,6 +166,30 @@ class TestEmailLogin:
         assert data['refresh_token']
         assert data['user']['phone_number'] == '+919820000001'
 
+    def test_sign_in_registers_the_device_for_push(self, client):
+        user = _user(email='rider@example.test')
+        response = client.post(EMAIL_LOGIN, {
+            'email': 'rider@example.test', 'password': GOOD_PASSWORD,
+            'device_token': 'fcm-token-1',
+        }, format='json')
+        assert response.status_code == 200, response.content
+        user.refresh_from_db()
+        assert user.fcm_token == 'fcm-token-1'
+
+    @pytest.mark.parametrize('token', [None, '', '   ', 'x' * 256, 123])
+    def test_sign_in_without_a_usable_token_keeps_the_old_one(
+            self, client, token):
+        user = _user(email='rider@example.test')
+        user.fcm_token = 'kept'
+        user.save(update_fields=['fcm_token'])
+        body = {'email': 'rider@example.test', 'password': GOOD_PASSWORD}
+        if token is not None:
+            body['device_token'] = token
+        response = client.post(EMAIL_LOGIN, body, format='json')
+        assert response.status_code == 200, response.content
+        user.refresh_from_db()
+        assert user.fcm_token == 'kept'
+
     def test_the_address_is_case_insensitive(self, client):
         _user(email='rider@example.test')
         response = client.post(EMAIL_LOGIN, {
@@ -318,6 +342,22 @@ class TestOperatorMfa:
 
         assert response.status_code == 200, response.content
         assert response.json()['data']['token']
+
+    @override_settings(OPS_MFA_ENFORCED=True)
+    @pytest.mark.parametrize('password,mfa_code', [
+        ('wrong-password', None), (GOOD_PASSWORD, None), (GOOD_PASSWORD, '000000'),
+    ])
+    def test_a_refused_sign_in_never_stores_a_device_token(
+            self, client, password, mfa_code):
+        operator = self._operator()
+        body = {'email': 'ops@example.test', 'password': password,
+                'device_token': 'attacker-token'}
+        if mfa_code:
+            body['mfa_code'] = mfa_code
+        response = client.post(EMAIL_LOGIN, body, format='json')
+        assert response.status_code == 401
+        operator.refresh_from_db()
+        assert operator.fcm_token is None
 
     def test_a_rider_is_never_asked_for_a_second_factor(self, client):
         _user(email='plainrider@example.test', phone='+919820000007')

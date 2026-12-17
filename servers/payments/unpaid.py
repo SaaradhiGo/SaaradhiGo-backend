@@ -61,6 +61,32 @@ def unpaid_trip_for(user):
     return unpaid_trips().filter(user_id=user).order_by('-completed_at', '-id').first()
 
 
+def checkout_trips_for(user, limit=20):
+    """The rider's completed online trips still to pay by checkout (India), newest first.
+
+    Read-only, for "Pay now": a pending trip counts too (the app closed before checkout). US card
+    trips are charged on the card held at booking (`retry_card`), so they are never listed here."""
+    from servers.ride.models import Trip
+
+    from .models import CardHold
+
+    if user is None or not getattr(user, 'pk', None):
+        return []
+    held = CardHold.objects.filter(trip_id=OuterRef('pk'))
+    trips = (Trip.objects.filter(user_id=user, status_id__status_code='completed',
+                                 payment_status__in=OPEN_STATUSES)
+             .exclude(payment_method__in=('cash', 'deferred')).exclude(end_rule='platform_funded')
+             .exclude(currency='USD').exclude(Exists(held))
+             .order_by('-completed_at', '-id')[:limit])
+    return [t for t in trips if amount_due_minor(t) > 0]
+
+
+def amount_due_minor(trip):
+    from .card_hold import _payable_minor
+
+    return _payable_minor(trip) or 0
+
+
 def refusal_for(user):
     """The booking refusal for a rider with an unpaid trip, or None."""
     trip = unpaid_trip_for(user)

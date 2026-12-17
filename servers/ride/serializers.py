@@ -256,6 +256,8 @@ class TripDetailSerializer(TripListSerializer):
             'card_held', 'market_rules', 'tip', 'rider_accessibility_note',
             # 15 Nov (USA round 5): refunds on the trip, for the receipt.
             'refunds',
+            # 17 Dec: what an online fare was paid with ('card', 'upi', ...), or null.
+            'paid_with',
         ]
 
     def _party(self, obj):
@@ -266,6 +268,7 @@ class TripDetailSerializer(TripListSerializer):
         return uid in (obj.user_id_id, obj.driver_id.user_id_id)
 
     card_held = serializers.SerializerMethodField()
+    paid_with = serializers.SerializerMethodField()
     market_rules = serializers.SerializerMethodField()
     tip = serializers.SerializerMethodField()
 
@@ -281,6 +284,11 @@ class TripDetailSerializer(TripListSerializer):
     def get_card_held(self, obj):
         hold = getattr(obj, 'card_hold', None) if hasattr(obj, 'card_hold') else None
         return {'status': hold.status} if hold is not None else None
+
+    def get_paid_with(self, obj):
+        from servers.payments.instrument import paid_with
+
+        return paid_with(obj) if obj.payment_status == 'completed' else None
 
     def get_market_rules(self, obj):
         from servers.pricing.regulation import rules_for_zone

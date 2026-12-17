@@ -460,6 +460,10 @@ def verify_payment(request):
             from servers.driver.utils import settle_paid_by_platform
             settle_paid_by_platform(trip, payment.amount_minor)
 
+    # After the money is settled: what the rider paid with (card, UPI...), for the labels only.
+    from servers.payments.instrument import fetch_and_record
+    fetch_and_record(payment, gateway)
+
     return success_response({
         'message': 'Payment verified successfully',
         'payment_id': payment.id,

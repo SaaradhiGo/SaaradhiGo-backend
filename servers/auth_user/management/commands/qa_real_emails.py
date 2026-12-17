@@ -144,8 +144,9 @@ class Command(BaseCommand):
         return note
 
     def _receipt(self, rider, inbox):
-        """Resend (the rider's own "resend receipt") the newest paid trip's receipt if it was issued to
-        the inbox; else issue one, as the payment does, for the newest paid trip without one."""
+        """The NEWEST paid trip only: issue its receipt as the payment does, or resend it through the
+        rider's own "resend receipt". A receipt first sent elsewhere is pointed at the inbox only while
+        the rider holds the inbox, so nothing is ever sent to any other address."""
         from servers.ride.models import Receipt, Trip
         from servers.ride.receipt_on_payment import payment_is_final
         from servers.ride.tasks import issue_receipt_for_trip
@@ -153,13 +154,20 @@ class Command(BaseCommand):
 
         trips = (Trip.objects.filter(user_id=rider, status_id__status_code='completed')
                  .select_related('status_id').order_by('-completed_at', '-id')[:50])
-        for trip in (t for t in trips if payment_is_final(t)):
-            receipt = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
-            if receipt is None:
-                issue_receipt_for_trip.run(trip.id)
-                made = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
-                return f'trip {trip.id} new receipt {made.receipt_number if made else "(none)"}'
-            if (receipt.sent_to_email or '').strip().lower() == inbox.lower():
-                _post(resend_receipt, user=rider, trip_id=trip.id)
-                return f'trip {trip.id} resend receipt {receipt.receipt_number}'
-        return 'skipped: no completed, paid trip with no receipt or a receipt issued to the test inbox'
+        trip = next((t for t in trips if payment_is_final(t)), None)
+        if trip is None:
+            return 'skipped: no completed, paid trip'
+        receipt = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
+        if receipt is None:
+            issue_receipt_for_trip.run(trip.id)
+            made = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
+            return f'trip {trip.id} new receipt {made.receipt_number if made else "(none)"}'
+        rider.refresh_from_db(fields=['email'])
+        note = ''
+        if (receipt.sent_to_email or '').strip().lower() != inbox.lower():
+            if (rider.email or '').strip().lower() != inbox.lower():
+                return f'skipped: trip {trip.id} receipt was sent elsewhere and the rider does not hold the inbox'
+            Receipt.objects.filter(pk=receipt.pk).update(sent_to_email=rider.email)
+            note = ' (now to the inbox)'
+        _post(resend_receipt, user=rider, trip_id=trip.id)
+        return f'trip {trip.id} resend receipt {receipt.receipt_number}{note}'

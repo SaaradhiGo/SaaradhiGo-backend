@@ -126,7 +126,23 @@ def _handle_payment_event(payload, gateway):
         gateway.ensure_captured(payment.get('id'), payment.get('amount'),
                                 payment.get('currency') or 'INR')
         return JsonResponse({'status': 'ok'}, status=200)
-    return views._handle_cashfree_webhook(normalise_payment_event(payload), gateway)
+    response = views._handle_cashfree_webhook(normalise_payment_event(payload), gateway)
+    if event in ('payment.captured', 'order.paid') and response.status_code == 200:
+        try:
+            _record_method(_entity(payload, 'payment'))
+        except Exception:  # a label only: the settlement already committed, so never fail the webhook
+            logger.exception('Razorpay webhook: could not record the payment method')
+    return response
+
+
+def _record_method(entity):
+    """The signed payment entity's `method` onto our settled Payment: a label, never money."""
+    from servers.payments.instrument import record
+
+    payment = Payment.objects.filter(gateway_payment_id=entity.get('id'), status='completed').first() \
+        if entity.get('id') else None
+    if payment is not None:
+        record(payment.pk, entity.get('method'))
 
 
 def _handle_payout_event(payload, gateway):

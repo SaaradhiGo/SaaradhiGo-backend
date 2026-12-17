@@ -77,3 +77,43 @@ def test_all_flows_one_line_each_and_production_refused(qa, settings, django_cap
     settings.IS_PRODUCTION = True
     with pytest.raises(CommandError):
         call_command('qa_real_emails')
+
+
+def _newer_paid_trip(rider_id):
+    from datetime import timedelta
+    older = Receipt.objects.filter(trip_id__user_id=rider_id).first().trip_id
+    trip = _trip({'rider': older.user_id, 'driver': older.driver_id, 'vehicle': older.vehicle_id, 'zone': older.zone})
+    trip.payment_method, trip.payment_status = 'cash', 'completed'
+    trip.completed_at = older.completed_at + timedelta(minutes=5)
+    trip.save()
+    return trip
+
+
+def test_the_newest_paid_trip_is_resent_to_the_inbox_even_if_first_sent_elsewhere(qa, django_capture_on_commit_callbacks):
+    # 17 Dec: the newest trip's receipt went to the rider's own address; an OLD trip was resent instead.
+    _run('receipt_in', django_capture_on_commit_callbacks)
+    newest = _newer_paid_trip(69)
+    _run('receipt_in', django_capture_on_commit_callbacks)
+    receipt = Receipt.objects.get(trip_id=newest)
+    Receipt.objects.filter(pk=receipt.pk).update(sent_to_email='rider-own@example.test')
+    mail.outbox = []
+    out = _run('receipt_in', django_capture_on_commit_callbacks)
+    assert f'trip {newest.id} resend receipt {receipt.receipt_number} (now to the inbox) sent' in out, out
+    assert [m.to for m in mail.outbox] == [[INBOX]]
+    assert Receipt.objects.get(pk=receipt.pk).sent_to_email == INBOX
+
+
+def test_a_receipt_sent_elsewhere_is_never_resent_while_the_rider_lacks_the_inbox(qa, monkeypatch, django_capture_on_commit_callbacks):
+    import servers.auth_user.management.commands.qa_real_emails as cmd
+    _run('receipt_in', django_capture_on_commit_callbacks)
+    Receipt.objects.filter(trip_id__user_id=69).update(sent_to_email='rider-own@example.test')
+    real = cmd.call_command
+
+    def borrow_then_lose(name, **kw):  # the rider's address changes after the inbox was borrowed
+        real(name, **kw)
+        if kw.get('country'):
+            User.objects.filter(pk=69).update(email='rider-own@example.test')
+    monkeypatch.setattr(cmd, 'call_command', borrow_then_lose)
+    mail.outbox = []
+    out = _run('receipt_in', django_capture_on_commit_callbacks)
+    assert 'skipped' in out and 'does not hold the inbox' in out and mail.outbox == []

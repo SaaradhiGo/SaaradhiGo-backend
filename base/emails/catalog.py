@@ -41,7 +41,7 @@ def _receipt_sample(market):
             [{'label': 'Base fare', 'amount': '₹50'}, {'label': 'Distance and time', 'amount': '₹110'},
              {'label': 'Booking fee', 'amount': '₹10'}])
     return {
-        'rider_name': 'Asha', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'BOI-271130-SAMP' if us else 'HYD-271130-SAMP',
+        'day': 'Nov 30' if us else '30 Nov', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'BOI-271130-SAMP' if us else 'HYD-271130-SAMP',
         'title': 'Receipt', 'issuer': 'DeepTrics LLC' if us else 'DeepTrics Software Solutions Pvt Ltd',
         'when': _WHEN, 'pickup': 'Downtown' if us else 'Madhapur', 'drop': 'Airport' if us else 'Gachibowli',
         'distance': '6.2 mi' if us else '10.0 km', 'driver_name': 'Ravi K.', 'vehicle': 'White Sedan',
@@ -54,10 +54,16 @@ def _receipt_sample(market):
     }
 
 
-CATALOG = {e.key: e for e in (
+def _named(email):
+    """Every sample greets an invented first name ("Hi Asha,"), as a real send does."""
+    sample = email.sample
+    return Email(email.key, email.template, lambda m: {'first_name': 'Asha', **sample(m)}, email.rows)
+
+
+CATALOG = {e.key: _named(e) for e in (
     Email('auth.verify_email', 'auth_verify_email', lambda m: {
         'link': web_link(m, '/verify-email') + '?uid=MQ&token=sample-token'}),
-    Email('auth.password_reset', 'auth_password_reset', lambda m: {'link': _link(m), 'minutes': 120}),
+    Email('auth.password_reset', 'auth_password_reset', lambda m: {'link': _link(m), 'minutes': 120, 'hours': 2}),
     Email('auth.staff_invite', 'auth_staff_invite', lambda m: {
         'link': _link(m), 'role': 'Support agent', 'invited_by': 'Priya S., Super admin'}),
     Email('security.password_changed', 'security_password_changed', lambda m: {'when': _WHEN}),

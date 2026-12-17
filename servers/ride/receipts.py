@@ -285,8 +285,19 @@ def company_lines(trip=None):
 
 
 def _email_name(rider):
-    """The greeting's name: never the phone number _rider_name falls back to."""
-    return getattr(rider, 'full_name', '') or 'Rider'
+    """The greeting's name (16 Dec): the first name only, never the phone number; the renderer
+    falls back to "Hi there," when there is none."""
+    from base.emails.render import first_name
+
+    return first_name(getattr(rider, 'full_name', ''))
+
+
+def _receipt_day(trip, when):
+    """The subject's short date in the trip's zone: "16 Dec" (India) or "Dec 16" (USA)."""
+    from base.market_dates import day_month
+    from base.market_time import trip_timezone
+
+    return day_month(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
 
 
 def _rider_name(rider):
@@ -521,7 +532,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
 
     return render('ride.receipt', country='US' if us else 'IN', facts={
         'title': invoice['title'], 'issuer': _issuer_html_line(trip),
-        'aggregator_line': aggregator_line(trip), 'rider_name': str(rider_name),
+        'aggregator_line': aggregator_line(trip), 'first_name': rider_name,
         'receipt_number': receipt_number,
         'trip_ref': trip.public_ref or f'#{trip.id}',  # 24 Nov (owner): the trip's reference, never its id
         'when': date_str, 'pickup': str(trip.pickup_address or '—'),
@@ -593,8 +604,9 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
             story.append(Paragraph(escape(line), small))
     story.append(Spacer(1, 10))
     # The web receipt's opening lines.
-    story.append(Paragraph(f'Hi {escape(str(rider_name))},', text))
-    story.append(Paragraph(f'Thank you for riding with {escape(_brand())}. Here is your receipt.', text))
+    greet = _email_name(rider)
+    story.append(Paragraph(f'Hi {escape(greet)},' if greet else 'Hi there,', text))
+    story.append(Paragraph(f"Thanks for riding with {escape(_brand())}. Here's your receipt.", text))
     story.append(Spacer(1, 10))
 
     meta_rows = [
@@ -657,9 +669,8 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     ))
     story.append(Spacer(1, 16))
     story.append(Paragraph(
-        escape(aggregator_line(trip)) + ' For any dispute '
-        'about this fare, please contact support within 30 days quoting the '
-        'Receipt number above.',
+        escape(aggregator_line(trip)) + ' Something not right with this fare? '
+        'Contact us within 30 days and quote the receipt number above.',
         small,
     ))
 
@@ -699,11 +710,14 @@ def _receipt_text(receipt, country):
     from dataclasses import replace
 
     from base.emails.render import render, user_language
+    from base.market_dates import day_month
 
     trip = getattr(receipt, 'trip_id', None)
-    facts = {'receipt_number': receipt.receipt_number, 'rider_name': _email_name(getattr(receipt, 'user_id', None))}
+    facts = {'receipt_number': receipt.receipt_number, 'first_name': _email_name(getattr(receipt, 'user_id', None)),
+             'day': day_month(timezone.now(), country)}
     try:
-        facts.update(trip_ref=trip.public_ref or f'#{trip.id}',
+        facts.update(day=_receipt_day(trip, trip.completed_at or timezone.now()),
+                     trip_ref=trip.public_ref or f'#{trip.id}',
                      when=_receipt_when(trip, trip.completed_at or timezone.now()),
                      payment_status=payment_status_words(trip.payment_method, trip.payment_status))
     except Exception:  # noqa: BLE001 - the text part never stops a receipt going out

@@ -8,4 +8,5 @@
   token: {{ v.token }}
 {% endif %}
 
-{{ s.note }}{% endblock %}
+{{ s.note }}
+{{ s.ignore }}{% endblock %}

@@ -118,7 +118,11 @@ class StripeGateway(BasePaymentGateway):
                                         {'amount_to_capture': amount_minor},
                                         idempotency_key=f'cap_{reference}' if reference else None)
         except stripe.StripeTransportError as exc:
-            return {'error': type(exc).__name__}
+            # No answer: the capture may or may not have happened. Never read as a decline.
+            return {'error': type(exc).__name__, 'transport': True}
+        if code == 409:
+            # Idempotency key in use: the same capture is in flight elsewhere.
+            return {'error': stripe.error_text(data), 'conflict': True}
         return data if code == 200 else {'error': stripe.error_text(data)}
 
     def release_hold(self, intent_id):

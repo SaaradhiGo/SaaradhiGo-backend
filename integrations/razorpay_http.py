@@ -9,6 +9,8 @@ key is REFUSED at first use: the adapter reports "not configured" and no request
 QA deployment can never move real money. Nothing here logs or returns a key or secret.
 """
 
+import contextlib
+import contextvars
 import hashlib
 import hmac
 import logging
@@ -21,6 +23,17 @@ logger = logging.getLogger(__name__)
 BASE_URL = 'https://api.razorpay.com/v1'
 #: Every outbound call is bounded (connect, read) seconds.
 TIMEOUT = (5, 15)
+_BOUND = contextvars.ContextVar('razorpay_timeout', default=None)
+
+
+@contextlib.contextmanager
+def bounded(timeout):
+    """Calls inside use this shorter timeout (a booking's paid-check must not hang a booking)."""
+    token = _BOUND.set(timeout)
+    try:
+        yield
+    finally:
+        _BOUND.reset(token)
 
 
 class RazorpayTransportError(Exception):
@@ -73,7 +86,7 @@ def request(method, path, key_id, key_secret, json=None, params=None, headers=No
     try:
         resp = requests.request(
             method, BASE_URL + path, auth=(key_id, key_secret), json=json, params=params,
-            headers=dict({'Accept': 'application/json'}, **(headers or {})), timeout=TIMEOUT)
+            headers=dict({'Accept': 'application/json'}, **(headers or {})), timeout=_BOUND.get() or TIMEOUT)
     except requests.exceptions.RequestException as exc:
         raise RazorpayTransportError(type(exc).__name__) from exc
     try:

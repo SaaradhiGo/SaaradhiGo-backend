@@ -209,6 +209,20 @@ class RazorpayGateway(BasePaymentGateway):
         logger.error('razorpay capture failed: HTTP %s %s', code, rzp.error_text(data))
         return 'authorized'
 
+    def order_in_progress(self, order_id, since_epoch):
+        """True while a payment on the order, started at or after `since_epoch`, is still being
+        attempted (created or authorized, not yet captured or failed); None when Razorpay did not
+        answer."""
+        try:
+            code, data = self._call('GET', f'/orders/{order_id}/payments')
+        except rzp.RazorpayTransportError:
+            return None
+        if code != 200:
+            return None
+        return any(item.get('status') in ('created', 'authorized')
+                   and int(item.get('created_at') or 0) >= since_epoch
+                   for item in data.get('items') or [])
+
     def payment_id_for_order(self, order_id):
         """The captured payment id of an order, or None (used to refund by order id)."""
         try:

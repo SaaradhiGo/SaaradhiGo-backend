@@ -671,9 +671,11 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
         from servers.ride import rider_booking as rb
         if rb.phone_required(self.user):
             return {'code': rb.PHONE_REQUIRED, 'message': rb.PHONE_REQUIRED_MESSAGE}
-        # 15 Nov: a rider whose last trip was not paid books again once it is.
+        # 15 Nov / 17 Dec: an unpaid online trip past its grace blocks booking until it is paid
+        # (Razorpay is asked first, briefly). US card trips are checked by the card hold every US
+        # booking takes first, so this socket never waits on Stripe (payments.unpaid.refusal_for).
         from servers.payments.unpaid import refusal_for
-        unpaid = refusal_for(self.user)
+        unpaid = refusal_for(self.user, include_card=False)
         if unpaid is not None:
             return unpaid
         method = str(payment_method or '').lower()

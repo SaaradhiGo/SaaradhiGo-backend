@@ -6,6 +6,8 @@
     compared in constant time, and `t` must be within the tolerance (default 300 s).
 """
 
+import contextlib
+import contextvars
 import hashlib
 import hmac
 import logging
@@ -17,6 +19,17 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 API = 'https://api.stripe.com/v1'
 TIMEOUT = 15
+_BOUND = contextvars.ContextVar('stripe_timeout', default=None)
+
+
+@contextlib.contextmanager
+def bounded(timeout):
+    """Calls inside use this shorter timeout (a booking's paid-check must not hang a booking)."""
+    token = _BOUND.set(timeout)
+    try:
+        yield
+    finally:
+        _BOUND.reset(token)
 
 
 class StripeTransportError(Exception):
@@ -57,7 +70,7 @@ def request(method, path, data=None, idempotency_key=None, params=None):
     try:
         response = requests.request(method, f'{API}{path}', auth=(secret_key(), ''),
                                     data=flatten(data) if data else None, params=params,
-                                    headers=headers, timeout=TIMEOUT)
+                                    headers=headers, timeout=_BOUND.get() or TIMEOUT)
     except requests.RequestException as exc:
         raise StripeTransportError(type(exc).__name__) from None
     try:

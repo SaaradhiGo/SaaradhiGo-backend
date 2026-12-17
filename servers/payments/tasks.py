@@ -550,3 +550,11 @@ def collect_unpaid_trips():
     from .unpaid import sweep
 
     return sweep()
+
+
+@shared_task(name='payments.capture_overdue_holds')
+def capture_overdue_holds():
+    """Every 5 minutes (17 Dec): capture US holds still authorised past the booking grace."""
+    from .card_hold import capture_overdue_holds as run
+
+    return run()

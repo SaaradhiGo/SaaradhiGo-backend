@@ -116,8 +116,8 @@ def payment_options(user, lat, lng):
                 .order_by('-requested_at').values_list('payment_method', flat=True).first())
         default = last or (CASH if CASH in methods else methods[0])
     # 15 Nov: the rider's unpaid last trip, if any; booking waits until it is paid.
-    from servers.payments.unpaid import summary, unpaid_trip_for
-    unpaid = unpaid_trip_for(user)
+    from servers.payments.unpaid import blocking_trip_for, summary
+    unpaid = blocking_trip_for(user)
     return {'methods': methods, 'default': default, 'online_unavailable_reason': reason,
             'unpaid_trip': summary(unpaid) if unpaid is not None else None}
 

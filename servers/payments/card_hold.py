@@ -65,7 +65,7 @@ def _customer_for(user, gateway):
 
 
 def create_hold(user, quote_id):
-    """`(hold, None)` or `(None, (code, message))`."""
+    """`(hold, None)` or `(None, (code, message))`; UNPAID_LAST_TRIP adds the refusal's details."""
     from servers.ride import quotes
 
     from .models import CardHold
@@ -73,9 +73,10 @@ def create_hold(user, quote_id):
     quote = quotes.cache.get(quotes.KEY.format(quote_id)) if quote_id else None
     if quote is None or (quote['rider_id'] is not None and quote['rider_id'] != user.id):
         return None, ('QUOTE_EXPIRED', 'This fare has expired. Get a new one.')
-    from .unpaid import UNPAID_CODE, UNPAID_MESSAGE, unpaid_trip_for
-    if unpaid_trip_for(user) is not None:
-        return None, (UNPAID_CODE, UNPAID_MESSAGE)
+    from .unpaid import refusal_for
+    unpaid = refusal_for(user)
+    if unpaid is not None:
+        return None, (unpaid['code'], unpaid['message'], unpaid)
     fare = quote['fare']
     currency = str(fare.get('currency') or '').upper()
     gateway = _gateway()
@@ -159,43 +160,89 @@ def _payable_minor(trip):
 
 
 def capture_for_trip(trip_id):
-    """Capture the held amount for a completed trip and settle it. Idempotent."""
+    """Capture the held amount for a completed trip and settle it. Idempotent: the same Stripe
+    idempotency key and amount every time, and a trip paid here is never marked failed."""
     from servers.ride.models import Trip
 
-    from .models import CardHold, Payment, TransactionHistory
+    from .models import CardHold
 
     trip = Trip.objects.select_related('driver_id', 'user_id').filter(pk=trip_id).first()
     hold = CardHold.objects.filter(trip_id=trip_id).first()
     if trip is not None and hold is None:
         return _no_hold(trip)
-    if trip is None or hold.status == CardHold.CAPTURED:
+    if trip is None:
         return 'nothing to do'
     gateway = _gateway()
     amount = min(_payable_minor(trip), hold.amount_minor)
+    if hold.status == CardHold.CAPTURED:
+        if trip.payment_status == 'completed':
+            return 'nothing to do'
+        # Captured at Stripe, never recorded here (a lost reply): settle it as a capture.
+        return _record_capture(trip_id, hold, hold.captured_minor or amount, {}, gateway)
     data = gateway.capture_hold(hold.intent_id, amount, reference=f'capture_trip_{trip.id}') if gateway else None
+    if not data or data.get('status') != 'succeeded':
+        seen = gateway.get_intent(hold.intent_id) if gateway else None
+        if seen and seen.get('status') == 'succeeded':
+            data = seen  # another run's capture, or a lost reply: Stripe has the money
+        elif (data or {}).get('conflict') or (data or {}).get('transport'):
+            # Stripe's idempotency 409 (a concurrent capture in flight) or no answer at all: not a
+            # decline. Never mark the trip failed (nor raise a false fraud-pair flag); the overdue
+            # sweep captures again with the same key.
+            logger.info('card capture not settled yet trip=%s', trip.id)
+            return 'in_progress'
+    if data and data.get('status') == 'succeeded':
+        return _record_capture(trip_id, hold, amount, data, gateway)
+    return _record_failure(trip_id, hold, amount, data, gateway)
+
+
+def _locked_payment(trip, hold, amount, gateway):
+    from .models import Payment
+
+    payment = Payment.objects.select_for_update().filter(trip_id=trip, gateway_order_id=hold.intent_id).first()
+    if payment is None:
+        payment = Payment.objects.create(trip_id=trip, user_id=trip.user_id, amount_minor=amount,
+                                         method='online', status='pending',
+                                         payment_gateway=gateway.get_name() if gateway else hold.provider,
+                                         gateway_order_id=hold.intent_id)
+    return payment
+
+
+def _record_failure(trip_id, hold, amount, data, gateway):
+    from servers.ride.models import Trip
+
+    from .models import CardHold
+
     with transaction.atomic():
         trip = Trip.objects.select_for_update(of=('self',)).select_related('driver_id', 'user_id').get(pk=trip_id)
-        payment = Payment.objects.select_for_update().filter(trip_id=trip, gateway_order_id=hold.intent_id).first()
-        if payment is None:
-            payment = Payment.objects.create(trip_id=trip, user_id=trip.user_id, amount_minor=amount,
-                                             method='online', status='pending',
-                                             payment_gateway=gateway.get_name() if gateway else hold.provider,
-                                             gateway_order_id=hold.intent_id)
-        if not data or data.get('status') != 'succeeded':
-            payment.status = 'failed'
-            payment.gateway_metadata = {**(payment.gateway_metadata or {}), 'capture_error':
-                                        (data or {}).get('error', 'no answer')}
-            payment.save(update_fields=['status', 'gateway_metadata'])
-            hold.status = CardHold.FAILED
-            hold.save(update_fields=['status', 'updated_at'])
-            trip.payment_status = 'failed'
-            trip.save(update_fields=['payment_status'])
-            logger.error('card capture failed trip=%s', trip.id)
-            # 15 Nov ruling: the driver is still paid; the card is retried (payments.unpaid).
-            from .unpaid import on_payment_failed
-            failed_trip = trip
-            transaction.on_commit(lambda: on_payment_failed(failed_trip))
-            return 'failed'
+        if trip.payment_status == 'completed':
+            return 'captured'  # a concurrent run captured it: never mark a paid trip failed
+        payment = _locked_payment(trip, hold, amount, gateway)
+        payment.status = 'failed'
+        payment.gateway_metadata = {**(payment.gateway_metadata or {}), 'capture_error':
+                                    (data or {}).get('error', 'no answer')}
+        payment.save(update_fields=['status', 'gateway_metadata'])
+        hold.status = CardHold.FAILED
+        hold.save(update_fields=['status', 'updated_at'])
+        trip.payment_status = 'failed'
+        trip.save(update_fields=['payment_status'])
+        logger.error('card capture failed trip=%s', trip.id)
+        # 15 Nov ruling: the driver is still paid; the card is retried (payments.unpaid).
+        from .unpaid import on_payment_failed
+        failed_trip = trip
+        transaction.on_commit(lambda: on_payment_failed(failed_trip))
+    return 'failed'
+
+
+def _record_capture(trip_id, hold, amount, data, gateway):
+    from servers.ride.models import Trip
+
+    from .models import CardHold, TransactionHistory
+
+    with transaction.atomic():
+        trip = Trip.objects.select_for_update(of=('self',)).select_related('driver_id', 'user_id').get(pk=trip_id)
+        if trip.payment_status == 'completed':
+            return 'captured'
+        payment = _locked_payment(trip, hold, amount, gateway)
         payment.gateway_payment_id = str(data.get('latest_charge') or hold.intent_id)
         payment.status = 'completed'
         payment.save(update_fields=['gateway_payment_id', 'status'])
@@ -214,6 +261,68 @@ def capture_for_trip(trip_id):
             from servers.driver.utils import settle_paid_by_platform
             settle_paid_by_platform(trip, payment.amount_minor)
     return 'captured'
+
+
+def capture_overdue_holds(now=None, limit=100):
+    """Beat: capture every completed trip's hold still authorised past the booking grace, so a
+    booking rarely has to ask Stripe. Same idempotency key and amount as the trip-end capture."""
+    from datetime import timedelta
+
+    from servers.ride.models import Trip
+
+    from .models import CardHold
+    from .unpaid import grace_minutes
+
+    cutoff = (now or timezone.now()) - timedelta(minutes=grace_minutes())
+    trip_ids = (Trip.objects.filter(status_id__status_code='completed', completed_at__lte=cutoff,
+                                    payment_status__in=('pending', 'processing'),
+                                    card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED,
+                                                           CardHold.CAPTURED))
+                .order_by('completed_at', 'id').values_list('id', flat=True)[:limit])  # oldest due first
+    out = {}
+    for trip_id in trip_ids:
+        try:
+            result = capture_for_trip(trip_id)
+        except Exception:  # noqa: BLE001 - one bad hold never stops the rest
+            logger.exception('overdue hold capture failed trip=%s', trip_id)
+            result = 'error'
+        out[result] = out.get(result, 0) + 1
+        if result not in ('captured', 'nothing to do'):
+            _count_stuck_capture(trip_id, result)
+    return out
+
+
+#: Sweeps (5 minutes apart) a hold may fail before Finance is alerted: 30 minutes.
+CAPTURE_STUCK_AFTER = 6
+
+
+def _count_stuck_capture(trip_id, result):
+    """One more failed sweep for this trip's hold; at `CAPTURE_STUCK_AFTER`, one critical alert."""
+    from django.core.cache import cache
+
+    key = f'card_capture_stuck:{trip_id}'
+    cache.add(key, 0, timeout=7 * 24 * 3600)
+    try:
+        attempts = cache.incr(key)
+    except ValueError:  # evicted between add and incr
+        cache.set(key, 1, timeout=7 * 24 * 3600)
+        attempts = 1
+    if attempts != CAPTURE_STUCK_AFTER:
+        return
+    from base import refs
+    from servers.command_centre.models import CRITICAL, FINANCE_CARD_CAPTURE_STUCK
+    from servers.command_centre.services import raise_alert
+    from servers.payments.unsettled import city_node_of
+    from servers.ride.models import Trip
+
+    trip = Trip.objects.get(pk=trip_id)
+    logger.error('card capture stuck trip=%s attempts=%s last=%s', trip_id, attempts, result)
+    city = city_node_of(trip)
+    raise_alert(FINANCE_CARD_CAPTURE_STUCK, severity=CRITICAL,
+                title=f'{refs.trip_ref(trip)}: card not captured after {attempts} tries'[:200],
+                payload={'trip_id': trip_id, 'attempts': attempts, 'last_result': result,
+                         'city': city.code if city is not None else None},
+                source_type='card_capture', source_id=trip_id, city=city)
 
 
 def _no_hold(trip):
@@ -347,7 +456,11 @@ def hold_view(request):
 
     hold, err = create_hold(request.user, str(request.data.get('quote_id') or ''))
     if err:
-        return error_response(code=err[0], message=err[1], status=status.HTTP_409_CONFLICT, field='quote_id')
+        response = error_response(code=err[0], message=err[1], status=status.HTTP_409_CONFLICT, field='quote_id')
+        if len(err) > 2:
+            # UNPAID_LAST_TRIP: which trip to pay, and how much (17 Dec).
+            response.data['error']['unpaid'] = err[2]
+        return response
     from base.money import to_major_string
 
     return success_response({
@@ -401,14 +514,22 @@ def tip_view(request, trip_id):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def pay_unpaid_view(request):
-    """POST /payments/unpaid/pay/ -> charge the card saved on the rider's unpaid trip now.
+    """POST /payments/unpaid/pay/ {trip_id?} -> charge the card saved on the rider's unpaid trip now.
 
     15 Nov: a rider whose last trip was not paid cannot book until it is. In the US the card on
     the trip is charged again; in India the rider pays again from the trip (UPI, card, netbanking).
     """
-    from .unpaid import retry_card, summary, unpaid_trip_for
+    from .unpaid import retry_card, summary, unpaid_trip_for, unpaid_trips
 
-    trip = unpaid_trip_for(request.user)
+    trip_id = request.data.get('trip_id') if hasattr(request, 'data') else None
+    if trip_id not in (None, ''):
+        # The trip the refusal named (17 Dec): only ever one of the caller's own unpaid trips.
+        try:
+            trip = unpaid_trips().filter(user_id=request.user, pk=int(trip_id)).first()
+        except (TypeError, ValueError):
+            trip = None
+    else:
+        trip = unpaid_trip_for(request.user)
     if trip is None:
         return success_response({'unpaid': None, 'result': 'nothing_to_pay'}, status.HTTP_200_OK)
     result = retry_card(trip, by_rider=True)
@@ -430,9 +551,9 @@ def pay_unpaid_view(request):
 @permission_classes([IsAuthenticated])
 def unpaid_view(request):
     """GET /payments/unpaid/ -> {unpaid: {trip_id, amount, currency, can_retry_card} | null}."""
-    from .unpaid import UNPAID_MESSAGE, summary, unpaid_trip_for
+    from .unpaid import UNPAID_MESSAGE, blocking_trip_for, summary
 
-    trip = unpaid_trip_for(request.user)
+    trip = blocking_trip_for(request.user)
     return success_response({'unpaid': summary(trip) if trip else None,
                              'message': UNPAID_MESSAGE if trip else ''}, status.HTTP_200_OK)
 

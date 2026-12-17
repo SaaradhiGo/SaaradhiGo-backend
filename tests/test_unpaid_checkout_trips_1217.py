@@ -1,6 +1,6 @@
 """17 Dec: GET /payments/unpaid/trips/ lists every completed trip the rider still pays by checkout,
-at any age (QA trip 1426: pending, no order, the app had closed). Read-only: who may book is
-unchanged, and US card trips (charged on the card held at booking) are never listed."""
+at any age (QA trip 1426: pending, no order, the app had closed). US card trips (charged on the card
+held at booking) are never listed. The booking block reads the same list (test_unpaid_blocks_booking_1217)."""
 from datetime import timedelta
 from decimal import Decimal
 
@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 
 from servers.payments import unpaid
 from servers.payments.models import Payment
+from servers.ride.models import Trip
 from test_driver_earnings_period import driver  # noqa: F401
 from test_unpaid_trips_1115 import _failed_trip, _rider
 
@@ -54,12 +55,14 @@ def test_paid_cash_us_card_and_other_riders_trips_are_not_listed(driver):  # noq
     assert _listed(rider) == []
 
 
-def test_listing_never_changes_who_may_book(driver):  # noqa: F811
+def test_a_listed_trip_blocks_booking_once_its_grace_is_over(driver):  # noqa: F811
     rider = _rider()
-    _india_trip(driver, rider)
+    trip = _india_trip(driver, rider)
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=5))
     assert len(_listed(rider)) == 1
-    # A pending payment never failed: the booking rule (payments.unpaid) is unchanged.
-    assert unpaid.refusal_for(rider) is None
+    assert unpaid.refusal_for(rider) is None  # the trip ended 5 minutes ago: the grace
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=20))
+    assert unpaid.refusal_for(rider)['trip_ids'] == [trip.id]
 
 
 def test_a_rider_must_be_signed_in():

@@ -86,6 +86,8 @@ WRITING_COMMANDS = [
     'mark_test_accounts',
     'migrate_operators',
     'qa_simulate_driver_eligibility',
+    # 16 Dec: QA-only realistic names for placeholder labels and test-account names.
+    'qa_tidy_data',
     'record_retroactive_access_audit',
     'record_retroactive_linking_audit',
     'recompute_driver_trip_counts',
@@ -423,6 +425,18 @@ def _fp_eligibility():
     return tuple(sorted(Driver.objects.values_list('pk', 'qa_simulated_eligibility')))
 
 
+def _prepare_tidy(settings, monkeypatch):
+    settings.ENVIRONMENT = 'qa'
+    settings.IS_PRODUCTION = False
+    User.objects.create_user(phone_number='+919000000077', role='rider', email='qa.rider@saaradhigo.test',
+                             full_name='QA Fresh Rider')
+    return [], {}
+
+
+def _fp_tidy():
+    return tuple(sorted(User.objects.values_list('pk', 'full_name')))
+
+
 def _prepare_us_seed(settings, monkeypatch):
     settings.IS_PRODUCTION = False
     seed_admin_access()
@@ -655,6 +669,8 @@ CASES = [
          _prepare_recompute, _fp_trip_counts, dry_run=([], {})),
     Case('qa_simulate_driver_eligibility', 'qa_simulate_driver_eligibility',
          _prepare_simulate, _fp_eligibility),
+    Case('qa_tidy_data', 'qa_tidy_data',
+         _prepare_tidy, _fp_tidy, unattended=True),
     Case('seed_approval_policies', 'seed_approval_policies',
          _prepare_seed_policies, _fp_policies),
     Case('seed_support_sla', 'seed_support_sla',

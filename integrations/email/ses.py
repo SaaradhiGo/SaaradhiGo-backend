@@ -138,7 +138,8 @@ GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.in'  # public: the one address 
 
 
 def _log_event(event, message_id, inner):
-    """One line per Delivery, Bounce or Complaint, tracked or not: id, type, recipient domain only."""
+    """One line per Delivery, Bounce or Complaint, tracked or not: id, type, recipient domain only.
+    WARNING on purpose: the root log level is WARNING outside DEBUG, so INFO would never reach the logs."""
     if event not in ('delivery', 'bounce', 'complaint'):
         return
     bounce = inner.get('bounce') or {}

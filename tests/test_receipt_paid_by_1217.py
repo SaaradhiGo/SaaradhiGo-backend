@@ -93,6 +93,48 @@ def test_an_issued_receipt_keeps_its_wording(world, outbox):  # noqa: F811
 
 
 def test_words_for_each_method():
-    assert payment_status_words('online', 'completed') == 'Paid online'
+    assert payment_status_words('online', 'completed') == 'Paid'  # a receipt issued before this change
+    assert payment_status_words('online', 'completed', 'online_other') == 'Paid online'
     assert payment_status_words('online', 'completed', 'wallet') == 'Paid from wallet'
     assert payment_status_words('online', 'completed', 'emi') == 'Paid online'
+
+
+def test_gateway_is_called_once_and_outside_the_receipt_transaction(world, outbox):  # noqa: F811
+    from django.db import connection
+
+    trip = _online_trip(world)
+    base_depth, depths = len(connection.savepoint_ids), []
+    gateway = mock.Mock()
+
+    def get_payment(_pid):
+        depths.append(len(connection.savepoint_ids))  # the receipt's atomic block would add a savepoint
+        return {'method': 'card'}
+    gateway.get_payment.side_effect = get_payment
+    with mock.patch(FACTORY, return_value=gateway):
+        issue_receipt(trip)
+    assert depths == [base_depth]
+
+
+def test_old_online_receipts_keep_reading_paid(world, outbox):  # noqa: F811
+    from servers.ride.receipts import refresh_receipt_pdf
+    from servers.ride.models import Receipt as R
+
+    trip = _online_trip(world)
+    old = issue_receipt(trip)
+    R.objects.filter(pk=old.pk).update(payment_method='online', payment_status='pending')  # issued before this change
+    old.refresh_from_db()
+    assert payment_status_words('online', 'completed', old.payment_method) == 'Paid'
+    refresh_receipt_pdf(old)  # rebuilds the PDF with the old wording
+    old.refresh_from_db()
+    assert old.payment_status == 'completed' and old.payment_method == 'online'
+
+
+def test_grievance_test_command_refuses_outside_qa(settings):
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    for env in ('production', 'development'):
+        settings.ENVIRONMENT, settings.IS_PRODUCTION = env, env == 'production'
+        with mock.patch('integrations.email.ses.ses_client') as client, pytest.raises(CommandError):
+            call_command('qa_grievance_mail_test')
+        client.assert_not_called()

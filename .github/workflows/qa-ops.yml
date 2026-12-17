@@ -13,7 +13,7 @@ name: QA ops
 #   real_emails            the real flows (flows input) for the QA account holding the test inbox, so it shows what users get
 #   qa_tidy_data           realistic place and person names for QA test accounts and the QA fleet owner (labels only)
 #   qa_trip_payments       read-only money state of a QA rider's newest trips (ids, statuses, amounts, methods)
-#   grievance_mail_test    one plain delivery-test email to the grievance officer mailbox, then "bounced" or "no bounce seen" after ~120 s
+#   grievance_mail_test    one plain delivery-test email to the grievance officer mailbox, then "bounced" or "no bounce seen" after polling QA logs for up to ~5 min
 #   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:

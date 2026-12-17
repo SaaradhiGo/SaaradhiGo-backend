@@ -437,6 +437,8 @@ PAID_WORDS = {'cash': 'Paid in cash', 'card': 'Paid by card', 'upi': 'Paid by UP
               'netbanking': 'Paid by netbanking', 'wallet': 'Paid from wallet', 'online': 'Paid online'}
 #: Gateway-reported instruments a receipt can name; anything else reads "Paid online".
 INSTRUMENTS = ('card', 'upi', 'netbanking', 'wallet')
+#: Stored on a new receipt for an online payment whose method the gateway did not give.
+UNKNOWN_ONLINE = 'online_other'
 
 
 def payment_status_words(method, status, instrument=None):
@@ -445,7 +447,10 @@ def payment_status_words(method, status, instrument=None):
     m, s = (method or '').strip().lower(), (status or '').strip().lower()
     if s == 'completed':
         if m == 'online':
-            m = instrument if instrument in INSTRUMENTS else 'online'
+            # Only receipts issued with the new wording store an instrument or UNKNOWN_ONLINE; older
+            # ones stored 'online' and keep reading "Paid".
+            m = instrument if instrument in INSTRUMENTS or instrument == UNKNOWN_ONLINE else ''
+            m = 'online' if m == UNKNOWN_ONLINE else m
         return PAID_WORDS.get(m, 'Paid')
     if s == 'refunded':
         return 'Refunded'
@@ -477,9 +482,16 @@ def trip_instrument(trip):
         return ''
 
 
-def _issued_method(trip):
-    """The method a NEW receipt stores: the instrument for an online payment, else the trip's method."""
-    return trip_instrument(trip) or trip.payment_method or ''
+def new_receipt_instrument(trip):
+    """What a NEW receipt stores for an online payment: the instrument, or UNKNOWN_ONLINE; '' for cash/card.
+    Call once, outside any transaction: it may make a gateway call."""
+    if (trip.payment_method or '').strip().lower() != 'online':
+        return ''
+    return trip_instrument(trip) or UNKNOWN_ONLINE
+
+
+def _method_label(stored):
+    return 'online' if stored == UNKNOWN_ONLINE else stored
 
 
 def refresh_receipt_pdf(receipt):
@@ -517,8 +529,8 @@ def _format_distance(trip):
 
 def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
                          fare_pricing, currency=None, tax_label=None,
-                         tax_mode='inclusive'):
-    """Build the HTML body (reads the recorded payment instrument; no other IO).
+                         tax_mode='inclusive', instrument=''):
+    """Build the HTML body (`instrument` is what a new receipt stores for an online payment).
 
     `currency` and `tax_label` are parameters rather than constants because this
     document used to say "Rs." and "GST" whatever market the trip was in. A US
@@ -529,7 +541,6 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     currency = currency or DEFAULT_CURRENCY
     tax_label = tax_label or 'Tax'
     rider_name = _email_name(rider)
-    instrument = trip_instrument(trip)
     driver_name = ''
     vehicle = ''
     if trip.driver_id and trip.driver_id.user_id:
@@ -574,7 +585,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
         'fare_rows': fare_rows, 'note': operator_end_note(trip),
         'total_label': 'Total charged' if us else 'Total fare',
         'total': format_money(Decimal(invoice['total_charged']) if us else total, currency),
-        'after_rows': after_rows, 'payment_method': str(instrument or trip.payment_method or '—'),
+        'after_rows': after_rows, 'payment_method': str(_method_label(instrument) or trip.payment_method or '—'),
         'payment_status': payment_status_words(trip.payment_method, trip.payment_status, instrument),
     }).html
 
@@ -695,7 +706,7 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     story.append(fare_table)
     story.append(Spacer(1, 10))
     story.append(Paragraph(
-        f'<b>Payment method:</b> {escape(receipt.payment_method or "—")} '
+        f'<b>Payment method:</b> {escape(_method_label(receipt.payment_method) or "—")} '
         f'&nbsp;&nbsp;&nbsp;<b>Status:</b> '
         f'{escape(payment_status_words(trip.payment_method or receipt.payment_method, trip.payment_status or receipt.payment_status, receipt.payment_method))}',
         text,
@@ -847,7 +858,8 @@ def _refresh_unsent(receipt):
         trip=trip, rider=receipt.user_id, receipt_number=receipt.receipt_number,
         gst_rate=rate, gst_amount=receipt.gst_amount,
         fare_pricing=FarePricing.objects.filter(trip_id=trip).order_by('-id').first(),
-        currency=receipt.currency, tax_label=tax['label'], tax_mode=tax['mode'])
+        currency=receipt.currency, tax_label=tax['label'], tax_mode=tax['mode'],
+        instrument=receipt.payment_method)
     receipt.save(update_fields=['html_body'])
     if receipt.pdf_file:
         receipt.pdf_file.delete(save=True)
@@ -1038,6 +1050,7 @@ def issue_receipt(trip, force_resend: bool = False):
 
     from django.db import IntegrityError
 
+    instrument = new_receipt_instrument(trip)  # a gateway call at most: never inside the lock below
     try:
         with transaction.atomic():
             # 24 Nov (owner): the next number in the entity's gap-free series, taken in this transaction.
@@ -1051,13 +1064,13 @@ def issue_receipt(trip, force_resend: bool = False):
                 total_fare=total,
                 gst_amount=gst_amount,
                 currency=currency,
-                payment_method=_issued_method(trip),
+                payment_method=instrument or trip.payment_method or '',
                 payment_status=trip.payment_status or '',
                 sent_to_email=rider.email or '',
                 html_body=_render_receipt_html(
                     trip=trip, rider=rider, receipt_number=receipt_number,
                     gst_rate=gst_rate, gst_amount=gst_amount, fare_pricing=fare_pricing,
-                    currency=currency, tax_label=tax_label, tax_mode=tax_mode,
+                    currency=currency, tax_label=tax_label, tax_mode=tax_mode, instrument=instrument,
                 ),
                 version=1,
             )
@@ -1093,20 +1106,21 @@ def reissue_receipt(trip):
     total = _total_fare(trip)
     tax = _receipt_tax(trip, _tax_basis(trip, total), gst_rate)
     gst_amount = tax['amount']
+    instrument = new_receipt_instrument(trip)
     with transaction.atomic():
         receipt_number = _next_receipt_number(trip)  # 24 Nov: a new document takes the next number
         receipt = Receipt.objects.create(
             trip_id=trip, user_id=rider, receipt_number=receipt_number,
             total_fare=total, gst_amount=gst_amount,
             currency=tax['currency'],
-            payment_method=_issued_method(trip),
+            payment_method=instrument or trip.payment_method or '',
             payment_status=trip.payment_status or '',
             sent_to_email=rider.email or '',
             html_body=_render_receipt_html(
                 trip=trip, rider=rider, receipt_number=receipt_number,
                 gst_rate=gst_rate, gst_amount=gst_amount, fare_pricing=fare_pricing,
                 currency=tax['currency'], tax_label=tax['label'],
-                tax_mode=tax['mode'],
+                tax_mode=tax['mode'], instrument=instrument,
             ),
             version=new_version,
         )

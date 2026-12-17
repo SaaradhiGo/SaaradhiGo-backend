@@ -13,6 +13,8 @@ class Command(BaseCommand):
     help = 'QA: send one delivery-test email to the grievance officer mailbox.'
 
     def handle(self, *args, **options):
+        if settings.ENVIRONMENT != 'qa' or settings.IS_PRODUCTION:
+            raise CommandError('QA only')
         if not (settings.SES_FROM_EMAIL and settings.SES_AWS_REGION):
             raise CommandError('SES is not configured on this server')
         from integrations.email.ses import ses_client

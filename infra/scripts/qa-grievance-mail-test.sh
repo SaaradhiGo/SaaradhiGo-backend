@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Send ONE delivery-test email to the grievance officer mailbox (fixed in the command, never an input),
-# wait ~120 s, then report "bounced" or "no bounce seen". For .github/workflows/qa-ops.yml.
+# poll the QA backend logs for up to ~5 min, then report bounced / delivered / no bounce seen. For .github/workflows/qa-ops.yml.
 # The QA server's role sends (the CI role is denied ses:SendEmail); the CI role reads the suppression list.
 #   usage: qa-grievance-mail-test.sh <region>
 set -euo pipefail

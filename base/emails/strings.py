@@ -403,20 +403,12 @@ STRINGS = {
             'total': 'Total',
             'payment_method': 'Payment method',
             'payment_status': 'Status',
-            'paid_card': 'Paid by card', 'paid_upi': 'Paid by UPI', 'paid_netbanking': 'Paid by netbanking',
-            'paid_cash': 'Paid in cash', 'paid_online': 'Paid online',
             'attached': "We've attached the full receipt as a PDF.",
             'dispute': 'Something not right with this fare? Contact us within 30 days and quote the '
                        'receipt number above.',
         },
         # Only the subject is translated; the receipt body and PDF stay English.
-        'hi': {'subject': '{day} की आपकी {brand} रसीद',  # native review
-               'paid_card': 'कार्ड से भुगतान किया', 'paid_upi': 'UPI से भुगतान किया',
-               'paid_netbanking': 'नेटबैंकिंग से भुगतान किया', 'paid_cash': 'नकद भुगतान किया',
-               'paid_online': 'ऑनलाइन भुगतान किया'},
-        'te': {'subject': '{day} నాటి మీ {brand} రసీదు',  # native review
-               'paid_card': 'కార్డ్ ద్వారా చెల్లించారు', 'paid_upi': 'UPI ద్వారా చెల్లించారు',
-               'paid_netbanking': 'నెట్‌బ్యాంకింగ్ ద్వారా చెల్లించారు', 'paid_cash': 'నగదు రూపంలో చెల్లించారు',
-               'paid_online': 'ఆన్‌లైన్‌లో చెల్లించారు'},
+        'hi': {'subject': '{day} की आपकी {brand} रसीद'},  # native review
+        'te': {'subject': '{day} నాటి మీ {brand} రసీదు'},  # native review
     },
 }

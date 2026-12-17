@@ -113,6 +113,7 @@ class SesEmail(Provider):
         event = str(inner.get('eventType') or inner.get('notificationType') or '').lower()
         mail = inner.get('mail') or {}
         message_id = mail.get('messageId', '')
+        _log_event(event, message_id, inner)
         if event == 'delivery':
             return [WebhookEvent(kind='status', provider_message_id=message_id,
                                  status='delivered')]
@@ -131,6 +132,26 @@ class SesEmail(Provider):
                     WebhookEvent(kind='status', provider_message_id=message_id, status='failed',
                                  detail='complaint')]
         return []
+
+
+GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.in'  # public: the one address that may be logged in full
+
+
+def _log_event(event, message_id, inner):
+    """One line per Delivery, Bounce or Complaint, tracked or not: id, type, recipient domain only."""
+    if event not in ('delivery', 'bounce', 'complaint'):
+        return
+    bounce = inner.get('bounce') or {}
+    if event == 'bounce':
+        addresses = [r.get('emailAddress', '') for r in bounce.get('bouncedRecipients') or []]
+    elif event == 'complaint':
+        addresses = [r.get('emailAddress', '') for r in (inner.get('complaint') or {}).get('complainedRecipients') or []]
+    else:
+        addresses = (inner.get('delivery') or {}).get('recipients') or []
+    who = ','.join(sorted({a if a.lower() == GRIEVANCE_ADDRESS else a.rpartition('@')[2].lower()
+                           for a in addresses if a}))
+    logger.warning('ses_event type=%s message_id=%s bounce_type=%s recipient=%s',
+                   event, message_id, bounce.get('bounceType', '-'), who or '-')
 
 
 def ses_client():

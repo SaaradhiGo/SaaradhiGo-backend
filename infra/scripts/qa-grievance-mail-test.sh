@@ -28,15 +28,29 @@ if [ "$st" != "Success" ]; then
   echo "grievance mail test: send $st"
   exit 1
 fi
-sleep 120
-# A bounce on the QA configuration set lands the address on the account suppression list. Bounces of
-# this untracked send are not stored by the backend's webhook (it matches tracked notices only).
-if err=$(aws sesv2 get-suppressed-destination --region "$REGION" --email-address "$ADDRESS" \
+# The webhook logs one "ses_event" line per Bounce/Complaint/Delivery (id, type, domain only), tracked or not.
+mid=$(aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" \
+  --query StandardOutputContent --output text | grep -oE 'message_id=[A-Za-z0-9-]+' | head -1 | cut -d= -f2)
+[[ "$mid" =~ ^[A-Za-z0-9-]+$ ]] || { echo "grievance mail test: no message id"; exit 1; }
+result="no bounce seen in 5 min"
+for _ in $(seq 1 10); do
+  sleep 30
+  lcmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
+    --parameters "{\"commands\":[\"cd /opt/saaradhigo\",\"docker compose logs --no-color --since 15m backend 2>&1 | grep 'ses_event' | grep 'message_id=$mid' | grep -oE 'type=[a-z]+ message_id=[A-Za-z0-9-]+ bounce_type=[A-Za-z-]+' || true\"]}" \
+    --query Command.CommandId --output text)
+  sleep 8
+  lines=$(aws ssm get-command-invocation --region "$REGION" --command-id "$lcmd" --instance-id "$id" \
+    --query StandardOutputContent --output text 2>/dev/null || true)
+  if grep -q 'type=bounce' <<<"$lines"; then
+    result="bounced ($(grep 'type=bounce' <<<"$lines" | head -1 | sed 's/.*bounce_type=//'))"; break
+  elif grep -q 'type=complaint' <<<"$lines"; then result="bounced (complaint)"; break
+  elif grep -q 'type=delivery' <<<"$lines"; then result="delivered (SES Delivery seen)"
+  fi
+done
+echo "grievance mail test: $result"
+# Best-effort extra: the account suppression list (the QA CI role may not be allowed to read it).
+if sup=$(aws sesv2 get-suppressed-destination --region "$REGION" --email-address "$ADDRESS" \
     --query SuppressedDestination.Reason --output text 2>&1); then
-  echo "grievance mail test: bounced (suppression list: $err)"
-elif grep -q NotFoundException <<<"$err"; then
-  echo "grievance mail test: no bounce seen"
-else
-  echo "::warning::suppression list could not be read (the QA role lacks ses:GetSuppressedDestination?)"
-  echo "grievance mail test: no bounce check possible"
-fi
+  echo "suppression list: listed ($sup)"
+elif grep -q NotFoundException <<<"$sup"; then echo "suppression list: not listed"
+else echo "suppression list: not readable"; fi

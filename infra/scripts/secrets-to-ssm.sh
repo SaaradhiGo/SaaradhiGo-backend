@@ -5,7 +5,7 @@
 set -euo pipefail
 PREFIX="$1"
 case "$PREFIX" in /saaradhigo/qa|/saaradhigo/production) ;; *) echo "::error::unexpected prefix"; exit 2 ;; esac
-for name in FIREBASE_CREDENTIALS_JSON MSG91_AUTH_KEY; do
+for name in FIREBASE_CREDENTIALS_JSON MSG91_AUTH_KEY RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET; do
   value="${!name:-}"
   if [ -z "$value" ]; then
     echo "$name: not set in this environment; SSM unchanged"
@@ -16,6 +16,10 @@ for name in FIREBASE_CREDENTIALS_JSON MSG91_AUTH_KEY; do
     value=$(jq -ce 'select(.type == "service_account" and .private_key and .client_email)' <<<"$value") \
       || { echo "::error::$name is not a service-account JSON key"; exit 1; }
     echo "::add-mask::$value"  # the compacted copy differs from the stored secret
+  fi
+  # QA takes Razorpay TEST keys only (a live key there would move real money).
+  if [ "$name" = RAZORPAY_KEY_ID ] && [ "$PREFIX" = /saaradhigo/qa ] && [[ "$value" != rzp_test_* ]]; then
+    echo "::error::$name on QA must be a rzp_test_ key"; exit 1
   fi
   aws ssm put-parameter --name "$PREFIX/backend/$name" --type SecureString --value "$value" \
     --overwrite >/dev/null

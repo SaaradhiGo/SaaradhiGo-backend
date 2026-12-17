@@ -10,13 +10,14 @@ name: QA ops
 #   qa_push_test           send a test push to the users input's ids (outcome per id, never a token)
 #   real_password_reset    the real public 'forgot password' request for the test inbox (no labelled samples)
 #   real_emails            the real flows (flows input) for the QA account holding the test inbox, so it shows what users get
+#   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, provider_keys]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -70,13 +71,16 @@ jobs:
           else
             echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
           fi
-      - name: Provider keys into QA's SSM (Firebase push, MSG91; names only printed)
+      - name: Provider keys into QA's SSM (Firebase push, MSG91, Razorpay test; names only printed)
         env:
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
+          RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
+          RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
+          RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'provider_keys'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -123,3 +127,6 @@ jobs:
         env:
           FLOWS: ${{ inputs.flows }}
         run: infra/scripts/qa-real-emails.sh "$AWS_REGION" "$FLOWS"
+      - name: Redeploy QA so it loads the provider keys from SSM
+        if: inputs.task == 'provider_keys'
+        run: infra/scripts/qa-deploy.sh "$AWS_REGION"

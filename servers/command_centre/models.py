@@ -114,7 +114,11 @@ COMMISSION_ABOVE_CAP = 'pricing.commission_above_cap'
 #: 30 Nov (trip charges step 4): toll claims in a city waiting over 24 hours. Finance, one per city;
 #: clears itself when none is.
 FINANCE_TOLL_CLAIM_WAITING = 'finance.toll_claim_waiting'
+#: 17 Dec: a completed US trip's card hold still not captured after `CAPTURE_STUCK_AFTER` sweeps
+#: (30 minutes). Critical, one per trip, Finance; the rider may be blocked from booking meanwhile.
+FINANCE_CARD_CAPTURE_STUCK = 'finance.card_capture_stuck'
 FINANCE_ALERT_KINDS = frozenset({SETTLEMENT_NO_COMMISSION_RULE, COMMISSION_ABOVE_CAP,
+                                 FINANCE_CARD_CAPTURE_STUCK,
                                  FINANCE_PLATFORM_FUNDED_END,
                                  PROMOTION_BUDGET_OVERSHOOT, FINANCE_PAYOUT_REVERSED,
                                  FINANCE_PAYOUT_CONFLICT, FINANCE_PAID_AFTER_SETTLED,

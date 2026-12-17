@@ -77,6 +77,7 @@ def next_step(alert):
     """`{'text', 'link'}`: the one thing the owner should do, and where."""
     from .models import (
         COMMISSION_ABOVE_CAP,
+        FINANCE_CARD_CAPTURE_STUCK,
         FINANCE_PAID_AFTER_SETTLED,
         FINANCE_PAYOUT_CONFLICT,
         FINANCE_PAYOUT_REVERSED,
@@ -135,6 +136,9 @@ def next_step(alert):
         return {'text': 'Review the drivers waiting for documents', 'link': _scoped('/kyc', alert)}
     if k in (FINANCE_PAYOUT_REVERSED, FINANCE_PAYOUT_CONFLICT):
         return {'text': 'Open the payout and resolve it', 'link': _scoped('/finance/payouts', alert)}
+    if k == FINANCE_CARD_CAPTURE_STUCK:
+        return {'text': 'Check the card hold in Stripe and capture or release it',
+                'link': _scoped('/finance/payments', alert)}
     if k == FINANCE_PAID_AFTER_SETTLED:
         return {'text': 'Check the refund went through', 'link': _scoped('/finance/payments', alert)}
     if k == FINANCE_PROMO_SETTLEMENT_FAILED:

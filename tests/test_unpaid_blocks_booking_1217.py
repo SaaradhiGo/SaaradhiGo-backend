@@ -396,3 +396,33 @@ def test_us_pay_now_charges_only_the_named_trip_of_the_caller(world):  # noqa: F
     assert r.json()['data'] == {'unpaid': None, 'result': 'paid', 'trip_id': mine.id}
     assert Trip.objects.get(pk=theirs.pk).payment_status == 'failed'
 
+
+
+@FAKE
+def test_us_the_sweep_takes_the_oldest_hold_first(world):  # noqa: F811
+    from servers.payments.card_hold import capture_overdue_holds
+
+    newer = _us_trip(world, minutes_ago=30)
+    older = _us_trip(world, minutes_ago=300)
+    assert capture_overdue_holds(limit=1) == {'captured': 1}
+    assert CardHold.objects.get(trip=older).status == CardHold.CAPTURED
+    assert CardHold.objects.get(trip=newer).status == CardHold.AUTHORISED
+
+
+@FAKE
+def test_us_a_hold_stuck_for_six_sweeps_raises_one_alert(world, caplog):  # noqa: F811
+    from django.core.cache import cache
+
+    from integrations.payments.fake_card import FakeCardGateway
+    from servers.payments.card_hold import CAPTURE_STUCK_AFTER, capture_overdue_holds
+
+    trip = _us_trip(world, minutes_ago=30)
+    cache.delete(f'card_capture_stuck:{trip.id}')
+    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value={'error': 'x', 'transport': True}), \
+            mock.patch('servers.command_centre.services.raise_alert') as alert:
+        for sweep in range(1, CAPTURE_STUCK_AFTER + 2):
+            capture_overdue_holds()
+            assert alert.call_count == (1 if sweep >= CAPTURE_STUCK_AFTER else 0)
+    kind = alert.call_args.args[0]
+    assert kind == 'finance.card_capture_stuck' and alert.call_args.kwargs['source_id'] == trip.id
+    assert [r for r in caplog.records if r.levelname == 'ERROR' and 'card capture stuck' in r.getMessage()]

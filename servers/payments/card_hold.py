@@ -278,7 +278,7 @@ def capture_overdue_holds(now=None, limit=100):
                                     payment_status__in=('pending', 'processing'),
                                     card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED,
                                                            CardHold.CAPTURED))
-                .order_by('id').values_list('id', flat=True)[:limit])
+                .order_by('completed_at', 'id').values_list('id', flat=True)[:limit])  # oldest due first
     out = {}
     for trip_id in trip_ids:
         try:
@@ -287,7 +287,42 @@ def capture_overdue_holds(now=None, limit=100):
             logger.exception('overdue hold capture failed trip=%s', trip_id)
             result = 'error'
         out[result] = out.get(result, 0) + 1
+        if result not in ('captured', 'nothing to do'):
+            _count_stuck_capture(trip_id, result)
     return out
+
+
+#: Sweeps (5 minutes apart) a hold may fail before Finance is alerted: 30 minutes.
+CAPTURE_STUCK_AFTER = 6
+
+
+def _count_stuck_capture(trip_id, result):
+    """One more failed sweep for this trip's hold; at `CAPTURE_STUCK_AFTER`, one critical alert."""
+    from django.core.cache import cache
+
+    key = f'card_capture_stuck:{trip_id}'
+    cache.add(key, 0, timeout=7 * 24 * 3600)
+    try:
+        attempts = cache.incr(key)
+    except ValueError:  # evicted between add and incr
+        cache.set(key, 1, timeout=7 * 24 * 3600)
+        attempts = 1
+    if attempts != CAPTURE_STUCK_AFTER:
+        return
+    from base import refs
+    from servers.command_centre.models import CRITICAL, FINANCE_CARD_CAPTURE_STUCK
+    from servers.command_centre.services import raise_alert
+    from servers.payments.unsettled import city_node_of
+    from servers.ride.models import Trip
+
+    trip = Trip.objects.get(pk=trip_id)
+    logger.error('card capture stuck trip=%s attempts=%s last=%s', trip_id, attempts, result)
+    city = city_node_of(trip)
+    raise_alert(FINANCE_CARD_CAPTURE_STUCK, severity=CRITICAL,
+                title=f'{refs.trip_ref(trip)}: card not captured after {attempts} tries'[:200],
+                payload={'trip_id': trip_id, 'attempts': attempts, 'last_result': result,
+                         'city': city.code if city is not None else None},
+                source_type='card_capture', source_id=trip_id, city=city)
 
 
 def _no_hold(trip):

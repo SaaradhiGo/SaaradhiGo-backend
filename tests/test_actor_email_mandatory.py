@@ -550,6 +550,8 @@ def _prepare_seed_notification_templates(settings, monkeypatch):
 
 
 def _prepare_qa_apply_email_copy(settings, monkeypatch):
+    settings.ENVIRONMENT = 'qa'
+    settings.IS_PRODUCTION = False
     seed_admin_access('--test-admins')
     call_command('seed_approval_policies', '--actor-email', SEED_ACTOR_EMAIL, stdout=StringIO())
     call_command('seed_notification_templates', '--actor-email', SEED_ACTOR_EMAIL, stdout=StringIO())

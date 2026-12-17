@@ -18,6 +18,7 @@ KEYS = ('commission.increase_notice', 'payout.missing_details', 'reports.daily_s
 @pytest.fixture
 def qa(settings):
     settings.IS_PRODUCTION = False
+    settings.ENVIRONMENT = 'qa'
     seed_admin_access('--test-admins')
     call_command('seed_approval_policies', actor_email=SEED_ACTOR_EMAIL, stdout=StringIO())
     call_command('seed_notification_templates', actor_email=SEED_ACTOR_EMAIL, stdout=StringIO())
@@ -37,6 +38,14 @@ def _email_rows(**filters):
 
 def test_it_refuses_outside_qa(qa, settings):
     settings.IS_PRODUCTION = True
+    with pytest.raises(CommandError, match='QA only'):
+        _run()
+    assert not _email_rows(version=2).exists()
+
+
+@pytest.mark.parametrize('environment', ['', 'dev', 'staging', 'local'])
+def test_it_refuses_any_environment_that_is_not_qa(qa, settings, environment):
+    settings.ENVIRONMENT = environment
     with pytest.raises(CommandError, match='QA only'):
         _run()
     assert not _email_rows(version=2).exists()

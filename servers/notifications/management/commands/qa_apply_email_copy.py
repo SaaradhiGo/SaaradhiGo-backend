@@ -32,7 +32,9 @@ class Command(BaseCommand):
         add_actor_argument(parser)
 
     def handle(self, *args, **options):
-        if settings.IS_PRODUCTION or str(getattr(settings, 'ENVIRONMENT', '')).lower() in {'prod', 'production'}:
+        # Fail-closed: only an explicit QA environment (dev, staging and production are refused).
+        environment = (getattr(settings, 'ENVIRONMENT', '') or '').strip().lower()
+        if settings.IS_PRODUCTION or environment != 'qa':
             raise CommandError('QA only.')
         actor = require_actor(options, COMMAND, unattended=True)
         from django.contrib.auth import get_user_model

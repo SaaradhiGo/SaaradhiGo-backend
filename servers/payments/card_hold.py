@@ -435,3 +435,20 @@ def unpaid_view(request):
     trip = unpaid_trip_for(request.user)
     return success_response({'unpaid': summary(trip) if trip else None,
                              'message': UNPAID_MESSAGE if trip else ''}, status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def unpaid_trips_view(request):
+    """GET /payments/unpaid/trips/ -> {trips: [{trip_id, amount, currency, payment_method, completed_at}]}.
+
+    Every completed trip the rider still pays by checkout, at any age (17 Dec, QA trip 1426)."""
+    from base.money import to_major_string
+
+    from .unpaid import amount_due_minor, checkout_trips_for
+
+    trips = [{'trip_id': t.id, 'amount': to_major_string(amount_due_minor(t), t.currency),
+              'currency': t.currency, 'payment_method': t.payment_method,
+              'completed_at': t.completed_at.isoformat() if t.completed_at else None}
+             for t in checkout_trips_for(request.user)]
+    return success_response({'trips': trips}, status.HTTP_200_OK)

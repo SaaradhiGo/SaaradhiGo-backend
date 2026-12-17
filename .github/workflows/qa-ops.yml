@@ -9,13 +9,14 @@ name: QA ops
 #   qa_receipt_inbox       point the QA test rider of one market (country input) at the test inbox
 #   qa_push_test           send a test push to the users input's ids (outcome per id, never a token)
 #   real_password_reset    the real public 'forgot password' request for the test inbox (no labelled samples)
+#   real_emails            the real flows (flows input) for the QA account holding the test inbox, so it shows what users get
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -28,6 +29,9 @@ on:
       users:
         description: 'qa_push_test: 1-5 comma-separated user ids'
         default: ''
+      flows:
+        description: 'real_emails: all, or comma-separated verify_email, password_changed, password_reset, receipt_in, receipt_us'
+        default: all
       period:
         description: 'gig_export_counts: 2026-W51, 2026-Q4 or 2026-11; empty = last completed week'
         default: ''
@@ -72,7 +76,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -114,3 +118,8 @@ jobs:
             -H 'Content-Type: application/json' --data @- https://api.qa.saaradhigo.com/api/v1/auth/password/forgot/)
           echo "real_password_reset: HTTP $code"
           [ "$code" = 200 ]
+      - name: Real emails for the test inbox (the real views and tasks, on the QA server)
+        if: inputs.task == 'real_emails'
+        env:
+          FLOWS: ${{ inputs.flows }}
+        run: infra/scripts/qa-real-emails.sh "$AWS_REGION" "$FLOWS"

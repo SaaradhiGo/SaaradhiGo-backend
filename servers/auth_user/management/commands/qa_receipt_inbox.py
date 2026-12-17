@@ -11,6 +11,11 @@ RIDERS = {'IN': 69, 'US': 71}
 HOLDER = 31
 
 
+def inbox_address():
+    """The first exact address on AUTH_EMAIL_ALLOWLIST (not a "@domain" rule), or ''."""
+    return next((a.strip() for a in getattr(settings, 'AUTH_EMAIL_ALLOWLIST', []) if '@' in a.strip()[1:]), '')
+
+
 def _mask(email):
     local, _, domain = (email or '').partition('@')
     return f'{local[:2]}***@{domain}' if domain else '(none)'
@@ -28,8 +33,7 @@ class Command(BaseCommand):
 
         if settings.IS_PRODUCTION:
             raise CommandError('QA only.')
-        # An exact address, not a "@domain" rule.
-        inbox = next((a.strip() for a in getattr(settings, 'AUTH_EMAIL_ALLOWLIST', []) if '@' in a.strip()[1:]), '')
+        inbox = inbox_address()
         if not inbox:
             raise CommandError('AUTH_EMAIL_ALLOWLIST holds no exact address.')
         if bool(country) == bool(restore):

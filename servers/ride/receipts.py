@@ -433,13 +433,19 @@ def _receipt_when(trip, when):
 
 
 #: How a settled payment reads on the receipt, by method (1 Dec, owner): never "pending".
-PAID_WORDS = {'cash': 'Paid in cash', 'card': 'Paid by card', 'upi': 'Paid by UPI', 'wallet': 'Paid from wallet'}
+PAID_WORDS = {'cash': 'Paid in cash', 'card': 'Paid by card', 'upi': 'Paid by UPI',
+              'netbanking': 'Paid by netbanking', 'wallet': 'Paid from wallet', 'online': 'Paid online'}
+#: Gateway-reported instruments a receipt can name; anything else reads "Paid online".
+INSTRUMENTS = ('card', 'upi', 'netbanking', 'wallet')
 
 
-def payment_status_words(method, status):
-    """The receipt's payment status in words, from the trip's payment method and status."""
+def payment_status_words(method, status, instrument=None):
+    """The receipt's payment status in words, from the trip's payment method and status.
+    `instrument` is what an online payment was made with (card, upi...), when the gateway said."""
     m, s = (method or '').strip().lower(), (status or '').strip().lower()
     if s == 'completed':
+        if m == 'online':
+            m = instrument if instrument in INSTRUMENTS else 'online'
         return PAID_WORDS.get(m, 'Paid')
     if s == 'refunded':
         return 'Refunded'
@@ -448,6 +454,32 @@ def payment_status_words(method, status):
     if s == 'failed':
         return 'Not paid'
     return 'To pay in cash' if m == 'cash' else 'Payment in progress'
+
+
+def trip_instrument(trip):
+    """What the trip's online payment was made with, or ''. When the gateway's method is not recorded
+    yet (the receipt job can beat the verify call), look it up once; never raises or blocks settlement."""
+    if (trip.payment_method or '').strip().lower() != 'online':
+        return ''
+    try:
+        from servers.payments.instrument import fetch_and_record, paid_with
+        from servers.payments.payment_gateways.factory import get_payment_gateway
+
+        found = paid_with(trip)
+        if not found:
+            pay = (trip.payments.filter(status='completed', method='online', payment_gateway='razorpay')
+                   .exclude(gateway_payment_id='').order_by('-updated_at', '-id').first())
+            if pay is not None:
+                found = fetch_and_record(pay, get_payment_gateway('razorpay'))
+        return found or ''
+    except Exception:  # noqa: BLE001 - a label: "Paid online" is the fallback
+        logger.warning('receipt: payment instrument lookup failed trip=%s', getattr(trip, 'pk', None), exc_info=True)
+        return ''
+
+
+def _issued_method(trip):
+    """The method a NEW receipt stores: the instrument for an online payment, else the trip's method."""
+    return trip_instrument(trip) or trip.payment_method or ''
 
 
 def refresh_receipt_pdf(receipt):
@@ -486,7 +518,7 @@ def _format_distance(trip):
 def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
                          fare_pricing, currency=None, tax_label=None,
                          tax_mode='inclusive'):
-    """Build the HTML body. Pure function; no IO.
+    """Build the HTML body (reads the recorded payment instrument; no other IO).
 
     `currency` and `tax_label` are parameters rather than constants because this
     document used to say "Rs." and "GST" whatever market the trip was in. A US
@@ -497,6 +529,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     currency = currency or DEFAULT_CURRENCY
     tax_label = tax_label or 'Tax'
     rider_name = _email_name(rider)
+    instrument = trip_instrument(trip)
     driver_name = ''
     vehicle = ''
     if trip.driver_id and trip.driver_id.user_id:
@@ -541,8 +574,8 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
         'fare_rows': fare_rows, 'note': operator_end_note(trip),
         'total_label': 'Total charged' if us else 'Total fare',
         'total': format_money(Decimal(invoice['total_charged']) if us else total, currency),
-        'after_rows': after_rows, 'payment_method': str(trip.payment_method or '—'),
-        'payment_status': payment_status_words(trip.payment_method, trip.payment_status),
+        'after_rows': after_rows, 'payment_method': str(instrument or trip.payment_method or '—'),
+        'payment_status': payment_status_words(trip.payment_method, trip.payment_status, instrument),
     }).html
 
 
@@ -662,9 +695,9 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
     story.append(fare_table)
     story.append(Spacer(1, 10))
     story.append(Paragraph(
-        f'<b>Payment method:</b> {receipt.payment_method or "—"} '
+        f'<b>Payment method:</b> {escape(receipt.payment_method or "—")} '
         f'&nbsp;&nbsp;&nbsp;<b>Status:</b> '
-        f'{escape(payment_status_words(trip.payment_method or receipt.payment_method, trip.payment_status or receipt.payment_status))}',
+        f'{escape(payment_status_words(trip.payment_method or receipt.payment_method, trip.payment_status or receipt.payment_status, receipt.payment_method))}',
         text,
     ))
     story.append(Spacer(1, 16))
@@ -719,7 +752,8 @@ def _receipt_text(receipt, country):
         facts.update(day=_receipt_day(trip, trip.completed_at or timezone.now()),
                      trip_ref=trip.public_ref or f'#{trip.id}',
                      when=_receipt_when(trip, trip.completed_at or timezone.now()),
-                     payment_status=payment_status_words(trip.payment_method, trip.payment_status))
+                     payment_status=payment_status_words(trip.payment_method, trip.payment_status,
+                                                         receipt.payment_method))
     except Exception:  # noqa: BLE001 - the text part never stops a receipt going out
         logger.warning('receipt text facts incomplete for receipt=%s', getattr(receipt, 'id', None))
     out = render('ride.receipt', country=country, facts=facts, html=False)
@@ -1017,7 +1051,7 @@ def issue_receipt(trip, force_resend: bool = False):
                 total_fare=total,
                 gst_amount=gst_amount,
                 currency=currency,
-                payment_method=trip.payment_method or '',
+                payment_method=_issued_method(trip),
                 payment_status=trip.payment_status or '',
                 sent_to_email=rider.email or '',
                 html_body=_render_receipt_html(
@@ -1065,7 +1099,7 @@ def reissue_receipt(trip):
             trip_id=trip, user_id=rider, receipt_number=receipt_number,
             total_fare=total, gst_amount=gst_amount,
             currency=tax['currency'],
-            payment_method=trip.payment_method or '',
+            payment_method=_issued_method(trip),
             payment_status=trip.payment_status or '',
             sent_to_email=rider.email or '',
             html_body=_render_receipt_html(

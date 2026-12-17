@@ -41,7 +41,7 @@ def _receipt_sample(market):
             [{'label': 'Base fare', 'amount': '₹50'}, {'label': 'Distance and time', 'amount': '₹110'},
              {'label': 'Booking fee', 'amount': '₹10'}])
     return {
-        'day': 'Nov 30' if us else '30 Nov', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'BOI-271130-SAMP' if us else 'HYD-271130-SAMP',
+        'day': 'Nov 30, 7:35 PM' if us else '30 Nov, 7:35 PM', 'receipt_number': 'SG-SAMPLE-0001', 'trip_ref': 'BOI-271130-SAMP' if us else 'HYD-271130-SAMP',
         'title': 'Receipt', 'issuer': 'DeepTrics LLC' if us else 'DeepTrics Software Solutions Pvt Ltd',
         'when': _WHEN, 'pickup': 'Downtown' if us else 'Madhapur', 'drop': 'Airport' if us else 'Gachibowli',
         'distance': '6.2 mi' if us else '10.0 km', 'driver_name': 'Ravi K.', 'vehicle': 'White Sedan',

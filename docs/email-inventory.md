@@ -20,7 +20,7 @@ button, and ends with the reassurance ("Didn't ask for this? ..."). We/you, cont
 no blame, no capitals. Legal facts (receipt amounts and tax lines, licence, grievance and entity
 footer lines, statement figures) are unchanged in meaning. The password reset's expiry comes from
 `PASSWORD_RESET_TIMEOUT` ("2 hours"; minutes when it is not whole hours of at least two). The
-receipt subject is dated ("Your SaaradhiGo receipt for 16 Dec"); its number is in the body and PDF.
+receipt subject carries the trip date and time in its own zone ("Your SaaradhiGo receipt: 16 Dec, 3:49 PM"); its number is in the body and PDF.
 `tests/test_email_templates.py` locks the greeting, the reset text and every key in en/hi/te.
 
 **Hindi and Telugu strings (rewritten 16 Dec as everyday conversational copy) need native review

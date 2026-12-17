@@ -85,6 +85,7 @@ WRITING_COMMANDS = [
     'export_gig_workers',
     'mark_test_accounts',
     'migrate_operators',
+    'qa_apply_email_copy',
     'qa_simulate_driver_eligibility',
     # 16 Dec: QA-only realistic names for placeholder labels and test-account names.
     'qa_tidy_data',
@@ -562,6 +563,17 @@ def _prepare_seed_notification_templates(settings, monkeypatch):
     return [], {}
 
 
+def _prepare_qa_apply_email_copy(settings, monkeypatch):
+    settings.ENVIRONMENT = 'qa'
+    settings.IS_PRODUCTION = False
+    seed_admin_access('--test-admins')
+    call_command('seed_approval_policies', '--actor-email', SEED_ACTOR_EMAIL, stdout=StringIO())
+    call_command('seed_notification_templates', '--actor-email', SEED_ACTOR_EMAIL, stdout=StringIO())
+    from servers.notifications.models import NotificationTemplate
+    NotificationTemplate.objects.filter(channel='email', key='reports.daily_summary').update(body='Hello,\n\nold.\n')
+    return [], {}
+
+
 def _fp_notification_templates():
     from servers.notifications.models import NotificationTemplate
 
@@ -690,6 +702,9 @@ CASES = [
     Case('seed_notification_templates', 'seed_notification_templates',
          _prepare_seed_notification_templates, _fp_notification_templates,
          needs_operator_to_prepare=True),
+    Case('qa_apply_email_copy', 'qa_apply_email_copy',
+         _prepare_qa_apply_email_copy, _fp_notification_templates, unattended=True,
+         needs_operator_to_prepare=True, extra={'acts_as_qa_logins': True}),
     Case('send_queued_notices', 'send_queued_notices',
          _prepare_send_queued_notices, _fp_queued_notices, dry_run=(['--dry-run'], {}),
          needs_operator_to_prepare=True),
@@ -723,6 +738,16 @@ def _run(case, args, kwargs, actor_email=None):
 
 def _rows_since(count):
     return list(AdminAuditLog.objects.order_by('id')[count:])
+
+
+def _own_rows(count, case):
+    """The rows the operator is the actor of. A QA command that drives the real maker-checker path
+    also leaves the rows of the two QA logins it acts as (the operator's own rows are still checked)."""
+    rows = _rows_since(count)
+    if case.extra.get('acts_as_qa_logins'):
+        rows = [r for r in rows if not (r.actor_email or '').startswith('qa.')]
+        assert rows, 'the operator left no row of their own'
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -819,7 +844,7 @@ class TestEveryWritingCommand:
         _run(case, args, kwargs, actor_email=ACTOR_EMAIL)
 
         assert case.fingerprint() != before, 'the write path did not write'
-        for row in _rows_since(count):
+        for row in _own_rows(count, case):
             assert row.actor_id == actor.pk, row.action
             assert row.actor_email == ACTOR_EMAIL, row.action
             assert row.actor_label == case.expected_label(ACTOR_EMAIL), row.action
@@ -830,7 +855,7 @@ class TestEveryWritingCommand:
 
         _run(case, args, kwargs, actor_email=ACTOR_EMAIL.upper())
 
-        for row in _rows_since(count):
+        for row in _own_rows(count, case):
             assert row.actor_id == actor.pk
 
     def test_a_dry_run_needs_no_actor(self, case, actor, settings, monkeypatch):
@@ -890,7 +915,7 @@ class TestUnattendedRuns:
 
         _run(case, args, kwargs)
 
-        rows = _rows_since(count)
+        rows = _own_rows(count, case)
         for row in rows:
             assert row.actor_id == actor.pk
             assert row.actor_label == case.expected_label(ACTOR_EMAIL)
@@ -916,7 +941,7 @@ class TestUnattendedRuns:
 
         _run(case, args, kwargs, actor_email=ACTOR_EMAIL)
 
-        for row in _rows_since(count):
+        for row in _own_rows(count, case):
             assert row.actor_id == actor.pk
 
     def test_the_missing_flag_message_mentions_the_setting(self, case, actor, settings, monkeypatch):

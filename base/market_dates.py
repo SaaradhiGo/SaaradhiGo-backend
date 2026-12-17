@@ -56,6 +56,12 @@ def stamp(value, country):
             + (f' {zone}' if zone else ''))
 
 
+def day_time(value, country):
+    """"16 Dec, 3:49 PM" or "Dec 16, 3:23 PM": a short moment, 12-hour in both markets (receipt subject)."""
+    hour = value.hour % 12 or 12
+    return f'{day_month(value, country)}, {hour}:{value:%M} {"AM" if value.hour < 12 else "PM"}'
+
+
 def date_range(first, last, country):
     """"Nov 9 – 15" or "9 – 15 Nov" within a month; both ends in full across months."""
     first, last = _d(first), _d(last)

@@ -157,8 +157,9 @@ class Command(BaseCommand):
             receipt = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
             if receipt is None:
                 issue_receipt_for_trip.run(trip.id)
-                return f'trip {trip.id} new receipt'
+                made = Receipt.objects.filter(trip_id=trip).order_by('-version', '-id').first()
+                return f'trip {trip.id} new receipt {made.receipt_number if made else "(none)"}'
             if (receipt.sent_to_email or '').strip().lower() == inbox.lower():
                 _post(resend_receipt, user=rider, trip_id=trip.id)
-                return f'trip {trip.id} resend'
+                return f'trip {trip.id} resend receipt {receipt.receipt_number}'
         return 'skipped: no completed, paid trip with no receipt or a receipt issued to the test inbox'

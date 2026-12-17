@@ -155,7 +155,7 @@ class TestTheReceiptItself:
 
         assert sent is True
         message = mail.outbox[0]
-        assert ' receipt for ' in message.subject  # 16 Dec: dated, the number is in the body
+        assert ' receipt: ' in message.subject  # dated with the time; the number is in the body
         # The receipt's HTML, with the market entity's footer added before </body> (13 Nov).
         [(html, mimetype)] = message.alternatives
         assert mimetype == 'text/html'

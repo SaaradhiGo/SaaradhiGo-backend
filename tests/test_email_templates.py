@@ -352,3 +352,91 @@ def test_no_customer_email_says_someone_or_talks_like_a_system():
             for text in words.values():
                 for banned in ('Someone', 'account holder', 'the platform', 'transaction', 'values'):
                     assert banned.lower() not in text.lower(), (key, banned, text)
+
+
+# 16 Dec: one button per customer email, the receipt subject's time, and a hostile first name.
+@pytest.mark.django_db
+@pytest.mark.parametrize('key', [k for k in KEYS if k not in STAFF_KEYS])
+@pytest.mark.parametrize('language', LANGUAGES)
+@pytest.mark.parametrize('market', ['IN', 'US'])
+def test_a_customer_email_has_at_most_one_button(key, language, market):
+    r = render(key, country=market, language=language, facts=CATALOG[key].sample(market))
+    _, html = with_entity_footer(r.text, r.html, market)
+    assert len(re.findall(r'<a\s', html)) <= 1, (key, language, market)
+
+
+def test_the_receipt_subject_has_the_trips_local_time():
+    from types import SimpleNamespace
+
+    from servers.ride.receipts import _receipt_day
+
+    when = datetime(2026, 12, 16, 10, 19, tzinfo=timezone.utc)  # 3:49 PM in India, 3:19 AM in Boise
+    india = SimpleNamespace(zone=SimpleNamespace(country='IN', timezone_name='Asia/Kolkata'))
+    usa = SimpleNamespace(zone=SimpleNamespace(country='US', timezone_name='America/Boise'))
+    assert _receipt_day(india, when) == '16 Dec, 3:49 PM'
+    assert _receipt_day(usa, when) == 'Dec 16, 3:19 AM'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('market,day', [('IN', '16 Dec, 3:49 PM'), ('US', 'Dec 16, 3:23 PM')])
+def test_every_receipt_subject_keeps_the_date_and_time(market, day):
+    facts = {**CATALOG['ride.receipt'].sample(market), 'day': day}
+    assert render('ride.receipt', country=market, language='en', facts=facts).subject == f'Your SaaradhiGo receipt: {day}'
+    for language in ('hi', 'te'):
+        assert day in render('ride.receipt', country=market, language=language, facts=facts).subject
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('market', ['IN', 'US'])
+def test_the_receipt_body_opens_warmly_in_html_and_text(market):
+    facts = {**CATALOG['ride.receipt'].sample(market), 'first_name': 'Asha Rao'}
+    r = render('ride.receipt', country=market, facts=facts)
+    import html as htmllib
+    for part in (r.text, htmllib.unescape(r.html)):
+        assert 'Hi Asha,' in part and "Thanks for riding with SaaradhiGo. Here's your receipt." in part
+        assert 'Something not right with this fare?' in part
+        assert 'Dear' not in part and 'Thank you for' not in part
+    assert r.text.index('Hi Asha,') < r.text.index('Thanks for riding') < r.text.index('Something not right')
+
+from tests.test_usa_payments_1114 import _trip, world  # noqa: E402,F401  (the US trip fixture)
+
+HOSTILE = ['<b>x</b>', '<script>alert</script>']
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('name', HOSTILE)
+@pytest.mark.parametrize('key', [k for k in KEYS if k not in STAFF_KEYS])
+def test_a_hostile_first_name_is_escaped_in_every_customer_html(key, name):
+    r = render(key, country='IN', facts={**CATALOG[key].sample('IN'), 'first_name': name})
+    assert '<script' not in r.html and '<b>x</b>' not in r.html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('name', HOSTILE)
+def test_a_hostile_first_name_is_escaped_in_the_receipt_pdf(name, world):
+    from unittest import mock
+
+    import reportlab.platypus as platypus
+
+    from servers.ride.models import Receipt
+    from servers.ride.receipts import _build_receipt_pdf, _render_receipt_html
+
+    w = world
+    w['rider'].full_name = name
+    w['rider'].save()
+    trip = _trip(w)
+    receipt = Receipt.objects.create(trip_id=trip, user_id=w['rider'], receipt_number='SG-TEST-9',
+                                     total_fare=Decimal('18.40'), gst_amount=Decimal('0'), currency='USD',
+                                     html_body='<p>x</p>')
+    seen, real = [], platypus.Paragraph
+
+    def spy(text, *args, **kwargs):
+        seen.append(text)
+        return real(text, *args, **kwargs)
+
+    with mock.patch.object(platypus, 'Paragraph', spy):
+        assert _build_receipt_pdf(receipt)
+    greeting = next(t for t in seen if str(t).startswith('Hi '))
+    assert '<script' not in greeting and '<b>' not in greeting and '&lt;' in greeting
+    html = _render_receipt_html(trip, w['rider'], 'SG-TEST-9', Decimal('0'), Decimal('0'), None, currency='USD')
+    assert '<script' not in html and '<b>x</b>' not in html

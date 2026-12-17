@@ -293,11 +293,11 @@ def _email_name(rider):
 
 
 def _receipt_day(trip, when):
-    """The subject's short date in the trip's zone: "16 Dec" (India) or "Dec 16" (USA)."""
-    from base.market_dates import day_month
+    """The subject's date and time in the trip's zone: "16 Dec, 3:49 PM" (India) or "Dec 16, 3:23 PM" (USA)."""
+    from base.market_dates import day_time
     from base.market_time import trip_timezone
 
-    return day_month(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
+    return day_time(when.astimezone(trip_timezone(trip)), getattr(getattr(trip, 'zone', None), 'country', None))
 
 
 def _rider_name(rider):

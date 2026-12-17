@@ -389,7 +389,7 @@ STRINGS = {
     # A receipt is a tax document whose PDF is English, so the email is English too.
     'ride.receipt': {
         'en': {
-            'subject': 'Your {brand} receipt for {day}',
+            'subject': 'Your {brand} receipt: {day}',
             'intro': "Thanks for riding with {brand}. Here's your receipt.",
             'receipt_number': 'Receipt number',
             'trip': 'Trip',

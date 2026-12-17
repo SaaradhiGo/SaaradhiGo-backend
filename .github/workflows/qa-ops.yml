@@ -9,6 +9,7 @@ name: QA ops
 #   qa_receipt_inbox       point the QA test rider of one market (country input) at the test inbox
 #   qa_push_test           send a test push to the users input's ids (outcome per id, never a token)
 #   real_password_reset    the real public 'forgot password' request for the test inbox (no labelled samples)
+#   apply_email_copy       the warm copy of the commission, missing-payout and daily-report emails, approved by a second QA login
 #   real_emails            the real flows (flows input) for the QA account holding the test inbox, so it shows what users get
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
@@ -16,7 +17,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -76,7 +77,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -123,3 +124,6 @@ jobs:
         env:
           FLOWS: ${{ inputs.flows }}
         run: infra/scripts/qa-real-emails.sh "$AWS_REGION" "$FLOWS"
+      - name: Apply the warm console-email copy (draft, submit, a second login approves; QA only)
+        if: inputs.task == 'apply_email_copy'
+        run: infra/scripts/qa-apply-email-copy.sh "$AWS_REGION"

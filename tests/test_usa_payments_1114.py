@@ -210,6 +210,11 @@ def test_receipt_email_subject_follows_the_riders_language(world):
                                      html_body='<p>x</p>')
     en = _receipt_text(receipt, 'US')
     assert en.subject.startswith('Your ')
+    # The subject carries the trip's own local time (US-ID-TV is Mountain), so two trips on a day never thread.
+    from zoneinfo import ZoneInfo
+    local = trip.completed_at.astimezone(ZoneInfo(trip.zone.timezone_name))
+    assert en.subject == (f'Your SaaradhiGo receipt: {local:%b} {local.day}, '
+                          f'{local.hour % 12 or 12}:{local:%M} {"AM" if local.hour < 12 else "PM"}')
     from servers.auth_user.models import UserPreference
     UserPreference.objects.update_or_create(user=world['rider'], defaults={'preferred_language': 'hi'})
     world['rider'].refresh_from_db()

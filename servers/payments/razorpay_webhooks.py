@@ -128,7 +128,10 @@ def _handle_payment_event(payload, gateway):
         return JsonResponse({'status': 'ok'}, status=200)
     response = views._handle_cashfree_webhook(normalise_payment_event(payload), gateway)
     if event in ('payment.captured', 'order.paid') and response.status_code == 200:
-        _record_method(_entity(payload, 'payment'))
+        try:
+            _record_method(_entity(payload, 'payment'))
+        except Exception:  # a label only: the settlement already committed, so never fail the webhook
+            logger.exception('Razorpay webhook: could not record the payment method')
     return response
 
 

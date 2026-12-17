@@ -180,6 +180,21 @@ def create_order(request):
     if currency_error is not None:
         return currency_error
 
+    # Paid at the gateway but never verified (the app died after paying, then "Pay" again): ask the
+    # gateway before issuing another order, as retry does. No lock is held while it is asked; a
+    # gateway error reads as unpaid and the order is issued (fail open, same as retry).
+    open_payment = (Payment.objects.filter(trip_id=trip).exclude(status='refunded')
+                    .order_by('-created_at').first())
+    if (open_payment is not None and open_payment.status in ('processing', 'failed')
+            and _settle_payment_if_paid_at_gateway(trip.id, gateway)):
+        return error_response(
+            code='ALREADY_PAID',
+            message='This trip is already paid. You will not be charged again.',
+            field='trip_id',
+            issue=f'Payment {open_payment.id} was paid at the gateway',
+            status=status.HTTP_409_CONFLICT
+        )
+
     order = gateway.create_order(
         amount_minor=amount_minor,
         trip_id=trip.id,

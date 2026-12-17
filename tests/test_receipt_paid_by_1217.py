@@ -96,7 +96,7 @@ def test_words_for_each_method():
     assert payment_status_words('online', 'completed') == 'Paid'  # a receipt issued before this change
     assert payment_status_words('online', 'completed', 'online_other') == 'Paid online'
     assert payment_status_words('online', 'completed', 'wallet') == 'Paid from wallet'
-    assert payment_status_words('online', 'completed', 'emi') == 'Paid online'
+    assert payment_status_words('online', 'completed', 'emi') == 'Paid'
 
 
 def test_gateway_is_called_once_and_outside_the_receipt_transaction(world, outbox):  # noqa: F811

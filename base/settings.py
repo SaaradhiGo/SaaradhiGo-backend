@@ -538,6 +538,12 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'payments.collect_unpaid_trips',
         'schedule': _crontab(minute=29),
     },
+    'payments-capture-overdue-holds': {
+        # 17 Dec: US holds still authorised past the booking grace are captured, so a booking
+        # rarely has to ask Stripe (payments.card_hold.capture_overdue_holds).
+        'task': 'payments.capture_overdue_holds',
+        'schedule': _crontab(minute='*/5'),
+    },
     'ride-send-pending-gateway-refunds-hourly': {
         # 15 Nov: approved card refunds a send missed (provider down) are retried hourly.
         'task': 'ride.send_pending_gateway_refunds',

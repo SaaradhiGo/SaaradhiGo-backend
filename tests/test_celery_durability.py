@@ -366,6 +366,10 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # charges, is at most one per 6 hours, and Stripe's idempotency key is per trip and attempt,
         # so a doubled run charges once. No retry: the next hour is the retry.
         'payments.collect_unpaid_trips',
+        # 17 Dec: overdue US card holds (beat, every 5 minutes). No retry: capture_for_trip uses one
+        # Stripe idempotency key and amount per trip and never re-settles a paid trip, so a doubled
+        # run captures once; a lost run is repaired by the next one.
+        'payments.capture_overdue_holds',
         # Trip charges (26 Nov). No acks_late, no retry: a toll cross-check reads Google and may raise
         # one ops alert per route (deduplicated by source); the nightly sample is the same check for
         # the most common routes. A lost run means one check fewer; nothing is charged or settled.

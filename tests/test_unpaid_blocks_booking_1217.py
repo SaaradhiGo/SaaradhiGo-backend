@@ -90,36 +90,47 @@ def test_india_a_promo_covered_trip_never_blocks(driver):  # noqa: F811
 
 
 @pytest.mark.parametrize('minutes_ago, paid_at, blocked', [
-    (5, None, False),    # the trip ended 5 minutes ago
-    (120, 10, False),    # a payment attempt 10 minutes ago
-    (120, 20, True),     # the latest attempt is past the grace too
+    (5, None, False),    # the trip ended 5 minutes ago: the grace
+    (120, 10, True),     # an attempt 10 minutes ago no longer restarts the grace
 ])
-def test_india_the_grace_runs_from_the_trip_end_or_the_latest_attempt(driver, minutes_ago, paid_at, blocked):  # noqa: F811
+def test_india_the_grace_runs_from_the_trip_end_only(driver, minutes_ago, paid_at, blocked):  # noqa: F811
     rider = _rider()
     _india(driver, rider, status='processing', minutes_ago=minutes_ago, paid_at=paid_at)
     assert (_booking_refusal(rider) is not None) is blocked
 
 
-def test_india_a_new_order_restarts_the_grace_and_the_grace_is_a_setting(driver, settings):  # noqa: F811
+def test_the_grace_is_a_setting(driver, settings):  # noqa: F811
     rider = _rider()
-    trip = _india(driver, rider, status='processing', minutes_ago=120, paid_at=100)
-    PaymentOrder.objects.create(payment=Payment.objects.get(trip_id=trip), order_id='order_new')
-    assert _booking_refusal(rider) is None
-    PaymentOrder.objects.update(created_at=_ago(20))
+    _india(driver, rider, minutes_ago=20)
     assert _booking_refusal(rider) is not None
     settings.UNPAID_BOOKING_GRACE_MINUTES = 30
     assert _booking_refusal(rider) is None
 
 
-def _ordered(paid_trip, minutes):  # noqa: F811
-    """The rider opened checkout `minutes` ago: a processing payment with a Razorpay order."""
+def _ordered(paid_trip, order_minutes, completed_minutes=60):  # noqa: F811
+    """The trip ended `completed_minutes` ago; the rider opened checkout `order_minutes` ago."""
     created = _bearer(paid_trip.rider).post('/api/v1/payments/create-order/', {'trip_id': paid_trip.trip.id},
                                             format='json')
     assert created.status_code == 201, created.content
-    Trip.objects.filter(pk=paid_trip.trip.pk).update(currency='INR', completed_at=_ago(minutes + 5))
-    Payment.objects.filter(trip_id=paid_trip.trip).update(created_at=_ago(minutes))
-    PaymentOrder.objects.update(created_at=_ago(minutes))
+    Trip.objects.filter(pk=paid_trip.trip.pk).update(currency='INR', completed_at=_ago(completed_minutes))
+    Payment.objects.filter(trip_id=paid_trip.trip).update(created_at=_ago(order_minutes))
+    PaymentOrder.objects.update(created_at=_ago(order_minutes))
     return Payment.objects.get(trip_id=paid_trip.trip)
+
+
+def test_india_tap_pay_close_book_is_closed(rzp, paid_trip):  # noqa: F811
+    """A fresh order alone never lifts the block: only Razorpay saying a payment is being made."""
+    payment = _ordered(paid_trip, order_minutes=1)
+    assert _booking_refusal(paid_trip.rider)['trip_id'] == paid_trip.trip.id
+    payment = _ordered(paid_trip, order_minutes=0)  # and again: still blocked
+    assert _booking_refusal(paid_trip.rider) is not None
+    # The rider is actually paying (UPI app open, payment created at Razorpay): not counted.
+    pay = rzp.server.add_payment(payment.gateway_order_id, 'created')
+    pay['created_at'] = int(timezone.now().timestamp())
+    assert _booking_refusal(paid_trip.rider) is None
+    # ... but an abandoned attempt older than the grace is not "being paid".
+    pay['created_at'] = int(_ago(20).timestamp())
+    assert _booking_refusal(paid_trip.rider) is not None
 
 
 def test_india_paid_at_razorpay_but_the_webhook_is_late_books(rzp, paid_trip):  # noqa: F811
@@ -132,10 +143,23 @@ def test_india_paid_at_razorpay_but_the_webhook_is_late_books(rzp, paid_trip):  
     assert Payment.objects.get(pk=payment.pk).status == 'completed'
 
 
-def test_india_a_gateway_error_on_the_check_leaves_the_block(rzp, paid_trip):  # noqa: F811
+def test_india_the_check_is_brief_and_a_gateway_error_keeps_the_block_with_help(rzp, paid_trip):  # noqa: F811
     _ordered(paid_trip, 30)
     rzp.server.fail('GET', r'/orders/[^/]+$', 500)
-    assert _booking_refusal(paid_trip.rider)['code'] == 'UNPAID_LAST_TRIP'
+    refusal = _booking_refusal(paid_trip.rider)
+    assert refusal['code'] == 'UNPAID_LAST_TRIP' and refusal['confirming'] is True and refusal['help'] is True
+    assert refusal['message'] == "We can't confirm your payment yet. Try again in a few minutes."
+    assert rzp.server.calls_to('GET', '/orders/')[-1]['timeout'] == unpaid.CHECK_TIMEOUT
+
+
+def test_india_the_check_stops_at_the_first_trip_confirmed_unpaid(rzp, paid_trip, driver):  # noqa: F811
+    older = _india(driver, paid_trip.rider, minutes_ago=600)
+    _ordered(paid_trip, 30)
+    before = len(rzp.server.calls)
+    refusal = _booking_refusal(paid_trip.rider)
+    assert refusal['trip_id'] == paid_trip.trip.id and refusal['trip_ids'] == [paid_trip.trip.id, older.id]
+    # The newest trip's order and its payments only; the older trip is listed, not asked.
+    assert len(rzp.server.calls) - before == 2
 
 
 def test_india_booking_is_allowed_the_moment_the_payment_succeeds(driver):  # noqa: F811
@@ -211,20 +235,22 @@ def test_us_a_failed_capture_blocks_the_card_hold_with_the_amount(world):  # noq
     details = res.json()['error']['unpaid']
     assert details['trip_id'] == trip.id and details['amount'] == '18.40' and details['currency'] == 'USD'
     assert details['pay_by'] == 'card' and details['can_retry_card'] is True
-    assert _booking_refusal(world['rider'])['trip_ids'] == [trip.id]
+    assert unpaid.refusal_for(world['rider'])['trip_ids'] == [trip.id]
+    # The booking socket leaves card trips to the hold every US booking takes first: no Stripe call.
+    assert _booking_refusal(world['rider']) is None
 
 
 @FAKE
 def test_us_a_capture_still_pending_in_the_grace_does_not_block(world):  # noqa: F811
     trip = _us_trip(world, minutes_ago=5)
-    assert _booking_refusal(world['rider']) is None
+    assert unpaid.refusal_for(world['rider']) is None
     assert CardHold.objects.get(trip=trip).status == CardHold.AUTHORISED  # nothing captured early
 
 
 @FAKE
 def test_us_a_capture_pending_past_the_grace_is_captured_before_refusing(world):  # noqa: F811
     trip = _us_trip(world, minutes_ago=30)
-    assert _booking_refusal(world['rider']) is None
+    assert unpaid.refusal_for(world['rider']) is None
     trip.refresh_from_db()
     assert trip.payment_status == 'completed' and CardHold.objects.get(trip=trip).status == CardHold.CAPTURED
     assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
@@ -237,7 +263,7 @@ def test_us_already_captured_at_stripe_is_not_refused_nor_captured_twice(world):
     trip = _us_trip(world, minutes_ago=30)
     with mock.patch.object(FakeCardGateway, 'get_intent', return_value={'id': 'x', 'status': 'succeeded'}), \
             mock.patch.object(FakeCardGateway, 'capture_hold') as capture:
-        assert _booking_refusal(world['rider']) is None
+        assert unpaid.refusal_for(world['rider']) is None
     capture.assert_not_called()
     assert CardHold.objects.get(trip=trip).status == CardHold.CAPTURED
 
@@ -248,7 +274,7 @@ def test_us_a_capture_that_fails_on_the_check_blocks(world):  # noqa: F811
 
     trip = _us_trip(world, minutes_ago=30)
     with mock.patch.object(FakeCardGateway, 'capture_hold', return_value=None):
-        assert _booking_refusal(world['rider'])['trip_id'] == trip.id
+        assert unpaid.refusal_for(world['rider'])['trip_id'] == trip.id
     trip.refresh_from_db()
     assert trip.payment_status == 'failed'
 
@@ -259,7 +285,7 @@ def test_us_paying_now_allows_the_hold_and_booking_at_once(world):  # noqa: F811
     assert _hold(world).status_code == 409
     paid = _api(world['rider']).post('/api/v1/payments/unpaid/pay/')
     assert paid.status_code == 200 and paid.json()['data']['result'] == 'paid'
-    assert _booking_refusal(world['rider']) is None
+    assert unpaid.refusal_for(world['rider']) is None
     assert _hold(world).status_code == 201
 
 
@@ -276,3 +302,97 @@ def test_us_sos_help_and_receipts_are_never_blocked(world):  # noqa: F811
                               send_failure_reason='')
     with mock.patch('servers.ride.receipts.issue_receipt', return_value=receipt):
         assert api.post(f'/api/v1/ride/trip/{trip.id}/receipt/resend/', {}, format='json').status_code == 200
+
+
+@FAKE
+def test_us_captured_at_stripe_but_unpaid_here_is_settled_and_drops_off_every_view(world):  # noqa: F811
+    trip = _us_trip(world, minutes_ago=30, hold_status=CardHold.CAPTURED)
+    assert unpaid.blocking_trip_for(world['rider']) == trip
+    assert unpaid.refusal_for(world['rider']) is None
+    trip.refresh_from_db()
+    assert trip.payment_status == 'completed'
+    assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
+    assert unpaid.blocking_trip_for(world['rider']) is None
+    assert _api(world['rider']).get('/api/v1/payments/unpaid/').json()['data']['unpaid'] is None
+
+
+@FAKE
+def test_us_overdue_holds_are_captured_by_the_sweep_once_with_the_same_key_and_amount(world):  # noqa: F811
+    from integrations.payments.fake_card import FakeCardGateway
+    from servers.payments.card_hold import capture_overdue_holds
+    from servers.payments.tasks import capture_overdue_holds as task
+
+    overdue = _us_trip(world, minutes_ago=30)
+    fresh = _us_trip(world, minutes_ago=5)
+    real = FakeCardGateway.capture_hold
+    with mock.patch.object(FakeCardGateway, 'capture_hold', autospec=True, side_effect=real) as capture:
+        assert capture_overdue_holds() == {'captured': 1}
+        assert task() == {}  # a second run: nothing left, nothing charged twice
+    assert capture.call_count == 1
+    _, intent, amount = capture.call_args.args
+    assert intent == f'pi_{overdue.id}' and amount == 1840
+    assert capture.call_args.kwargs['reference'] == f'capture_trip_{overdue.id}'
+    assert CardHold.objects.get(trip=fresh).status == CardHold.AUTHORISED
+
+
+@FAKE
+def test_us_a_concurrent_capture_in_flight_never_marks_the_trip_failed(world):  # noqa: F811
+    from integrations.payments.fake_card import FakeCardGateway
+    from servers.payments.card_hold import capture_for_trip
+
+    trip = _us_trip(world, minutes_ago=30)
+    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value={'error': 'in use', 'conflict': True}), \
+            mock.patch('servers.payments.unpaid.on_payment_failed') as failed:
+        assert capture_for_trip(trip.id) == 'in_progress'
+        with mock.patch.object(FakeCardGateway, 'capture_hold', return_value={'error': 'x', 'transport': True}):
+            assert capture_for_trip(trip.id) == 'in_progress'
+    failed.assert_not_called()
+    trip.refresh_from_db()
+    assert trip.payment_status == 'pending' and CardHold.objects.get(trip=trip).status == CardHold.AUTHORISED
+
+
+@FAKE
+def test_us_the_losing_capture_after_the_winner_committed_keeps_the_trip_paid(world):  # noqa: F811
+    from integrations.payments.fake_card import FakeCardGateway
+    from servers.payments.card_hold import capture_for_trip
+
+    trip = _us_trip(world, minutes_ago=30)
+    assert capture_for_trip(trip.id) == 'captured'          # the winner
+    CardHold.objects.filter(trip=trip).update(status=CardHold.AUTHORISED)  # the loser read it before
+    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value={'error': 'declined'}), \
+            mock.patch('servers.payments.unpaid.on_payment_failed') as failed:
+        assert capture_for_trip(trip.id) == 'captured'
+    failed.assert_not_called()
+    trip.refresh_from_db()
+    assert trip.payment_status == 'completed'
+    assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
+
+
+@FAKE
+def test_us_a_trip_in_progress_is_never_blocked(world):  # noqa: F811
+    past = _us_trip(world, status='failed', hold_status=CardHold.FAILED)
+    live = _trip(world, status='in_progress')
+    Trip.objects.filter(pk=live.pk).update(currency='USD', payment_status='pending')
+    refusal = unpaid.refusal_for(world['rider'])
+    assert refusal['trip_ids'] == [past.id] and live.id not in refusal['trip_ids']
+    api = _api(world['rider'])
+    assert api.get('/api/v1/ride/active/').status_code == 200
+    assert api.post('/api/v1/sos/', {'trip_id': live.id, 'event_type': 'panic'}, format='json').status_code in (200, 201)
+
+
+@FAKE
+def test_us_pay_now_charges_only_the_named_trip_of_the_caller(world):  # noqa: F811
+    from django.contrib.auth import get_user_model
+
+    mine = _us_trip(world, status='failed', hold_status=CardHold.FAILED)
+    other = get_user_model().objects.create_user(phone_number='+12085550499', role='rider')
+    theirs = _us_trip(world, status='failed', hold_status=CardHold.FAILED)
+    Trip.objects.filter(pk=theirs.pk).update(user_id=other)
+    CardHold.objects.filter(trip=theirs).update(user=other)
+    api = _api(world['rider'])
+    r = api.post('/api/v1/payments/unpaid/pay/', {'trip_id': theirs.id}, format='json')
+    assert r.status_code == 200 and r.json()['data']['result'] == 'nothing_to_pay'
+    r = api.post('/api/v1/payments/unpaid/pay/', {'trip_id': mine.id}, format='json')
+    assert r.json()['data'] == {'unpaid': None, 'result': 'paid', 'trip_id': mine.id}
+    assert Trip.objects.get(pk=theirs.pk).payment_status == 'failed'
+

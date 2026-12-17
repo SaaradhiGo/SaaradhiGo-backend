@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 
 from servers.payments import unpaid
 from servers.payments.models import Payment
+from servers.ride.models import Trip
 from test_driver_earnings_period import driver  # noqa: F401
 from test_unpaid_trips_1115 import _failed_trip, _rider
 
@@ -57,9 +58,10 @@ def test_paid_cash_us_card_and_other_riders_trips_are_not_listed(driver):  # noq
 def test_a_listed_trip_blocks_booking_once_its_grace_is_over(driver):  # noqa: F811
     rider = _rider()
     trip = _india_trip(driver, rider)
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=5))
     assert len(_listed(rider)) == 1
-    assert unpaid.refusal_for(rider) is None  # its payment attempt was just now: the grace
-    Payment.objects.filter(trip_id=trip).update(created_at=timezone.now() - timedelta(minutes=20))
+    assert unpaid.refusal_for(rider) is None  # the trip ended 5 minutes ago: the grace
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=20))
     assert unpaid.refusal_for(rider)['trip_ids'] == [trip.id]
 
 

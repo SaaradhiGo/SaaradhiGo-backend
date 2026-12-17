@@ -63,10 +63,11 @@ COPY = {
         body='Your driver fee changes from {old_rate} to {new_rate}. Details are in the app.',
         variables=[v for v in _COMMISSION_VARS if v != 'scope'], sample=_COMMISSION_SAMPLE),
     (COMMISSION, 'email'): dict(
-        subject='Driver fee change from {effective_date}',
-        body='Hello,\n\nFrom {effective_date} the driver fee for {scope} changes from '
+        subject='Your driver fee changes from {effective_date}',
+        body='Hi there,\n\nFrom {effective_date} the driver fee for {scope} changes from '
              '{old_rate} to {new_rate}. It applies to trips that start on or after that date.'
-             '\n\nYou can review your earnings in the app, or contact driver support.\n\n'
+             '\n\nYou can see your earnings any time in the app.\n\n'
+             "Questions? Driver support is happy to help, and you'll find it in the app.\n\n"
              'SaaradhiGo',
         variables=_COMMISSION_VARS, sample=_COMMISSION_SAMPLE),
     # DLT allows two variables (TRAI, 16 Feb 2023): the new rate and the date; the rest is in the app.
@@ -86,10 +87,11 @@ COPY = {
         body="You were left out of this week's payout. Add a UPI ID or bank account in the app.",
         variables=[], sample={}),
     (PAYOUT, 'email'): dict(
-        subject='Add your payout details',
-        body="Hello,\n\nWe could not include you in this week's payout because no payout "
-             'details are on file. Add a UPI ID or bank account in the app and your earnings '
-             'will be included in the next run.\n\nSaaradhiGo',
+        subject='One quick step to get your payout',
+        body="Hi there,\n\nThis week's payout went out without you because we do not have payout "
+             'details for you yet. Add a UPI ID or bank account in the app and your earnings '
+             'will be included in the next run.\n\nYour earnings are safe and waiting for you.'
+             '\n\nSaaradhiGo',
         variables=[], sample={}),
     (PAYOUT, 'sms'): dict(
         body="SaaradhiGo: you were left out of this week's payout. Add a UPI ID or bank "
@@ -212,8 +214,8 @@ COPY.update({
 COPY.update({
     (REPORT_DAILY, 'email'): dict(
         subject='SaaradhiGo daily report, {date}',
-        body='Hello,\n\nYesterday, {date}:\n\n{summary}\n\nThe full reports are in the console under Reports.'
-             '\n\nSaaradhiGo', variables=['date', 'summary'],
+        body="Hi there,\n\nHere's how yesterday, {date}, went:\n\n{summary}\n\n"
+             "Want more detail? The full reports are in the console under Reports.\n\nSaaradhiGo", variables=['date', 'summary'],
         sample={'date': '24 Nov 2026', 'summary': 'Hyderabad: 120 trips completed, 9 cancelled, fares ₹21,400.00, '
                                                   'refunds ₹300.00, 0 SOS.'}),
 })
@@ -245,6 +247,14 @@ KEY_CHANNELS = {OPERATOR_CANCELLED: ('in_app', 'push'),
                 PAYOUT_DETAILS_CHANGED: ('in_app', 'push', 'sms'),
                 DOCUMENT_EXPIRING: ('in_app', 'push')}
 
+#: Where a country reads differently from the shared copy (the US has no UPI).
+COUNTRY_COPY = {
+    (PAYOUT, 'email', 'US'): dict(
+        body="Hi there,\n\nThis week's payout went out without you because we do not have payout "
+             'details for you yet. Add a bank account in the app and your earnings will be '
+             'included in the next run.\n\nYour earnings are safe and waiting for you.\n\nSaaradhiGo'),
+}
+
 COUNTRIES = ('IN', 'US')
 CHANNELS = ('in_app', 'push', 'sms', 'email')
 
@@ -263,7 +273,7 @@ def seed_rows():
                 DOCUMENT_EXPIRING, PAYOUT_HELD, REPORT_DAILY):
         for country in COUNTRIES:
             for channel in KEY_CHANNELS.get(key, CHANNELS):
-                copy = dict(COPY[(key, channel)])
+                copy = {**COPY[(key, channel)], **COUNTRY_COPY.get((key, channel, country), {})}
                 active = not (channel == 'sms' and country == 'IN')
                 rows.append((key, channel, country, copy, active))
     return rows

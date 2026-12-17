@@ -46,7 +46,8 @@ def test_each_flow_sends_the_inbox_exactly_one_real_email(qa, flow, django_captu
     assert out.strip().startswith(f'{flow}: user ') and out.strip().endswith('sent')
     # Nothing a reader of the CI log could use: no address, link, token or password.
     body = mail.outbox[0].body
-    assert '@' not in out and 'http' not in out and not any(w in out for w in body.split() if len(w) > 20)
+    numbers = set(Receipt.objects.values_list('receipt_number', flat=True))  # receipt numbers are printed on purpose
+    assert '@' not in out and 'http' not in out and not any(w in out for w in body.split() if len(w) > 20 and w not in numbers)
     # The inbox is back on its usual holder.
     assert User.objects.get(email__iexact=INBOX).pk == 31
 
@@ -54,7 +55,8 @@ def test_each_flow_sends_the_inbox_exactly_one_real_email(qa, flow, django_captu
 def test_a_receipt_is_issued_once_then_resent_through_the_riders_own_path(qa, django_capture_on_commit_callbacks):
     first = _run('receipt_in', django_capture_on_commit_callbacks)
     second = _run('receipt_in', django_capture_on_commit_callbacks)
-    assert 'new receipt sent' in first and 'resend sent' in second
+    number = Receipt.objects.get(trip_id__user_id=69).receipt_number
+    assert f'new receipt {number} sent' in first and f'resend receipt {number} sent' in second
     assert Receipt.objects.filter(trip_id__user_id=69).count() == 1 and len(mail.outbox) == 2
 
 

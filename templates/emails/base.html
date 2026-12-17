@@ -23,6 +23,7 @@
 {% endif %}</td></tr>
 <tr><td class="sg-text" style="padding:24px;font:400 16px/24px {{ font }};color:{{ text2 }};">
 {% block heading %}<h1 style="margin:0 0 16px;font:600 20px/28px {{ font }};color:{{ ink }};">{{ s.title }}</h1>{% endblock %}
+<p style="margin:0 0 16px;font:400 16px/24px {{ font }};color:{{ text2 }};">{{ greeting }}</p>
 {% block content %}{% endblock %}
 <p style="margin:24px 0 0;font:400 14px/20px {{ font }};color:{{ text3 }};">{{ support_line }}</p>
 {% if grievance_line %}<p style="margin:8px 0 0;font:400 14px/20px {{ font }};color:{{ text3 }};">{{ grievance_line }}</p>

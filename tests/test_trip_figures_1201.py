@@ -193,5 +193,5 @@ def test_receipt_pdf_type_scale(auth_client_rider, auth_client_driver, settings,
     assert sizes.count(12) > sizes.count(10.5)  # rows and running text at 12 pt
     assert b'NotoSans' in pdf or b'SG-Sans' in pdf
     # Embedded-font text is glyph codes, so the words are checked on the same receipt's HTML.
-    for words in ('Fare breakdown', 'Here is your receipt', 'Total fare'):
+    for words in ('Fare breakdown', 'your receipt', 'Total fare'):
         assert words in receipt.html_body

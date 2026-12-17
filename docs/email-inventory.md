@@ -13,7 +13,18 @@ It comes from the caller (trip zone, driver payout country, request country), el
 phone number, else India. **Language** is `UserPreference.preferred_language` (en/hi/te), else en.
 India never shows a tip line; tips appear only in the USA.
 
-**Hindi and Telugu strings need native review before launch.** Console (staff) emails are English
+**Wording (16 Dec, owner):** every email reads like a person wrote it. It opens "Hi <first name>,"
+(the first word of `full_name`, never a full name, email or phone; "Hi there," without one; hi
+"नमस्ते", te "నమస్కారం"), says what happened and what to do in one or two short sentences, has at most one
+button, and ends with the reassurance ("Didn't ask for this? ..."). We/you, contractions, no jargon,
+no blame, no capitals. Legal facts (receipt amounts and tax lines, licence, grievance and entity
+footer lines, statement figures) are unchanged in meaning. The password reset's expiry comes from
+`PASSWORD_RESET_TIMEOUT` ("2 hours"; minutes when it is not whole hours of at least two). The
+receipt subject is dated ("Your SaaradhiGo receipt for 16 Dec"); its number is in the body and PDF.
+`tests/test_email_templates.py` locks the greeting, the reset text and every key in en/hi/te.
+
+**Hindi and Telugu strings (rewritten 16 Dec as everyday conversational copy) need native review
+before launch; the review is on hold.** Console (staff) emails are English
 only, like the console. The ride receipt body and PDF are English (a tax document); only its subject is translated.
 
 Previews: `python manage.py render_email_samples --out <dir> [--language en|hi|te|all]` writes every
@@ -23,14 +34,14 @@ template for a sample India and US recipient. It sends nothing.
 
 | Email (template key) | Trigger | Recipient | Market / language | Status |
 |---|---|---|---|---|
-| Confirm email (`auth.verify_email`) | Registration, resend verification (`password_views`) | Account holder | Phone market; en/hi/te | Existing, now on the template |
-| Reset password (`auth.password_reset`) | Forgot password (`password_views.forgot_password`) | Account holder | Phone market; en/hi/te | Existing, now on the template |
+| Confirm email (`auth.verify_email`) | Registration, resend verification (`password_views`) | The user | Phone market; en/hi/te | Existing, now on the template |
+| Reset password (`auth.password_reset`) | Forgot password (`password_views.forgot_password`) | The user | Phone market; en/hi/te | Existing, now on the template |
 | Staff account invite (`auth.staff_invite`) | Operator invites an account (`invite_views`, `invite_super_admin`) | Invited person | Phone market; en | Existing, now on the template; inviter's phone masked to last 4 |
 | Ride receipt (`ride.receipt`) | Trip completed, receipt issued (`ride/receipts.issue_receipt`) | Rider | Trip zone; en | Existing, now on the template; real plain-text part added; India tip rows removed |
 | Driver fee change (`commission.increase_notice`) | Commission increase activates (`pricing/driver_notices`) | Driver | Notice country; en/hi/te | Existing via the notifications pipeline (console-approved copy, own allowlist); repo template built, not switched |
 | Add payout details (`payout.missing_details`) | Weekly payout skips a driver (`payments/weekly_payout`) | Driver | Driver country; en/hi/te | Existing via the notifications pipeline; repo template built, not switched |
 | Daily report (`reports.daily_summary`) | Daily, per country (`reports/daily_email`) | Ops staff | Country; en | Existing via the notifications pipeline; repo template built, not switched |
-| Password changed (`security.password_changed`) | Password change, or reset of an existing password (`password_views`) | Account holder | Phone market; en/hi/te | New in this PR |
+| Password changed (`security.password_changed`) | Password change, or reset of an existing password (`password_views`) | The user | Phone market; en/hi/te | New in this PR |
 | Two-step sign-in reset (`security.mfa_reset`) | Admin resets an operator's MFA (`admin_access/staff_views.staff_reset_mfa`) | Operator | Phone market; en | New in this PR |
 | Payout paid (`payout.withdrawal_paid`) | Withdrawal status becomes `completed` (signal, `driver/withdrawal_emails`) | Driver | Driver payout country, driver's zone; en/hi/te | New in this PR |
 | Payout failed (`payout.withdrawal_failed`) | Withdrawal status becomes `failed` (same signal) | Driver | As above | New in this PR |
@@ -40,7 +51,7 @@ template for a sample India and US recipient. It sends nothing.
 | Driver statement (`driver.statement`) | None: there is no scheduled statement send | Driver | Driver country; en/hi/te | Template only |
 | Fleet partner invite (`fleet.partner_invite`) | None: fleet has no partner-invite flow yet | Fleet partner | Partner country; en | Template only |
 | Daily city ops report (`reports.city_ops_daily`) | None: only the per-country daily summary exists | City ops staff | City country; en | Template only |
-| Data request / account closure done | None | Account holder | | Not built |
+| Data request / account closure done | None | The user | | Not built |
 | Rider refund issued | None (refunds show on the receipt and in the app) | Rider | | Not built |
 | Payout on hold, document expiring, trip cancelled by support | In-app and push only today | Driver / rider | | Not built (no email channel) |
 

@@ -214,4 +214,4 @@ def test_receipt_email_subject_follows_the_riders_language(world):
     UserPreference.objects.update_or_create(user=world['rider'], defaults={'preferred_language': 'hi'})
     world['rider'].refresh_from_db()
     hi = _receipt_text(receipt, 'US')
-    assert hi.subject != en.subject and 'SG-TEST-2' in hi.subject and hi.text == en.text
+    assert hi.subject != en.subject and 'SG-TEST-2' in hi.text and hi.text == en.text

@@ -311,7 +311,8 @@ def _auth_email(key, user, path, uid, token, **facts):
 
     market = user_market(user)
     link = _frontend_link(path, uid, token, market)
-    facts.update(link=link, uid='' if link else uid, token='' if link else token)
+    facts.update(link=link, uid='' if link else uid, token='' if link else token,
+                 first_name=getattr(user, 'full_name', ''))
     r = render(key, country=market, language=user_language(user), facts=facts, html=bool(link))
     return _send(to=user.email, subject=r.subject, body=r.text, html=r.html or None, country=market,
                  reply_to=reply_to_for(key, market))
@@ -319,9 +320,10 @@ def _auth_email(key, user, path, uid, token, **facts):
 
 def send_password_reset(*, user, uid, token):
     """A link to set a new password. Returns True if it was sent."""
-    minutes = int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 7200)) // 60
+    seconds = int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 7200))
+    hours = seconds // 3600 if seconds % 3600 == 0 and seconds >= 7200 else ''  # "2 hours", else minutes
     return _auth_email('auth.password_reset', user, '/reset-password',
-                       uid, token, minutes=minutes)
+                       uid, token, minutes=seconds // 60, hours=hours)
 
 
 def send_email_verification(*, user, uid, token):

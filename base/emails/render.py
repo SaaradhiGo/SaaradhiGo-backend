@@ -77,6 +77,12 @@ def fmt(value, market, tz):
     return '' if value is None else str(value)
 
 
+def first_name(full_name):
+    """The greeting's name: the first word of a full name, never an email or phone ('' when unusable)."""
+    word = (str(full_name or '').split() or [''])[0].strip(',')
+    return '' if '@' in word or any(ch.isdigit() for ch in word) else word[:40]
+
+
 class _Blank(dict):
     def __missing__(self, key):
         return ''
@@ -127,13 +133,20 @@ def render(key, *, country=None, language=None, facts=None, html=True):
     brand = getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo')
     values = {k: fmt(v, market, tz) for k, v in facts.items()}
     values['brand'] = brand
+    values['first_name'] = first_name(values.get('first_name'))
+    # English-only emails (console, receipt body) keep an English greeting and footer too.
+    if language not in STRINGS.get(key, {}) or set(STRINGS[key][language]) <= {'subject'}:
+        common_language = 'en'
+    else:
+        common_language = language
     support = (getattr(settings, 'INTERNAL_SUPPORT_CONTACT', '') if key in STAFF_KEYS else '') or support_text(market)
-    common = _strings('_common', language, {**values, 'support': support})
+    common = _strings('_common', common_language, {**values, 'support': support})
     if 'method' in values:
         values['method'] = common.get(f'method_{values["method"]}', values['method'])
     words = _strings(key, language, values)
     context = {
-        's': words, 'c': common, 'v': values, 'brand': brand, 'market': market, 'language': language,
+        's': words, 'c': common, 'v': values, 'brand': brand, 'market': market, 'language': common_language,
+        'greeting': common['hello'] if values['first_name'] else common['hello_anon'],
         'support_line': (common['support'] if support else common['support_app']) if key in STAFF_KEYS
         else common['support_reply'],
         'grievance_line': (legal_entity.grievance_line(market) if market == 'IN'
@@ -181,6 +194,7 @@ def send(key, *, to, country=None, language=None, facts=None, attachments=None, 
 def send_to_user(key, user, facts=None, *, country=None):
     if not getattr(user, 'email', ''):
         return False, 'no_email'
+    facts = {'first_name': getattr(user, 'full_name', ''), **(facts or {})}
     return send(key, to=user.email, country=country or user_market(user),
                 language=user_language(user), facts=facts)
 

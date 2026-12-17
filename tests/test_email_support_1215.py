@@ -116,4 +116,4 @@ def test_round10_defaults_and_receipt_subject_in_hindi_and_telugu(settings):
     en = render('ride.receipt', country='IN', facts=facts, language='en').subject
     for lang in ('hi', 'te'):
         subject = render('ride.receipt', country='IN', facts=facts, language=lang).subject
-        assert subject != en and facts['receipt_number'] in subject
+        assert subject != en and facts['day'] in subject

@@ -1,6 +1,8 @@
 {% autoescape off %}{% block heading %}{{ s.title }}
 
-{% endblock %}{% block content %}{% endblock %}
+{% endblock %}{{ greeting }}
+
+{% block content %}{% endblock %}
 
 {{ support_line }}{% if grievance_line %}
 {{ grievance_line }}{% endif %}

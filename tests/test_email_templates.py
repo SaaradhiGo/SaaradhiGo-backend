@@ -80,8 +80,8 @@ def test_riders_and_drivers_are_told_to_reply_not_given_an_address(settings):
 @pytest.mark.django_db
 def test_language_follows_the_preference_and_falls_back_to_english():
     assert render('driver.kyc_approved', country='IN', language='hi').subject.startswith('आप')
-    assert 'ఆమోదించబడ్డారు' in render('driver.kyc_approved', country='IN', language='te').text
-    assert render('driver.kyc_approved', country='IN', language='xx').subject.startswith('You are approved')
+    assert 'ఆమోదించబడింది' in render('driver.kyc_approved', country='IN', language='te').text
+    assert render('driver.kyc_approved', country='IN', language='xx').subject.startswith("You're approved")
     # Console emails are English only; a Hindi preference gets English, not a blank.
     assert render('approvals.waiting', country='IN', language='hi',
                   facts=CATALOG['approvals.waiting'].sample('IN')).subject.startswith('Approval waiting')
@@ -171,7 +171,7 @@ def test_a_withdrawal_paid_or_failed_emails_the_driver_after_commit(settings, dj
         w.refresh_from_db()
         w.status = 'failed'
         w.save(update_fields=['status'])
-    assert len(mail.outbox) == 2 and 'did not go through' in mail.outbox[1].subject
+    assert len(mail.outbox) == 2 and "didn't go through" in mail.outbox[1].subject
 
 
 @pytest.mark.django_db
@@ -249,3 +249,106 @@ def test_one_checkers_failed_email_never_skips_the_others(monkeypatch, django_ca
     with django_capture_on_commit_callbacks(execute=True):
         service._email_checkers(row)
     assert tried == [1, 2, 3]
+
+
+# --- 16 Dec (owner): warm, plain wording, greeted by first name --------------------------------
+from string import Formatter  # noqa: E402
+
+from base.emails.render import STAFF_KEYS, first_name  # noqa: E402
+from base.emails.strings import LANGUAGES, STRINGS  # noqa: E402
+
+GREETING = {'en': ('Hi Srini,', 'Hi there,'), 'hi': ('नमस्ते Srini,', 'नमस्ते,'), 'te': ('నమస్కారం Srini,', 'నమస్కారం,')}
+
+
+@pytest.mark.parametrize('full,expected', [
+    ('Srini Mekala', 'Srini'), ('  Asha  ', 'Asha'), ('', ''), (None, ''),
+    ('rider@example.com', ''), ('+919000000001', ''),
+])
+def test_first_name_is_the_first_word_never_an_email_or_phone(full, expected):
+    assert first_name(full) == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('language', LANGUAGES)
+def test_customer_greeting_uses_the_first_name_with_a_fallback(language):
+    named, anon = GREETING[language]
+    facts = {**CATALOG['driver.kyc_approved'].sample('IN'), 'first_name': 'Srini Mekala'}
+    r = render('driver.kyc_approved', country='IN', language=language, facts=facts)
+    assert named in r.text and named in r.html and 'Mekala' not in r.text + r.html
+    r = render('driver.kyc_approved', country='IN', language=language, facts={'first_name': ''})
+    assert anon in r.text and anon in r.html
+
+
+@pytest.mark.django_db
+def test_send_to_user_greets_by_first_name(settings):
+    from types import SimpleNamespace
+
+    from base.emails import send_to_user
+    settings.EMAIL_BACKEND = LOCMEM
+    mail.outbox = []
+    user = SimpleNamespace(email='qa@example.com', full_name='Srini Mekala', country='IN', pk=1)
+    send_to_user('driver.kyc_approved', user, {})
+    assert mail.outbox[0].body.split('\n')[2] == 'Hi Srini,'
+    assert 'Mekala' not in mail.outbox[0].body
+
+
+@pytest.mark.django_db
+def test_password_reset_reads_exactly_as_the_owner_wrote_it(settings):
+    from base.auth_email import send_password_reset
+
+    class _User:
+        email, country, pk, full_name = 'qa@example.com', 'IN', 1, 'Srini Mekala'
+
+    settings.EMAIL_BACKEND = LOCMEM
+    settings.FRONTEND_URL = 'https://app.example.com'
+    settings.PASSWORD_RESET_TIMEOUT = 7200
+    mail.outbox = []
+    assert send_password_reset(user=_User(), uid='u1', token='t1') is True
+    m = mail.outbox[0]
+    assert m.subject == 'Reset your SaaradhiGo password'
+    for line in ('Hi Srini,',
+                 'We received a request to reset your SaaradhiGo password. Tap the button below to choose a new one.',
+                 'This link works once and expires in 2 hours.',
+                 "Didn't ask for this? You can ignore this email; your password stays the same."):
+        assert line in m.body, line
+    assert m.body.index('expires in 2 hours') < m.body.index("Didn't ask for this?")
+    settings.PASSWORD_RESET_TIMEOUT = 1800
+    send_password_reset(user=_User(), uid='u1', token='t1')
+    assert 'expires in 30 minutes' in mail.outbox[1].body
+
+
+def _placeholders(text):
+    return {name for _, name, _, _ in Formatter().parse(text) if name}
+
+
+@pytest.mark.parametrize('key', KEYS)
+def test_every_language_has_every_string_and_every_placeholder_is_supplied(key):
+    table = STRINGS[key]
+    known = ({'brand', 'support', 'first_name'} | set(CATALOG[key].sample('IN')) | set(CATALOG[key].sample('US')))
+    for language, words in table.items():
+        if language != 'en' and set(words) != {'subject'}:
+            assert set(words) == set(table['en']), (key, language)
+        for name, text in words.items():
+            assert _placeholders(text) <= known, (key, language, name)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('key', KEYS)
+@pytest.mark.parametrize('language', LANGUAGES)
+def test_every_key_renders_in_every_language_without_a_raw_placeholder(key, language):
+    for market in ('IN', 'US'):
+        r = render(key, country=market, language=language, facts=CATALOG[key].sample(market))
+        for part in (r.subject, r.text):
+            assert not re.search(r'\{\w+\}|\{\{|\}\}|\{%', part), (key, language, market, part)
+        assert not re.search(r'\{[a-z_]+\}', r.html), (key, language, market)
+        assert r.subject.strip() and r.text.strip()
+
+
+def test_no_customer_email_says_someone_or_talks_like_a_system():
+    for key, table in STRINGS.items():
+        if key in STAFF_KEYS:
+            continue
+        for words in table.values():
+            for text in words.values():
+                for banned in ('Someone', 'account holder', 'the platform', 'transaction', 'values'):
+                    assert banned.lower() not in text.lower(), (key, banned, text)

@@ -1,6 +1,4 @@
-{% extends "emails/base.txt" %}{% block heading %}{% endblock %}{% block content %}{{ s.greeting }}
-
-{{ s.intro }}
+{% extends "emails/base.txt" %}{% block heading %}{% endblock %}{% block content %}{{ s.intro }}
 
 {{ s.receipt_number }}: {{ v.receipt_number }}
 {{ s.trip }}: {{ v.trip_ref }}

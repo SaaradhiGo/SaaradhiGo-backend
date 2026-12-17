@@ -65,7 +65,7 @@ def _customer_for(user, gateway):
 
 
 def create_hold(user, quote_id):
-    """`(hold, None)` or `(None, (code, message))`."""
+    """`(hold, None)` or `(None, (code, message))`; UNPAID_LAST_TRIP adds the refusal's details."""
     from servers.ride import quotes
 
     from .models import CardHold
@@ -73,9 +73,10 @@ def create_hold(user, quote_id):
     quote = quotes.cache.get(quotes.KEY.format(quote_id)) if quote_id else None
     if quote is None or (quote['rider_id'] is not None and quote['rider_id'] != user.id):
         return None, ('QUOTE_EXPIRED', 'This fare has expired. Get a new one.')
-    from .unpaid import UNPAID_CODE, UNPAID_MESSAGE, unpaid_trip_for
-    if unpaid_trip_for(user) is not None:
-        return None, (UNPAID_CODE, UNPAID_MESSAGE)
+    from .unpaid import refusal_for
+    unpaid = refusal_for(user)
+    if unpaid is not None:
+        return None, (unpaid['code'], unpaid['message'], unpaid)
     fare = quote['fare']
     currency = str(fare.get('currency') or '').upper()
     gateway = _gateway()
@@ -175,6 +176,10 @@ def capture_for_trip(trip_id):
     data = gateway.capture_hold(hold.intent_id, amount, reference=f'capture_trip_{trip.id}') if gateway else None
     with transaction.atomic():
         trip = Trip.objects.select_for_update(of=('self',)).select_related('driver_id', 'user_id').get(pk=trip_id)
+        if trip.payment_status == 'completed':
+            # Captured by a concurrent run (the trip-end task, or a booking's paid-check): a second
+            # capture's error must not mark a paid trip failed.
+            return 'captured'
         payment = Payment.objects.select_for_update().filter(trip_id=trip, gateway_order_id=hold.intent_id).first()
         if payment is None:
             payment = Payment.objects.create(trip_id=trip, user_id=trip.user_id, amount_minor=amount,
@@ -347,7 +352,11 @@ def hold_view(request):
 
     hold, err = create_hold(request.user, str(request.data.get('quote_id') or ''))
     if err:
-        return error_response(code=err[0], message=err[1], status=status.HTTP_409_CONFLICT, field='quote_id')
+        response = error_response(code=err[0], message=err[1], status=status.HTTP_409_CONFLICT, field='quote_id')
+        if len(err) > 2:
+            # UNPAID_LAST_TRIP: which trip to pay, and how much (17 Dec).
+            response.data['error']['unpaid'] = err[2]
+        return response
     from base.money import to_major_string
 
     return success_response({
@@ -430,9 +439,9 @@ def pay_unpaid_view(request):
 @permission_classes([IsAuthenticated])
 def unpaid_view(request):
     """GET /payments/unpaid/ -> {unpaid: {trip_id, amount, currency, can_retry_card} | null}."""
-    from .unpaid import UNPAID_MESSAGE, summary, unpaid_trip_for
+    from .unpaid import UNPAID_MESSAGE, blocking_trip_for, summary
 
-    trip = unpaid_trip_for(request.user)
+    trip = blocking_trip_for(request.user)
     return success_response({'unpaid': summary(trip) if trip else None,
                              'message': UNPAID_MESSAGE if trip else ''}, status.HTTP_200_OK)
 

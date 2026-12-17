@@ -671,7 +671,8 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
         from servers.ride import rider_booking as rb
         if rb.phone_required(self.user):
             return {'code': rb.PHONE_REQUIRED, 'message': rb.PHONE_REQUIRED_MESSAGE}
-        # 15 Nov: a rider whose last trip was not paid books again once it is.
+        # 15 Nov / 17 Dec: an unpaid online trip past its grace blocks booking until it is paid
+        # (the gateway is asked first; payments.unpaid.refusal_for).
         from servers.payments.unpaid import refusal_for
         unpaid = refusal_for(self.user)
         if unpaid is not None:

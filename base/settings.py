@@ -1492,6 +1492,9 @@ TRIP_ACCEPT_TIMEOUT_SECONDS=int(os.environ.get("TRIP_ACCEPT_TIMEOUT_SECONDS", "1
 # Zone codes (a city or any parent) where riders may pay by UPI or card, comma-separated. Online
 # payment also needs that country's payment gateway keys; without them only cash is offered.
 ONLINE_PAYMENT_ZONES=os.environ.get("ONLINE_PAYMENT_ZONES", "")
+# 17 Dec: an unpaid online trip blocks booking only once this many minutes have passed since the
+# trip ended or its latest payment attempt (the gateway may still be confirming). payments.unpaid.
+UNPAID_BOOKING_GRACE_MINUTES=int(os.environ.get("UNPAID_BOOKING_GRACE_MINUTES", "15"))
 
 # SaaradhiGo's own support line per country, as JSON: {"IN": "+91...", "US": "+1..."}.
 # Published in app-config (`country.support.phone`); the apps hide the support

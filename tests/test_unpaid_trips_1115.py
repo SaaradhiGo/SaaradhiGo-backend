@@ -68,7 +68,8 @@ def test_the_driver_is_paid_once_for_a_trip_whose_payment_failed(driver):  # noq
     assert rows['unsettled'] == []
 
 
-def test_the_rider_cannot_book_until_it_is_paid(driver):  # noqa: F811
+def test_the_rider_cannot_book_until_it_is_paid(driver, settings):  # noqa: F811
+    settings.UNPAID_BOOKING_GRACE_MINUTES = 0  # the trip just ended: no grace (17 Dec)
     rider = _rider()
     trip = _failed_trip(driver, rider)
     refusal = unpaid.refusal_for(rider)
@@ -93,7 +94,8 @@ def test_a_card_retry_that_succeeds_clears_the_block_and_pays_nothing_twice(driv
     assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
 
 
-def test_a_declined_card_is_retried_on_a_schedule_and_at_most_five_times(driver):  # noqa: F811
+def test_a_declined_card_is_retried_on_a_schedule_and_at_most_five_times(driver, settings):  # noqa: F811
+    settings.UNPAID_BOOKING_GRACE_MINUTES = 0  # the trip just ended: no grace (17 Dec)
     from datetime import timedelta
 
     rider = _rider()
@@ -109,7 +111,8 @@ def test_a_declined_card_is_retried_on_a_schedule_and_at_most_five_times(driver)
     assert unpaid.refusal_for(rider) is not None
 
 
-def test_the_rider_pays_now_from_the_banner(driver):  # noqa: F811
+def test_the_rider_pays_now_from_the_banner(driver, settings):  # noqa: F811
+    settings.UNPAID_BOOKING_GRACE_MINUTES = 0  # the trip just ended: no grace (17 Dec)
     from rest_framework.test import APIClient
 
     rider = _rider()

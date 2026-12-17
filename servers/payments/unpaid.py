@@ -9,7 +9,10 @@
   India's online payments (UPI, cards, netbanking) cannot be charged off-session: the rider pays
   again from the trip, through the existing retry.
 * Until it is paid the rider cannot book: the booking and the card hold are refused with
-  `UNPAID_LAST_TRIP` and "Pay for your last trip".
+  `UNPAID_LAST_TRIP` and "Pay for your last trip" (`refusal_for`). 17 Dec (owner): any unpaid
+  online trip blocks (pending, processing or failed), once `UNPAID_BOOKING_GRACE_MINUTES` have
+  passed since the trip ended or its latest payment attempt, and only after the gateway is asked.
+  SOS, Help, receipts and a trip in progress are never gated here.
 * Repeated failures between the same rider and driver raise a fraud flag for review
   (`fraud.rules.unpaid_pair`). The flag is internal; it blocks nothing.
 
@@ -61,23 +64,38 @@ def unpaid_trip_for(user):
     return unpaid_trips().filter(user_id=user).order_by('-completed_at', '-id').first()
 
 
+def _owed_trips(user):
+    """The rider's completed online trips not yet paid: cash, deferred and platform-funded aside."""
+    from servers.ride.models import Trip
+
+    return (Trip.objects.filter(user_id=user, status_id__status_code='completed',
+                                payment_status__in=OPEN_STATUSES)
+            .exclude(payment_method__in=('cash', 'deferred')).exclude(end_rule='platform_funded'))
+
+
+def _card_trip_q():
+    """A US card trip: charged on the card held at booking, never by checkout."""
+    from .models import CardHold
+
+    return Q(currency='USD') | Q(Exists(CardHold.objects.filter(trip_id=OuterRef('pk'))))
+
+
 def checkout_trips_for(user, limit=20):
     """The rider's completed online trips still to pay by checkout (India), newest first.
 
-    Read-only, for "Pay now": a pending trip counts too (the app closed before checkout). US card
-    trips are charged on the card held at booking (`retry_card`), so they are never listed here."""
-    from servers.ride.models import Trip
-
-    from .models import CardHold
-
+    For "Pay now": a pending trip counts too (the app closed before checkout). US card trips are
+    charged on the card held at booking (`retry_card`), so they are never listed here."""
     if user is None or not getattr(user, 'pk', None):
         return []
-    held = CardHold.objects.filter(trip_id=OuterRef('pk'))
-    trips = (Trip.objects.filter(user_id=user, status_id__status_code='completed',
-                                 payment_status__in=OPEN_STATUSES)
-             .exclude(payment_method__in=('cash', 'deferred')).exclude(end_rule='platform_funded')
-             .exclude(currency='USD').exclude(Exists(held))
-             .order_by('-completed_at', '-id')[:limit])
+    trips = _owed_trips(user).exclude(_card_trip_q()).order_by('-completed_at', '-id')[:limit]
+    return [t for t in trips if amount_due_minor(t) > 0]
+
+
+def card_trips_for(user, limit=20):
+    """The rider's completed US card trips not yet paid (capture failed, or not yet captured)."""
+    if user is None or not getattr(user, 'pk', None):
+        return []
+    trips = _owed_trips(user).filter(_card_trip_q()).order_by('-completed_at', '-id')[:limit]
     return [t for t in trips if amount_due_minor(t) > 0]
 
 
@@ -87,12 +105,93 @@ def amount_due_minor(trip):
     return _payable_minor(trip) or 0
 
 
-def refusal_for(user):
-    """The booking refusal for a rider with an unpaid trip, or None."""
-    trip = unpaid_trip_for(user)
-    if trip is None:
+def grace_minutes():
+    from django.conf import settings
+
+    return int(getattr(settings, 'UNPAID_BOOKING_GRACE_MINUTES', 15))
+
+
+def in_grace(trip, now=None):
+    """True within the grace after the trip ended or its latest payment attempt or order, whichever
+    is later: the gateway may still be confirming that payment."""
+    from django.db.models import Max
+
+    from .models import Payment, PaymentOrder
+
+    now = now or timezone.now()
+    times = [trip.completed_at,
+             Payment.objects.filter(trip_id=trip).aggregate(m=Max('created_at'))['m'],
+             PaymentOrder.objects.filter(payment__trip_id=trip).aggregate(m=Max('created_at'))['m']]
+    times = [t for t in times if t is not None]
+    return bool(times) and now < max(times) + timedelta(minutes=grace_minutes())
+
+
+def blocking_trips_for(user, now=None):
+    """The unpaid trips that stop this rider booking, newest first: every checkout trip (the
+    /payments/unpaid/trips/ list) and every unpaid US card trip, once out of grace. Local only."""
+    trips = checkout_trips_for(user) + card_trips_for(user)
+    trips = [t for t in trips if not in_grace(t, now)]
+    return sorted(trips, key=lambda t: (t.completed_at is not None, t.completed_at, t.id), reverse=True)
+
+
+def _paid_at_gateway(trip):
+    """Ask the gateway before refusing (a webhook may be late). No lock is held while it is asked;
+    any gateway error reads as unpaid, as create-order and retry read it."""
+    try:
+        if _is_card_trip(trip):
+            return _card_captured(trip)
+        from servers.payments.payment_gateways.factory import (
+            country_for_trip, get_payment_gateway_for_payments)
+        from servers.payments.views import _settle_payment_if_paid_at_gateway
+
+        gateway = get_payment_gateway_for_payments(country_for_trip(trip))
+        return bool(_settle_payment_if_paid_at_gateway(trip.id, gateway))
+    except Exception:  # noqa: BLE001 - the block stands; "Pay now" asks the gateway again
+        logger.warning('unpaid trip gateway check failed trip=%s', trip.id, exc_info=True)
+        return False
+
+
+def _card_captured(trip):
+    """US: a hold still waiting for its capture is captured now (what the trip end does); a capture
+    that already failed stays unpaid and is paid by the card retry ("Pay now")."""
+    from .card_hold import capture_for_trip, refresh
+    from .models import CardHold
+
+    if trip.payment_status == 'failed':
+        return False
+    hold = CardHold.objects.filter(trip=trip).first()
+    if hold is not None and hold.status in (CardHold.CREATED, CardHold.AUTHORISED):
+        hold = refresh(hold)
+    if hold is not None and hold.status == CardHold.CAPTURED:
+        # Stripe took the money but this trip never heard: not the rider's debt; ops reconcile it.
+        logger.warning('card trip captured at Stripe but unpaid here trip=%s', trip.id)
+        return True
+    return capture_for_trip(trip.id) == 'captured'
+
+
+def refusal_for(user, *, ask_gateway=True):
+    """The booking refusal for a rider with an unpaid trip, or None. The newest unpaid trip is the
+    one to pay now; `trips` names them all."""
+    trips = blocking_trips_for(user)
+    if ask_gateway:
+        trips = [t for t in trips if not _paid_at_gateway(t)]
+    if not trips:
         return None
-    return {'code': UNPAID_CODE, 'message': UNPAID_MESSAGE, **summary(trip)}
+    from base.money import to_major_string
+
+    first = trips[0]
+    same = [t for t in trips if t.currency == first.currency]
+    return {'code': UNPAID_CODE, 'message': UNPAID_MESSAGE, **summary(first),
+            'trip_ids': [t.id for t in trips],
+            'total_amount': to_major_string(sum(amount_due_minor(t) for t in same), first.currency),
+            'trips': [{'trip_id': t.id, 'amount': to_major_string(amount_due_minor(t), t.currency),
+                       'currency': t.currency} for t in trips]}
+
+
+def blocking_trip_for(user):
+    """The newest trip that blocks booking, without asking the gateway (banners, booking options)."""
+    trips = blocking_trips_for(user)
+    return trips[0] if trips else None
 
 
 def summary(trip):
@@ -100,8 +199,16 @@ def summary(trip):
 
     from .card_hold import _payable_minor
 
+    card = _is_card_trip(trip)
     return {'trip_id': trip.id, 'amount': to_major_string(_payable_minor(trip), trip.currency),
-            'currency': trip.currency, 'can_retry_card': _hold_with_card(trip) is not None}
+            'currency': trip.currency, 'pay_by': 'card' if card else 'checkout',
+            'can_retry_card': card and _hold_with_card(trip) is not None}
+
+
+def _is_card_trip(trip):
+    from .models import CardHold
+
+    return trip.currency == 'USD' or CardHold.objects.filter(trip=trip).exists()
 
 
 def settle_driver(trip):

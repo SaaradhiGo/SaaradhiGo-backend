@@ -13,6 +13,7 @@ name: QA ops
 #   real_emails            the real flows (flows input) for the QA account holding the test inbox, so it shows what users get
 #   qa_tidy_data           realistic place and person names for QA test accounts and the QA fleet owner (labels only)
 #   qa_trip_payments       read-only money state of a QA rider's newest trips (ids, statuses, amounts, methods)
+#   grievance_mail_test    one plain delivery-test email to the grievance officer mailbox, then "bounced" or "no bounce seen" after polling QA logs for up to ~5 min
 #   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
@@ -20,7 +21,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, grievance_mail_test]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -89,7 +90,7 @@ jobs:
           RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'grievance_mail_test'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -145,6 +146,9 @@ jobs:
           RIDER: ${{ inputs.rider }}
           TRIPS: ${{ inputs.trips }}
         run: infra/scripts/qa-trip-payments.sh "$AWS_REGION" "$RIDER" "$TRIPS"
+      - name: Grievance mailbox delivery test (one email to a fixed address; message id and result only)
+        if: inputs.task == 'grievance_mail_test'
+        run: infra/scripts/qa-grievance-mail-test.sh "$AWS_REGION"
       - name: Apply the warm console-email copy (draft, submit, a second login approves; QA only)
         if: inputs.task == 'apply_email_copy'
         run: infra/scripts/qa-apply-email-copy.sh "$AWS_REGION"

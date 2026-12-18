@@ -223,41 +223,52 @@ def create_order(request):
             status=status.HTTP_502_BAD_GATEWAY
         )
 
-    # Create or update Payment record (never a saved-card charge row: each is one Stripe attempt)
-    from servers.payments.unpaid import CHARGE_KIND
-    payment = next((p for p in Payment.objects.filter(trip_id=trip, user_id=request.user).order_by('-created_at')
-                    if (p.gateway_metadata or {}).get('kind') != CHARGE_KIND), None)
-    
-    if payment and payment.status in ['pending', 'processing', 'failed']:
-        # Update existing record
-        payment.amount = amount
-        payment.method = 'online'
-        payment.status = 'processing'
-        payment.payment_gateway = gateway.get_name()
-        payment.gateway_order_id = str(order.get('order_id') or order.get('gateway_order_id', ''))
-        payment.gateway_metadata = order
-        payment.cashfree_order_id = str(order.get('order_id') or order.get('gateway_order_id', ''))
-        payment.cashfree_payment_session_id = order.get('payment_session_id')
-        payment.save()
-    else:
-        # Create new record
-        payment = Payment.objects.create(
-            trip_id=trip,
-            user_id=request.user,
-            amount=amount,
-            method='online',
-            status='processing',
-            payment_gateway=gateway.get_name(),
-            gateway_order_id=str(order.get('order_id') or order.get('gateway_order_id', '')),
-            gateway_metadata=order,
-            cashfree_order_id=str(order.get('order_id') or order.get('gateway_order_id', '')),
-            cashfree_payment_session_id=order.get('payment_session_id'),
-        )
-    # Every order this payment is issued is kept (AUDIT 27.76): a rider who opened checkout twice and
-    # paid the first one is still matched.
-    from servers.payments.orders import remember
+    # Under the trip lock the saved-card charge claim also takes: a charge claimed while the order
+    # was being made wins, and this checkout is not recorded (the order is never paid).
+    with transaction.atomic():
+        Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
+        if _charges(trip).filter(status='pending').exists():
+            return error_response(
+                code='PAYMENT_IN_PROGRESS',
+                message='A card payment for this trip is still being confirmed. Try again in a few minutes.',
+                field='trip_id', issue='Saved-card charge awaiting an answer',
+                status=status.HTTP_409_CONFLICT
+            )
+        # Create or update Payment record (never a saved-card charge row: each is one Stripe attempt)
+        from servers.payments.unpaid import CHARGE_KIND
+        payment = next((p for p in Payment.objects.filter(trip_id=trip, user_id=request.user).order_by('-created_at')
+                        if (p.gateway_metadata or {}).get('kind') != CHARGE_KIND), None)
 
-    remember(payment, payment.gateway_order_id, gateway.get_name())
+        if payment and payment.status in ['pending', 'processing', 'failed']:
+            # Update existing record
+            payment.amount = amount
+            payment.method = 'online'
+            payment.status = 'processing'
+            payment.payment_gateway = gateway.get_name()
+            payment.gateway_order_id = str(order.get('order_id') or order.get('gateway_order_id', ''))
+            payment.gateway_metadata = order
+            payment.cashfree_order_id = str(order.get('order_id') or order.get('gateway_order_id', ''))
+            payment.cashfree_payment_session_id = order.get('payment_session_id')
+            payment.save()
+        else:
+            # Create new record
+            payment = Payment.objects.create(
+                trip_id=trip,
+                user_id=request.user,
+                amount=amount,
+                method='online',
+                status='processing',
+                payment_gateway=gateway.get_name(),
+                gateway_order_id=str(order.get('order_id') or order.get('gateway_order_id', '')),
+                gateway_metadata=order,
+                cashfree_order_id=str(order.get('order_id') or order.get('gateway_order_id', '')),
+                cashfree_payment_session_id=order.get('payment_session_id'),
+            )
+        # Every order this payment is issued is kept (AUDIT 27.76): a rider who opened checkout twice and
+        # paid the first one is still matched.
+        from servers.payments.orders import remember
+
+        remember(payment, payment.gateway_order_id, gateway.get_name())
     logger.info(f"Payment created/updated: {payment}")
 
     # Prepare response based on gateway

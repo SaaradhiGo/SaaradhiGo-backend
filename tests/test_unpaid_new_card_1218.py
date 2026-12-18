@@ -133,3 +133,67 @@ def test_a_held_trip_with_a_soft_decline_still_offers_the_saved_card(world):  # 
     _us_trip(world, status='failed', hold_status=CardHold.FAILED)
     refusal = unpaid.refusal_for(world['rider'])
     assert refusal['new_card_needed'] is False and refusal['can_retry_card'] is True
+
+
+# --- Final review of #420 ---------------------------------------------------------------------------------
+
+@FAKE
+def test_final_2_create_order_rechecks_a_saved_card_charge_under_the_trip_lock(world):  # noqa: F811
+    trip = _no_hold_trip(world)
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value={'error': 'x', 'decline_code': 'x'}):
+        assert capture_for_trip(trip.id) == 'failed'
+    sheet = _Sheet()
+    real = sheet.create_order
+
+    def _claimed_meanwhile(*a, **k):  # the beat claims a saved-card charge while Stripe makes the order
+        Payment.objects.create(trip_id=trip, user_id=world['rider'], amount_minor=1840, method='online',
+                               status='pending', payment_gateway='fake_card',
+                               gateway_metadata={'kind': unpaid.CHARGE_KIND, 'attempt': 2, 'by': 'auto'})
+        return real(*a, **k)
+
+    sheet.create_order = _claimed_meanwhile
+    with mock.patch('servers.payments.views.get_payment_gateway', return_value=sheet):
+        r = _api(world['rider']).post('/api/v1/payments/create-order/', {'trip_id': trip.id}, format='json')
+    assert r.status_code == 409 and r.json()['error']['code'] == 'PAYMENT_IN_PROGRESS'
+    assert not Payment.objects.filter(trip_id=trip, gateway_order_id='pi_sheet_1').exists()
+
+
+def _pending_on_paid_trip(world, hours):  # noqa: F811
+    from test_unpaid_gateway_down_autocharge_1218 import _stale_pending
+
+    trip = _stale_pending(world, hours=hours)
+    Trip.objects.filter(pk=trip.pk).update(payment_status='completed')  # paid another way meanwhile
+    return trip
+
+
+@FAKE
+def test_final_2_sweep_refunds_a_charge_that_landed_on_a_paid_trip(world, django_capture_on_commit_callbacks):  # noqa: F811
+    trip = _pending_on_paid_trip(world, hours=1)
+    refunder = mock.Mock()
+    refunder.create_refund.return_value = {'refund_id': 'rf_1'}
+    with mock.patch.object(FakeCardGateway, 'find_charge', return_value={}), \
+            mock.patch.object(FakeCardGateway, 'list_charge', return_value=_paid()), \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge, \
+            mock.patch('servers.payments.late_paid._gateway', return_value=refunder), \
+            mock.patch('servers.command_centre.services.raise_alert') as alert, \
+            django_capture_on_commit_callbacks(execute=True):
+        unpaid.charge_due_cards()
+    charge.assert_not_called()
+    refunder.create_refund.assert_called_once()
+    assert refunder.create_refund.call_args.kwargs['amount_minor'] == 1840
+    assert 'finance.card_charged_after_paid' in [c.args[0] for c in alert.call_args_list]
+    assert unpaid._charges(trip).get().status == 'refunded'
+
+
+@FAKE
+@pytest.mark.parametrize('hours, alerted', [(1, False), (24, True)])
+def test_final_2_sweep_leaves_an_unanswered_charge_on_a_paid_trip(world, hours, alerted):  # noqa: F811
+    trip = _pending_on_paid_trip(world, hours=hours)
+    with mock.patch.object(FakeCardGateway, 'find_charge', return_value=None), \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge, \
+            mock.patch('servers.command_centre.services.raise_alert') as alert:
+        unpaid.charge_due_cards()
+    charge.assert_not_called()
+    assert unpaid._charges(trip).get().status == 'pending'
+    kinds = [c.args[0] for c in alert.call_args_list]
+    assert ('finance.card_charge_unconfirmed' in kinds) is alerted

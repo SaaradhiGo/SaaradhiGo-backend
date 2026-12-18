@@ -159,6 +159,21 @@ class StripeGateway(BasePaymentGateway):
             return {'error': stripe.error_text(data), 'conflict': True}
         return data if code == 200 else _refused(code, data)
 
+    def find_charge(self, reference):
+        """The off-session charge made with metadata charge_ref=`reference`: the intent, {} when
+        Stripe has none, None when Stripe does not answer."""
+        if not self or not reference:
+            return None
+        try:
+            code, data = stripe.request('GET', '/payment_intents/search',
+                                        params={'query': f"metadata['charge_ref']:'{reference}'"})
+        except stripe.StripeTransportError:
+            return None
+        if code != 200:
+            return None
+        found = data.get('data') or []
+        return next((i for i in found if i.get('status') == 'succeeded'), found[0] if found else {})
+
     def _intent(self, intent_id):
         try:
             code, data = stripe.request('GET', f'/payment_intents/{intent_id}')

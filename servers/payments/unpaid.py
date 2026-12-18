@@ -405,9 +405,11 @@ def retry_card(trip, *, now=None, by_rider=False, resend_only=False):
 
     now = now or timezone.now()
     gateway = _gateway()
-    if gateway is None:
-        return 'no_card'
+    if gateway is None or trip.currency != 'USD':
+        return 'no_card'  # US card trips only: an India trip is never charged to a card
     row = _pending_charge(trip)
+    if row is not None and now - row.created_at >= timedelta(hours=STALE_CHARGE_HOURS):
+        return _settle_stale_charge(trip, row, gateway)
     if row is None:
         if resend_only:
             return 'not_due'
@@ -425,13 +427,54 @@ def retry_card(trip, *, now=None, by_rider=False, resend_only=False):
         if row is None:
             return result
     meta = row.gateway_metadata
+    ref = _charge_ref(trip, row)
     data = gateway.charge_saved(meta['customer_id'], meta['payment_method_id'], row.amount_minor,
-                                currency=trip.currency, reference=f'trip_charge_{trip.id}_{meta["attempt"]}',
-                                metadata={'trip_id': trip.id, 'kind': 'unpaid_trip'})
+                                currency=trip.currency, reference=ref,
+                                metadata={'trip_id': trip.id, 'kind': 'unpaid_trip', 'charge_ref': ref})
     if unclear(data):
         logger.warning('unpaid trip card charge unanswered trip=%s attempt=%s', trip.id, meta['attempt'])
         return 'in_progress'
     return _record_answer(trip, row.pk, data)
+
+
+#: Stripe keeps an idempotency key for 24 hours: a charge still unanswered this long is looked up
+#: at Stripe instead of being sent again (a resend would be a new charge).
+STALE_CHARGE_HOURS = 23
+
+
+def _charge_ref(trip, row):
+    return f'trip_charge_{trip.id}_{row.gateway_metadata["attempt"]}'
+
+
+def _settle_stale_charge(trip, row, gateway):
+    """A charge with no clear answer for a day: paid if Stripe has it, closed as failed if Stripe has
+    none (the next attempt follows the usual limits), and left alone with a Finance alert if Stripe
+    cannot say."""
+    found = gateway.find_charge(_charge_ref(trip, row))
+    if found is None:
+        _alert(trip, 'FINANCE_CARD_CHARGE_UNCONFIRMED', row.amount_minor,
+               f'card charge unconfirmed for a day (attempt {row.gateway_metadata["attempt"]})')
+        return 'in_progress'
+    if found.get('status') == 'processing':
+        return 'in_progress'
+    return _record_answer(trip, row.pk, found or {'decline_code': 'not_found'})
+
+
+def _alert(trip, kind, amount_minor, what):
+    """One critical Finance alert per trip and kind (raise_alert keeps one open per source)."""
+    from base import refs
+    from base.money import to_major_string
+    from servers.command_centre import models as cc
+    from servers.command_centre.services import raise_alert
+    from servers.payments.unsettled import city_node_of
+
+    city = city_node_of(trip)
+    logger.error('%s trip=%s amount_minor=%s', what, trip.id, amount_minor)
+    raise_alert(getattr(cc, kind), severity=cc.CRITICAL,
+                title=f'{refs.trip_ref(trip)}: {what}, {to_major_string(amount_minor, trip.currency)}'[:200],
+                payload={'trip_id': trip.id, 'amount_minor': amount_minor, 'currency': trip.currency,
+                         'city': city.code if city is not None else None},
+                source_type='card_charge', source_id=trip.id, city=city)
 
 
 def _pending_charge(trip):
@@ -497,9 +540,10 @@ def _record_answer(trip, row_id, data):
             row.save(update_fields=['status', 'gateway_metadata'])
             logger.warning('unpaid trip card charge declined trip=%s attempt=%s', trip.id, attempt)
             return 'declined'
-        if trip.payment_status == 'completed':
-            logger.error('unpaid trip charged after it was paid trip=%s attempt=%s', trip.id, attempt)
+        late = trip.payment_status == 'completed'
         _record_charge(trip, row, data)
+    if late:  # paid another way meanwhile: recorded, never refunded automatically
+        _alert(trip, 'FINANCE_CARD_CHARGED_AFTER_PAID', row.amount_minor, 'card charged after the trip was paid')
     logger.info('unpaid trip paid on card charge trip=%s attempt=%s', trip.id, attempt)
     return 'paid'
 

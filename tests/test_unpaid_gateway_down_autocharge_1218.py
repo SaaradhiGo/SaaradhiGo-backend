@@ -386,3 +386,94 @@ def test_review_7_a_known_unpaid_card_trip_blocks_the_socket_without_stripe(worl
         refusal = _booking_refusal(world['rider'])
     assert refusal['trip_id'] == trip.id and refusal['pay_by'] == 'card'
     assert not any(call.called for call in stripe.values())
+
+
+# --- Re-review of #418 ----------------------------------------------------------------------------------
+
+UNKNOWN = {'error': 'api_error', 'unknown': True}
+
+
+def _stale_pending(world, *, hours=24):  # noqa: F811
+    """A no-hold trip whose first charge got no clear answer `hours` ago."""
+    trip = _no_hold_trip(world)
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=UNKNOWN):
+        assert capture_for_trip(trip.id) == 'in_progress'
+    Payment.objects.filter(pk=unpaid._charges(trip).get().pk).update(
+        created_at=timezone.now() - timedelta(hours=hours))
+    return trip
+
+
+@FAKE
+def test_rereview_1_a_stale_charge_found_paid_at_stripe_is_recorded_not_resent(world):  # noqa: F811
+    trip = _stale_pending(world)
+    with mock.patch.object(FakeCardGateway, 'find_charge', create=True, return_value=_paid()) as find, \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge:
+        assert unpaid.retry_card(trip) == 'paid'
+    find.assert_called_once_with(f'trip_charge_{trip.id}_1')
+    charge.assert_not_called()
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'completed'
+
+
+@FAKE
+def test_rereview_1_a_stale_charge_stripe_never_made_allows_the_one_retry(world):  # noqa: F811
+    trip = _stale_pending(world)
+    with mock.patch.object(FakeCardGateway, 'find_charge', create=True, return_value={}), \
+            mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as charge:
+        assert unpaid.retry_card(trip) == 'declined'          # the lost attempt is closed
+        assert unpaid.retry_card(trip) == 'paid'              # the one retry, under a new key
+    assert [c.kwargs['reference'] for c in charge.call_args_list] == [f'trip_charge_{trip.id}_2']
+    assert unpaid._charges(trip).filter(status='failed').count() == 1
+
+
+@FAKE
+def test_rereview_1_a_stale_charge_stripe_cannot_look_up_alerts_finance_and_waits(world):  # noqa: F811
+    trip = _stale_pending(world)
+    with mock.patch.object(FakeCardGateway, 'find_charge', create=True, return_value=None), \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge, \
+            mock.patch('servers.command_centre.services.raise_alert') as alert:
+        assert unpaid.retry_card(trip) == 'in_progress'
+    charge.assert_not_called()
+    assert alert.call_args.args[0] == 'finance.card_charge_unconfirmed'
+    assert alert.call_args.kwargs['severity'] == 'critical' and alert.call_args.kwargs['source_id'] == trip.id
+    assert unpaid._charges(trip).get().status == 'pending'
+
+
+@pytest.mark.parametrize('answer, found', [
+    ((200, {'data': [{'id': 'pi_1', 'status': 'succeeded'}]}), {'id': 'pi_1', 'status': 'succeeded'}),
+    ((200, {'data': []}), {}),
+    ((500, {'error': {'type': 'api_error'}}), None),
+])
+def test_rereview_1_stripe_looks_a_charge_up_by_its_reference(answer, found):
+    from integrations.payments.stripe import StripeGateway
+
+    with mock.patch('integrations.payments.stripe.stripe.request', return_value=answer) as rq, \
+            mock.patch.object(StripeGateway, '__bool__', return_value=True):
+        assert StripeGateway().find_charge('trip_charge_7_1') == found
+    assert rq.call_args.args[:2] == ('GET', '/payment_intents/search')
+    assert rq.call_args.kwargs['params'] == {'query': "metadata['charge_ref']:'trip_charge_7_1'"}
+
+
+@FAKE
+def test_rereview_2_a_charge_on_a_trip_already_paid_raises_a_critical_alert(world):  # noqa: F811
+    trip = _no_hold_trip(world)
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=UNKNOWN):
+        assert capture_for_trip(trip.id) == 'in_progress'
+    Trip.objects.filter(pk=trip.pk).update(payment_status='completed')  # paid another way meanwhile
+    row = unpaid._charges(trip).get()
+    with mock.patch('servers.command_centre.services.raise_alert') as alert:
+        assert unpaid._record_answer(trip, row.pk, _paid()) == 'paid'
+    assert alert.call_args.args[0] == 'finance.card_charged_after_paid'
+    assert alert.call_args.kwargs['severity'] == 'critical'
+    assert alert.call_args.kwargs['payload']['amount_minor'] == 1840
+    assert alert.call_args.kwargs['payload']['trip_id'] == trip.id
+
+
+@FAKE
+def test_rereview_3_an_india_trip_is_never_charged_to_a_card(world):  # noqa: F811
+    trip = _us_trip(world, status='failed', hold_status=CardHold.FAILED)
+    Trip.objects.filter(pk=trip.pk).update(currency='INR')
+    trip.refresh_from_db()
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as charge:
+        assert unpaid.retry_card(trip) == 'no_card'
+        assert unpaid.retry_card(trip, by_rider=True) == 'no_card'
+    charge.assert_not_called()

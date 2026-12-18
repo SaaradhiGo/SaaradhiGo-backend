@@ -22,7 +22,8 @@ def _rider(n=1):
     return User.objects.create_user(phone_number=f'+91970011{n:04d}', role='rider')
 
 
-def _failed_trip(driver, rider, *, method='card', fare='240', card=True, payment_failed=True):  # noqa: F811
+def _failed_trip(driver, rider, *, method='card', fare='240', card=True, payment_failed=True,  # noqa: F811
+                 currency=None):
     status, _ = TripStatus.objects.get_or_create(status_code='completed')
     t = Trip.objects.create(
         user_id=rider, status_id=status, pickup_lat=LAT, pickup_long=LNG, destination_lat=LAT,
@@ -32,6 +33,9 @@ def _failed_trip(driver, rider, *, method='card', fare='240', card=True, payment
     t.completed_at = timezone.now()
     t.payment_status = 'failed' if card else 'pending'
     t.save(update_fields=['driver_id', 'completed_at', 'payment_status'])
+    if currency:  # only a US trip is charged to a saved card (18 Dec)
+        Trip.objects.filter(pk=t.pk).update(currency=currency)
+        t.refresh_from_db()
     if payment_failed:
         Payment.objects.create(trip_id=t, user_id=rider, amount=Decimal(fare), method='online',
                                status='failed', gateway_order_id=f'pi_{t.id}')
@@ -86,7 +90,7 @@ def test_the_rider_cannot_book_until_it_is_paid(driver, settings):  # noqa: F811
 
 def test_a_card_retry_that_succeeds_clears_the_block_and_pays_nothing_twice(driver):  # noqa: F811
     rider = _rider()
-    trip = _failed_trip(driver, rider)
+    trip = _failed_trip(driver, rider, currency='USD')
     card = _Card(ok=True)
     with mock.patch('servers.payments.card_hold._gateway', return_value=card):
         unpaid.sweep()
@@ -102,7 +106,7 @@ def test_a_declined_card_is_retried_once_then_left_to_the_rider(driver, settings
     from datetime import timedelta
 
     rider = _rider()
-    trip = _failed_trip(driver, rider)
+    trip = _failed_trip(driver, rider, currency='USD')
     card = _Card(ok=False)
     now = timezone.now()
     with mock.patch('servers.payments.card_hold._gateway', return_value=card):
@@ -119,7 +123,7 @@ def test_the_rider_pays_now_from_the_banner(driver, settings):  # noqa: F811
     from rest_framework.test import APIClient
 
     rider = _rider()
-    _failed_trip(driver, rider)
+    _failed_trip(driver, rider, currency='USD')
     client = APIClient()
     client.force_authenticate(user=rider)
     body = client.get('/api/v1/payments/unpaid/').json()

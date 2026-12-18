@@ -18,6 +18,8 @@ from django.core.management.base import BaseCommand, CommandError
 TEST_DOMAIN = '@saaradhigo.test'
 CLASSES = ('auto', 'mini')
 MAX_MINUTES = 30
+#: Every driver this tool put online, so --clear takes exactly those offline.
+PLACED_KEY = 'qa:drivers_nearby:placed'
 #: Ring around the point, metres: close enough to sit inside any pickup radius.
 BASE_RADIUS_M = 200
 RING_STEP_M = 120
@@ -46,12 +48,15 @@ class Command(BaseCommand):
 
         if rc.redis_client is None:
             raise CommandError('Redis is not available.')
-        drivers = self._drivers(max(1, min(int(per_class), 5)))
         if clear:
-            for driver, _vtype in drivers:
-                rc.remove_driver(driver.id)
-            self.stdout.write(f'qa_drivers_nearby: cleared {len(drivers)} driver(s)')
+            ids = sorted(int(i) for i in rc.redis_client.smembers(PLACED_KEY) or [])
+            for driver_id in ids:
+                rc.remove_driver(driver_id)
+            rc.redis_client.delete(PLACED_KEY)
+            self.stdout.write(f'qa_drivers_nearby: cleared {len(ids)} driver(s)')
             return
+        drivers = self._drivers(max(1, min(int(per_class), 5)))
+        ours = {int(i) for i in rc.redis_client.smembers(PLACED_KEY) or []}
         if lat is None or lng is None:
             raise CommandError('--lat and --lng are required.')
         ok, error = rc._validate_coordinates(lng, lat)
@@ -61,6 +66,10 @@ class Command(BaseCommand):
 
         placed = {c: 0 for c in CLASSES}
         for i, (driver, vtype) in enumerate(drivers):
+            if driver.id not in ours and rc.redis_client.exists(f'{rc.HEARTBEAT_PREFIX}{driver.id}'):
+                # A tester's emulator, say: never move or expire a live driver.
+                self.stdout.write(f'driver {driver.id} class={vtype} skipped (already online)')
+                continue
             if self._busy(rc, driver.id):
                 self.stdout.write(f'driver {driver.id} class={vtype} skipped (on a trip)')
                 continue
@@ -69,6 +78,8 @@ class Command(BaseCommand):
             # The geo entry counts only while this heartbeat lives, so it is also the expiry.
             rc.redis_client.setex(f'{rc.HEARTBEAT_PREFIX}{driver.id}', ttl, '1')
             rc.redis_client.setex(f'{rc.VEHICLE_TYPE_PREFIX}{driver.id}', rc.VEHICLE_TYPE_TTL_SECONDS, vtype)
+            rc.redis_client.sadd(PLACED_KEY, driver.id)
+            rc.redis_client.expire(PLACED_KEY, ttl)
             placed[vtype] += 1
             self.stdout.write(f'driver {driver.id} class={vtype} online for {ttl // 60} min')
         summary = ', '.join(f'{c}={n}' for c, n in placed.items())

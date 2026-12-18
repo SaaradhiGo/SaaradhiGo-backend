@@ -29,6 +29,9 @@ from django.db import transaction
 
 TEST_DOMAIN = '@saaradhigo.test'
 CLASSES = ('auto', 'mini')
+#: The VehicleType each class is priced and matched under: the rider's Mini is 'hatchback'.
+DB_TYPE = {'auto': 'auto', 'mini': 'hatchback'}
+CLASS_OF = {db: c for c, db in DB_TYPE.items()}
 #: The tester's own emulator login: never given or changed by --ensure-vehicles.
 RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
 #: What --ensure-vehicles creates: (brand, model, colour, year, seats, plate series).
@@ -105,10 +108,11 @@ class Command(BaseCommand):
                 self.stdout.write(f'driver {driver.id} class={vtype} skipped (on a trip)')
                 continue
             d_lat, d_lng = _offset(lat, lng, BASE_RADIUS_M + RING_STEP_M * (i // 4), (i * 90 + 45) % 360)
-            rc.redis_client.geoadd(rc.geo_key_for(vtype), [d_lng, d_lat, f'driver:{driver.id}:{vtype}'])
+            db = DB_TYPE[vtype]
+            rc.redis_client.geoadd(rc.geo_key_for(db), [d_lng, d_lat, f'driver:{driver.id}:{db}'])
             # The geo entry counts only while this heartbeat lives, so it is also the expiry.
             rc.redis_client.setex(f'{rc.HEARTBEAT_PREFIX}{driver.id}', ttl, '1')
-            rc.redis_client.setex(f'{rc.VEHICLE_TYPE_PREFIX}{driver.id}', rc.VEHICLE_TYPE_TTL_SECONDS, vtype)
+            rc.redis_client.setex(f'{rc.VEHICLE_TYPE_PREFIX}{driver.id}', rc.VEHICLE_TYPE_TTL_SECONDS, db)
             rc.redis_client.sadd(PLACED_KEY, driver.id)
             rc.redis_client.expire(PLACED_KEY, ttl)
             placed[vtype] += 1
@@ -126,10 +130,16 @@ class Command(BaseCommand):
         test = (Driver.objects.filter(user_id__email__iendswith=TEST_DOMAIN, user_id__is_staff=False,
                                       user_id__is_superuser=False, approved=True)
                 .exclude(status='blocked').exclude(user_id__email__iexact=RESERVED_EMAIL))
+        # 18 Dec: an earlier version filed Mini under a stray 'mini' type no rider product uses.
+        stray = Vehicle.objects.filter(vehicle_type_id__type__iexact='mini', is_seed=True,
+                                       driver_id__user_id__email__iendswith=TEST_DOMAIN)
+        if stray.exists():
+            vt, _ = VehicleType.objects.get_or_create(type=DB_TYPE['mini'])
+            self.stdout.write(f'qa_drivers_nearby: {stray.update(vehicle_type_id=vt)} test vehicle(s) moved to Mini')
         taken = set()
         for vtype in CLASSES:
             have = list(test.filter(active_vehicle__status='active',
-                                    active_vehicle__vehicle_type_id__type__iexact=vtype)
+                                    active_vehicle__vehicle_type_id__type__iexact=DB_TYPE[vtype])
                         .select_related('active_vehicle').order_by('id'))
             ready = 0
             for d in have:
@@ -140,7 +150,7 @@ class Command(BaseCommand):
                 ready += 1
             created = activated = 0
             if ready < per_class:
-                vt, _ = VehicleType.objects.get_or_create(type=vtype)
+                vt, _ = VehicleType.objects.get_or_create(type=DB_TYPE[vtype])
                 spare = (test.exclude(id__in=taken).exclude(active_vehicle__status='active')
                          .exclude(vehicle__status='active').distinct().order_by('id'))
                 for d in spare:
@@ -238,13 +248,13 @@ class Command(BaseCommand):
         qs = (Driver.objects
               .filter(user_id__email__iendswith=TEST_DOMAIN, user_id__is_staff=False,
                       user_id__is_superuser=False, approved=True,
-                      active_vehicle__vehicle_type_id__type__in=CLASSES)
+                      active_vehicle__vehicle_type_id__type__in=list(DB_TYPE.values()))
               .exclude(status='blocked')
               .select_related('active_vehicle__vehicle_type_id').order_by('id'))
         picked, count = [], {c: 0 for c in CLASSES}
         for d in qs:
-            vtype = d.active_vehicle.vehicle_type_id.type.strip().lower()
-            if count[vtype] < per_class:
+            vtype = CLASS_OF.get(d.active_vehicle.vehicle_type_id.type.strip().lower())
+            if vtype and count[vtype] < per_class:
                 count[vtype] += 1
                 picked.append((d, vtype))
         return picked

@@ -15,7 +15,9 @@ class (auto, mini) each have an ACTIVE, APPROVED vehicle of that class: a driver
 one is only approved if needed; otherwise a test driver with no active vehicle (never qa.driver1,
 never a non-test, staff or blocked driver) gets an inactive vehicle of the class re-activated, or a
 new one (TS09 plate; Bajaj RE auto, Maruti Suzuki Celerio mini). Safe to rerun: nothing changes
-once the counts are met. With no --lat/--lng it only does this and stops.
+once the counts are met. If still short, it creates dedicated drivers qa.auto1/qa.auto2/qa.mini1/qa.mini2 (approved, KYC
+approved, Hyderabad home city, unusable password, fake +9190002 phone), reusing the seed helper.
+With no --lat/--lng it only does this and stops.
 """
 import math
 
@@ -32,6 +34,11 @@ RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
 NEW_VEHICLE = {
     'auto': ('Bajaj', 'RE', 'Yellow', 2022, 3, 'TS09EA'),
     'mini': ('Maruti Suzuki', 'Celerio', 'White', 2022, 4, 'TS09EM'),
+}
+#: Dedicated drivers created when the shared ones fall short (names are fictional).
+NEW_DRIVER_NAMES = {
+    'auto': ('Ravi Teja Goud', 'Suresh Babu Naidu', 'Mahesh Yadav', 'Venkat Reddy', 'Anil Kumar Varma'),
+    'mini': ('Srinivas Rao', 'Kiran Kumar Reddy', 'Prasad Chowdary', 'Naveen Goud', 'Rajesh Naik'),
 }
 MAX_MINUTES = 30
 #: Every driver this tool put online, so --clear takes exactly those offline.
@@ -155,8 +162,46 @@ class Command(BaseCommand):
                     taken.add(d.id)
                     ready += 1
                     self.stdout.write(f'qa_drivers_nearby: driver {d.id} now has active {vtype} vehicle {vehicle.id}')
+            if ready < per_class:
+                ready, created = self._create_dedicated(vtype, vt, per_class, ready, created)
             self.stdout.write(f'qa_drivers_nearby: ensure {vtype}: ready={ready} created={created} '
                               f'activated={activated}' + ('' if ready >= per_class else f' (short of {per_class})'))
+
+    def _create_dedicated(self, vtype, vt, per_class, ready, created):
+        """Create the missing dedicated test drivers (never touches an existing account)."""
+        from base.seeding import get_or_create_account
+        from servers.admin_access.models import GeoNode
+        from servers.driver.models import Driver, Vehicle
+
+        User = get_user_model()
+        city = GeoNode.objects.filter(code='IN-TG-HYD').first()
+        digit = CLASSES.index(vtype) + 1
+        brand, model, colour, year, seats, series = NEW_VEHICLE[vtype]
+        for n in range(1, per_class + 1):
+            if ready >= per_class:
+                break
+            email = f'qa.{vtype}{n}{TEST_DOMAIN}'
+            if User.objects.filter(email__iexact=email).exists():
+                continue
+            phone = f'+91900020{digit}{n:03d}'
+            with transaction.atomic():
+                user, made = get_or_create_account(
+                    User, lookup={'phone_number': phone},
+                    defaults={'username': phone, 'email': email, 'role': 'driver',
+                              'full_name': NEW_DRIVER_NAMES[vtype][(n - 1) % 5], 'city': 'Hyderabad'})
+                if not made:
+                    continue
+                driver = Driver.objects.create(user_id=user, approved=True, doc_status='approved',
+                                               status='off', home_city=city)
+                vehicle = Vehicle.objects.create(
+                    driver_id=driver, vehicle_type_id=vt, vehicle_number=f'{series}{driver.id:04d}'[:20],
+                    brand=brand, model=model, color=colour, year=year, capacity=seats,
+                    status='active', approval_status='approved', is_seed=True)
+                Driver.objects.filter(pk=driver.pk).update(active_vehicle=vehicle)
+            ready += 1
+            created += 1
+            self.stdout.write(f'qa_drivers_nearby: created driver {driver.id} with active {vtype} vehicle {vehicle.id}')
+        return ready, created
 
     @staticmethod
     def _busy(rc, driver_id):

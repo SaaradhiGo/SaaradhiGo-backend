@@ -226,3 +226,46 @@ def test_ensure_vehicles_reactivates_an_inactive_one_instead_of_adding(qa, capsy
     call_command('qa_drivers_nearby', ensure_vehicles=True)
     assert Vehicle.objects.filter(driver_id=d).count() == 1
     assert _active(d).vehicle_type_id.type == 'auto'
+
+
+# dedicated drivers ---------------------------------------------------------------------------
+
+def test_ensure_vehicles_creates_the_four_dedicated_drivers_when_short(qa, capsys):
+    from servers.admin_access.models import GeoNode
+    shared = _driver(1, 'sedan', email='qa.driver6@saaradhigo.test')
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    out = capsys.readouterr().out
+    assert 'ensure auto: ready=2 created=2' in out and 'ensure mini: ready=2 created=2' in out
+    assert '@' not in out and '+91' not in out
+    made = Driver.objects.filter(user_id__email__regex=r'^qa\.(auto|mini)[12]@saaradhigo\.test$')
+    assert made.count() == 4
+    for d in made:
+        assert d.approved and d.doc_status == 'approved' and d.status != 'blocked'
+        assert not d.user_id.has_usable_password() and d.user_id.role == 'driver'
+        assert d.active_vehicle.status == 'active' and d.active_vehicle.approval_status == 'approved'
+        assert d.active_vehicle.vehicle_type_id.type in ('auto', 'mini')
+    assert GeoNode.objects.filter(code='IN-TG-HYD').exists() or all(d.home_city_id is None for d in made)
+    # shared driver untouched
+    assert _active(shared).vehicle_type_id.type == 'sedan'
+    assert Vehicle.objects.filter(driver_id=shared).count() == 1
+
+
+def test_dedicated_drivers_are_idempotent_and_counted_nearby(qa, capsys):
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    capsys.readouterr()
+    before = (User.objects.count(), Driver.objects.count(), Vehicle.objects.count())
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    out = capsys.readouterr().out
+    assert 'created=0 activated=0' in out
+    assert before == (User.objects.count(), Driver.objects.count(), Vehicle.objects.count())
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    assert 'placed auto=2, mini=2' in capsys.readouterr().out
+    assert pickup_eta(LAT, LNG, 'auto')[1] is True and pickup_eta(LAT, LNG, 'mini')[1] is True
+
+
+def test_dedicated_drivers_not_created_outside_qa(settings):
+    settings.IS_PRODUCTION = True
+    settings.ENVIRONMENT = 'qa'
+    with pytest.raises(CommandError, match='QA only'):
+        call_command('qa_drivers_nearby', ensure_vehicles=True)
+    assert not User.objects.filter(email__iendswith='@saaradhigo.test').exists()

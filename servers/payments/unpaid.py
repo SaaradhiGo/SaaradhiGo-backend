@@ -309,9 +309,12 @@ def summary(trip):
     from .card_hold import _payable_minor
 
     card = _is_card_trip(trip)
+    # A card refused outright (lost, stolen...) is never offered again: "Use another card" instead.
+    new_card = card and _hard_declined(trip)
     return {'trip_id': trip.id, 'amount': to_major_string(_payable_minor(trip), trip.currency),
             'currency': trip.currency, 'pay_by': 'card' if card else 'checkout',
-            'can_retry_card': card and _hold_with_card(trip) is not None}
+            'can_retry_card': card and not new_card and _hold_with_card(trip) is not None,
+            'new_card_needed': new_card}
 
 
 def _is_card_trip(trip):
@@ -383,6 +386,19 @@ def _hard_declined(trip):
     return any((m or {}).get('decline_code') in HARD_DECLINES for m in metas)
 
 
+def _checkout_open(trip):
+    """The rider opened checkout for this trip within the hour ("Use another card"): no automatic
+    charge races it."""
+    from .models import Payment
+
+    # In Python: excluding a JSON key also drops rows without the key on some databases.
+    rows = (Payment.objects.filter(trip_id=trip, status__in=('pending', 'processing'),
+                                   created_at__gte=timezone.now() - timedelta(hours=1))
+            .exclude(gateway_order_id__isnull=True).exclude(gateway_order_id='')
+            .values_list('gateway_metadata', flat=True))
+    return any((m or {}).get('kind') != CHARGE_KIND for m in rows)
+
+
 #: Never charged to a card automatically: the rider chose to pay another way.
 NOT_CARD_METHODS = ('cash', 'deferred', 'wallet')
 
@@ -446,15 +462,35 @@ def _charge_ref(trip, row):
     return f'trip_charge_{trip.id}_{row.gateway_metadata["attempt"]}'
 
 
+def _look_up(trip, row, gateway):
+    """Stripe's intent for this row's charge: search, then the customer's list (search lags); {} when
+    neither has it, None when Stripe does not answer."""
+    ref = _charge_ref(trip, row)
+    found = gateway.find_charge(ref)
+    if found == {}:
+        since = int((row.created_at - timedelta(minutes=5)).timestamp())
+        found = gateway.list_charge(row.gateway_metadata.get('customer_id'), since, ref)
+    return found
+
+
+def _settle_on_paid_trip(trip, row, gateway, now):
+    """A pending charge on a trip paid another way: refunded in full if it went through, closed if
+    Stripe never made it (after a day), left alone otherwise, with a Finance alert after a day."""
+    found = _look_up(trip, row, gateway)
+    stale = now - row.created_at >= timedelta(hours=STALE_CHARGE_HOURS)
+    if found is None or (found == {} and not stale) or (found or {}).get('status') == 'processing':
+        if found is None and stale:
+            _alert(trip, 'FINANCE_CARD_CHARGE_UNCONFIRMED', row.amount_minor,
+                   f'card charge unconfirmed for a day (attempt {row.gateway_metadata["attempt"]})')
+        return 'in_progress'
+    return _record_answer(trip, row.pk, found or {'decline_code': 'not_found'}, refund_late=True)
+
+
 def _settle_stale_charge(trip, row, gateway):
     """A charge with no clear answer for a day: paid if Stripe has it, closed as failed if Stripe has
     none (the next attempt follows the usual limits), and left alone with a Finance alert if Stripe
     cannot say."""
-    ref = _charge_ref(trip, row)
-    found = gateway.find_charge(ref)
-    if found == {}:  # search lags; the customer's list is the proof before closing
-        since = int((row.created_at - timedelta(minutes=5)).timestamp())
-        found = gateway.list_charge(row.gateway_metadata.get('customer_id'), since, ref)
+    found = _look_up(trip, row, gateway)
     if found is None:
         _alert(trip, 'FINANCE_CARD_CHARGE_UNCONFIRMED', row.amount_minor,
                f'card charge unconfirmed for a day (attempt {row.gateway_metadata["attempt"]})')
@@ -489,7 +525,9 @@ def _may_charge(trip, now, by_rider):
     """None when a new charge may be made, else why not ('paid', 'not_due' or 'no_card')."""
     if _trip_paid(trip):
         return 'paid'
-    if not by_rider and ((trip.payment_method or '').lower() in NOT_CARD_METHODS or _hard_declined(trip)):
+    if _hard_declined(trip):
+        return 'new_card' if by_rider else 'not_due'
+    if not by_rider and ((trip.payment_method or '').lower() in NOT_CARD_METHODS or _checkout_open(trip)):
         return 'not_due'
     if not _due(list(_charges(trip).filter(status='failed').order_by('id')), now, by_rider):
         return 'not_due'
@@ -526,8 +564,9 @@ def _claim_charge(trip, now, by_rider, hold, gateway):
     return row, None
 
 
-def _record_answer(trip, row_id, data):
-    """Stripe answered the charge in `row_id`: record it under the trip lock, once."""
+def _record_answer(trip, row_id, data, *, refund_late=False):
+    """Stripe answered the charge in `row_id`: record it under the trip lock, once. With
+    `refund_late`, a charge that went through after the trip was paid is refunded (AUDIT 27.75)."""
     from servers.ride.models import Trip
 
     from .models import Payment
@@ -545,11 +584,28 @@ def _record_answer(trip, row_id, data):
             logger.warning('unpaid trip card charge declined trip=%s attempt=%s', trip.id, attempt)
             return 'declined'
         late = trip.payment_status == 'completed'
-        _record_charge(trip, row, data)
-    if late:  # paid another way meanwhile: recorded, never refunded automatically
-        _alert(trip, 'FINANCE_CARD_CHARGED_AFTER_PAID', row.amount_minor, 'card charged after the trip was paid')
+        if late and refund_late:
+            _refund_late_charge(row, data)
+        else:
+            _record_charge(trip, row, data)
+    if late:  # paid another way meanwhile: never kept silently
+        _alert(trip, 'FINANCE_CARD_CHARGED_AFTER_PAID', row.amount_minor,
+               'card charged after the trip was paid' + ('; refunding' if refund_late else ''))
     logger.info('unpaid trip paid on card charge trip=%s attempt=%s', trip.id, attempt)
     return 'paid'
+
+
+def _refund_late_charge(row, data):
+    """Inside the trip lock: the row never stands for the trip; the late-paid path refunds the
+    charge in full after the commit and tracks the refund on its alert."""
+    from . import late_paid
+
+    row.status = 'failed'
+    row.gateway_order_id = str(data.get('id') or '')
+    row.gateway_payment_id = str(data.get('latest_charge') or data.get('id') or '')
+    row.save(update_fields=['status', 'gateway_order_id', 'gateway_payment_id'])
+    late_paid.record(row, gateway_name=row.payment_gateway, gateway_payment_id=row.gateway_payment_id,
+                     source='card_charge_sweep')
 
 
 def _record_charge(trip, payment, data):
@@ -592,7 +648,30 @@ def charge_due_cards(now=None, limit=100):
             result = 'error'
         if result != 'not_due':
             out[result] = out.get(result, 0) + 1
+    _settle_paid_trip_charges(now, out, limit)
     return out
+
+
+def _settle_paid_trip_charges(now, out, limit):
+    """Pending saved-card charges on US trips paid another way (last week): settled, never resent."""
+    from .card_hold import _gateway
+    from .models import Payment
+
+    gateway = _gateway()
+    if gateway is None:
+        return
+    rows = (Payment.objects.filter(status='pending', trip_id__payment_status='completed', trip_id__currency='USD',
+                                   created_at__gte=now - timedelta(days=7))
+            .select_related('trip_id').order_by('created_at', 'id')[:limit])
+    for row in rows:
+        if (row.gateway_metadata or {}).get('kind') != CHARGE_KIND:
+            continue
+        try:
+            result = 'late_' + _settle_on_paid_trip(row.trip_id, row, gateway, now)
+        except Exception:  # noqa: BLE001 - one bad row never stops the rest
+            logger.exception('late card charge settle failed payment=%s', row.pk)
+            result = 'late_error'
+        out[result] = out.get(result, 0) + 1
 
 
 def flag_pair(trip):

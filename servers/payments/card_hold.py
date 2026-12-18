@@ -599,6 +599,10 @@ def pay_unpaid_view(request):
     if result == 'declined':
         return error_response(code='UNPAID_NOT_COLLECTED', message=messages[result],
                               status=status.HTTP_402_PAYMENT_REQUIRED, field='trip_id')
+    if result == 'new_card':
+        # The saved card was refused outright: the app opens Stripe's sheet for another card.
+        return error_response(code='UNPAID_NEW_CARD_NEEDED', message="This card can't be used. Pay with another card.",
+                              status=status.HTTP_402_PAYMENT_REQUIRED, field='trip_id')
     return success_response({'unpaid': summary(trip), 'result': result, 'message': messages[result]},
                             status.HTTP_200_OK)
 

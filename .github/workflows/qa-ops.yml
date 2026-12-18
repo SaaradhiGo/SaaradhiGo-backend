@@ -53,6 +53,10 @@ on:
       minutes:
         description: 'qa_drivers_nearby: minutes online, 1-30'
         default: '10'
+      ensure_vehicles:
+        description: 'qa_drivers_nearby: first give 2 test drivers per class (not qa.driver1) an active approved Auto and Mini vehicle'
+        type: boolean
+        default: false
       period:
         description: 'gig_export_counts: 2026-W51, 2026-Q4 or 2026-11; empty = last completed week'
         default: ''
@@ -162,7 +166,8 @@ jobs:
           LAT: ${{ inputs.lat }}
           LNG: ${{ inputs.lng }}
           MINUTES: ${{ inputs.minutes }}
-        run: infra/scripts/qa-drivers-nearby.sh "$AWS_REGION" "$LAT" "$LNG" "$MINUTES"
+          ENSURE: ${{ inputs.ensure_vehicles }}
+        run: infra/scripts/qa-drivers-nearby.sh "$AWS_REGION" "$LAT" "$LNG" "$MINUTES" "$ENSURE"
       - name: Grievance mailbox delivery test (one email to a fixed address; message id and result only)
         if: inputs.task == 'grievance_mail_test'
         run: infra/scripts/qa-grievance-mail-test.sh "$AWS_REGION"

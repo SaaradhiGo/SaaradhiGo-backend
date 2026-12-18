@@ -8,15 +8,31 @@ ids, classes and counts only; never a name, phone or email. Fails closed outside
 
     manage.py qa_drivers_nearby --lat 17.4435 --lng 78.3772 --minutes 10
     manage.py qa_drivers_nearby --clear        # take them offline now
+    manage.py qa_drivers_nearby --ensure-vehicles [--lat ... --lng ...]
+
+--ensure-vehicles (QA only) first makes sure `--per-class` (default 2) approved test drivers per
+class (auto, mini) each have an ACTIVE, APPROVED vehicle of that class: a driver that already has
+one is only approved if needed; otherwise a test driver with no active vehicle (never qa.driver1,
+never a non-test, staff or blocked driver) gets an inactive vehicle of the class re-activated, or a
+new one (TS09 plate; Bajaj RE auto, Maruti Suzuki Celerio mini). Safe to rerun: nothing changes
+once the counts are met. With no --lat/--lng it only does this and stops.
 """
 import math
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 TEST_DOMAIN = '@saaradhigo.test'
 CLASSES = ('auto', 'mini')
+#: The tester's own emulator login: never given or changed by --ensure-vehicles.
+RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
+#: What --ensure-vehicles creates: (brand, model, colour, year, seats, plate series).
+NEW_VEHICLE = {
+    'auto': ('Bajaj', 'RE', 'Yellow', 2022, 3, 'TS09EA'),
+    'mini': ('Maruti Suzuki', 'Celerio', 'White', 2022, 4, 'TS09EM'),
+}
 MAX_MINUTES = 30
 #: Every driver this tool put online, so --clear takes exactly those offline.
 PLACED_KEY = 'qa:drivers_nearby:placed'
@@ -39,11 +55,18 @@ class Command(BaseCommand):
         parser.add_argument('--lng', type=float, help='longitude, e.g. 78.3772 (Hyderabad)')
         parser.add_argument('--minutes', type=int, default=10, help=f'1-{MAX_MINUTES}')
         parser.add_argument('--per-class', type=int, default=2, help='drivers per class, 1-5')
+        parser.add_argument('--ensure-vehicles', action='store_true',
+                            help='first give --per-class test drivers per class an active approved vehicle')
         parser.add_argument('--clear', action='store_true', help='take the test drivers offline now')
 
-    def handle(self, *args, lat=None, lng=None, minutes=10, per_class=2, clear=False, **opts):
+    def handle(self, *args, lat=None, lng=None, minutes=10, per_class=2, clear=False,
+               ensure_vehicles=False, **opts):
         if settings.IS_PRODUCTION or (settings.ENVIRONMENT or '').strip().lower() != 'qa':
             raise CommandError('QA only.')
+        if ensure_vehicles and not clear:
+            self._ensure_vehicles(max(1, min(int(per_class), 5)))
+            if lat is None and lng is None:
+                return
         from servers import redis_client as rc
 
         if rc.redis_client is None:
@@ -87,6 +110,53 @@ class Command(BaseCommand):
         for c, n in placed.items():
             if n == 0:
                 self.stdout.write(f'qa_drivers_nearby: no QA driver has an active {c} vehicle')
+
+    def _ensure_vehicles(self, per_class):
+        """Top each class up to `per_class` test drivers with an active, approved vehicle."""
+        from servers.driver.models import Driver, Vehicle, VehicleType
+
+        test = (Driver.objects.filter(user_id__email__iendswith=TEST_DOMAIN, user_id__is_staff=False,
+                                      user_id__is_superuser=False, approved=True)
+                .exclude(status='blocked').exclude(user_id__email__iexact=RESERVED_EMAIL))
+        taken = set()
+        for vtype in CLASSES:
+            have = list(test.filter(active_vehicle__status='active',
+                                    active_vehicle__vehicle_type_id__type__iexact=vtype)
+                        .select_related('active_vehicle').order_by('id'))
+            ready = 0
+            for d in have:
+                taken.add(d.id)
+                if d.active_vehicle.approval_status != 'approved':
+                    Vehicle.objects.filter(pk=d.active_vehicle_id).update(approval_status='approved')
+                    self.stdout.write(f'qa_drivers_nearby: vehicle {d.active_vehicle_id} approved ({vtype})')
+                ready += 1
+            created = activated = 0
+            if ready < per_class:
+                vt, _ = VehicleType.objects.get_or_create(type=vtype)
+                spare = (test.exclude(id__in=taken).exclude(active_vehicle__status='active')
+                         .exclude(vehicle__status='active').distinct().order_by('id'))
+                for d in spare:
+                    if ready >= per_class:
+                        break
+                    with transaction.atomic():
+                        old = (Vehicle.objects.filter(driver_id=d, vehicle_type_id=vt)
+                               .exclude(status='archived').order_by('id').first())
+                        if old is not None:
+                            Vehicle.objects.filter(pk=old.pk).update(status='active', approval_status='approved')
+                            vehicle, activated = old, activated + 1
+                        else:
+                            brand, model, colour, year, seats, series = NEW_VEHICLE[vtype]
+                            vehicle = Vehicle.objects.create(
+                                driver_id=d, vehicle_type_id=vt, vehicle_number=f'{series}{d.id:04d}'[:20],
+                                brand=brand, model=model, color=colour, year=year, capacity=seats,
+                                status='active', approval_status='approved', is_seed=True)
+                            created += 1
+                        Driver.objects.filter(pk=d.pk).update(active_vehicle=vehicle)
+                    taken.add(d.id)
+                    ready += 1
+                    self.stdout.write(f'qa_drivers_nearby: driver {d.id} now has active {vtype} vehicle {vehicle.id}')
+            self.stdout.write(f'qa_drivers_nearby: ensure {vtype}: ready={ready} created={created} '
+                              f'activated={activated}' + ('' if ready >= per_class else f' (short of {per_class})'))
 
     @staticmethod
     def _busy(rc, driver_id):

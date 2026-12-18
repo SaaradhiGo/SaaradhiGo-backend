@@ -1,0 +1,228 @@
+"""qa_drivers_nearby: QA-only presence for Auto and Mini test drivers, fail-closed elsewhere."""
+import pytest
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from servers.driver.models import Driver, Vehicle, VehicleType
+from servers import redis_client as rc
+from servers.redis_client import HEARTBEAT_PREFIX, redis_client
+from servers.ride.pickup_eta import pickup_eta
+
+User = get_user_model()
+pytestmark = pytest.mark.django_db
+LAT, LNG = 17.4435, 78.3772  # Hyderabad
+
+
+def _driver(n, vehicle_type, email=None, approved=True):
+    user = User.objects.create_user(
+        phone_number=f'+91900000{n:04d}', username=f'+91900000{n:04d}', role='driver',
+        email=email or f'qa.driver{n}@saaradhigo.test')
+    driver = Driver.objects.create(user_id=user, approved=approved, doc_status='approved')
+    vt, _ = VehicleType.objects.get_or_create(type=vehicle_type)
+    vehicle = Vehicle.objects.create(driver_id=driver, vehicle_type_id=vt, vehicle_number=f'TS09QA{n:04d}',
+                                     brand='Bajaj', model='RE', color='yellow', year=2022, capacity=3)
+    driver.active_vehicle = vehicle
+    driver.save(update_fields=['active_vehicle'])
+    return driver
+
+
+@pytest.fixture
+def qa(settings):
+    settings.IS_PRODUCTION = False
+    settings.ENVIRONMENT = 'qa'
+    # CI runs a real Redis; start from a known state, never skip.
+    assert redis_client is not None and redis_client.ping()
+    for key in list(redis_client.scan_iter(match='drivers:geo:*')) + [
+            'qa:drivers_nearby:placed']:
+        redis_client.delete(key)
+
+
+def test_puts_auto_and_mini_drivers_nearby_then_they_expire(qa, capsys):
+    auto = _driver(1, 'auto')
+    mini = _driver(2, 'mini')
+    assert pickup_eta(LAT, LNG, 'auto') == (None, False)
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    out = capsys.readouterr().out
+    assert 'placed auto=1, mini=1' in out
+    assert '@' not in out and '+91' not in out
+    assert pickup_eta(LAT, LNG, 'auto')[1] is True
+    assert pickup_eta(LAT, LNG, 'mini')[1] is True
+    ttl = redis_client.ttl(f'{HEARTBEAT_PREFIX}{auto.id}')
+    assert 0 < ttl <= 300
+    call_command('qa_drivers_nearby', clear=True)
+    assert pickup_eta(LAT, LNG, 'auto') == (None, False)
+    assert redis_client.exists(f'{HEARTBEAT_PREFIX}{mini.id}') == 0
+
+
+def test_minutes_are_capped_at_30(qa):
+    d = _driver(1, 'auto')
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=999)
+    assert redis_client.ttl(f'{HEARTBEAT_PREFIX}{d.id}') <= 30 * 60
+
+
+def test_only_approved_qa_test_drivers_are_used(qa, capsys):
+    _driver(1, 'auto', email='someone@example.com')
+    _driver(2, 'auto', approved=False)
+    _driver(3, 'sedan')
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG)
+    out = capsys.readouterr().out
+    assert 'placed auto=0, mini=0' in out
+    assert pickup_eta(LAT, LNG, 'auto') == (None, False)
+
+
+@pytest.mark.parametrize('production,environment', [
+    (True, 'production'), (False, 'production'), (False, 'staging'), (False, ''), (True, 'qa')])
+def test_fails_closed_outside_qa(settings, production, environment):
+    settings.IS_PRODUCTION = production
+    settings.ENVIRONMENT = environment
+    with pytest.raises(CommandError, match='QA only'):
+        call_command('qa_drivers_nearby', lat=LAT, lng=LNG)
+
+
+def test_needs_a_point(qa):
+    with pytest.raises(CommandError):
+        call_command('qa_drivers_nearby')
+
+
+def test_a_driver_already_online_is_left_alone(qa, capsys):
+    tester = _driver(1, 'auto')
+    other = _driver(2, 'auto')
+    redis_client.setex(f'{HEARTBEAT_PREFIX}{tester.id}', 900, '1')
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    out = capsys.readouterr().out
+    assert f'driver {tester.id} class=auto skipped (already online)' in out
+    assert 0 < redis_client.ttl(f'{HEARTBEAT_PREFIX}{tester.id}') <= 900
+    assert redis_client.zscore('drivers:geo:auto', f'driver:{tester.id}:auto') is None
+    assert redis_client.zscore('drivers:geo:auto', f'driver:{other.id}:auto') is not None
+
+
+def test_a_driver_on_a_trip_is_skipped(qa, capsys):
+    busy = _driver(1, 'mini')
+    free = _driver(2, 'mini')
+    rc.set_driver_active_trip(busy.id, 4242)
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    out = capsys.readouterr().out
+    assert f'driver {busy.id} class=mini skipped (on a trip)' in out
+    assert redis_client.exists(f'{HEARTBEAT_PREFIX}{busy.id}') == 0
+    assert redis_client.exists(f'{HEARTBEAT_PREFIX}{free.id}') == 1
+
+
+def test_unknown_trip_state_counts_as_busy(qa, capsys, monkeypatch):
+    d = _driver(1, 'auto')
+
+    def unavailable(driver_id):
+        raise rc.DriverTripStateUnavailable('redis down')
+    monkeypatch.setattr(rc, 'get_driver_active_trip', unavailable)
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    assert f'driver {d.id} class=auto skipped (on a trip)' in capsys.readouterr().out
+    assert redis_client.exists(f'{HEARTBEAT_PREFIX}{d.id}') == 0
+
+
+def test_clear_takes_every_placed_driver_offline_but_not_others(qa, capsys):
+    placed = [_driver(n, 'auto') for n in range(1, 5)]
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5, per_class=2)
+    capsys.readouterr()
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5, per_class=4)
+    capsys.readouterr()
+    # per_class=4 re-places our own two and adds two more: four in the set.
+    assert redis_client.scard('qa:drivers_nearby:placed') == 4
+    tester = _driver(5, 'auto')
+    redis_client.setex(f'{HEARTBEAT_PREFIX}{tester.id}', 900, '1')
+    call_command('qa_drivers_nearby', clear=True)
+    assert 'cleared 4 driver(s)' in capsys.readouterr().out
+    assert all(redis_client.exists(f'{HEARTBEAT_PREFIX}{d.id}') == 0 for d in placed)
+    assert redis_client.exists(f'{HEARTBEAT_PREFIX}{tester.id}') == 1
+
+
+# --ensure-vehicles ---------------------------------------------------------------------------
+
+def _bare_driver(n, email=None, approved=True, staff=False):
+    user = User.objects.create_user(
+        phone_number=f'+91900100{n:04d}', username=f'+91900100{n:04d}', role='driver',
+        email=email or f'qa.spare{n}@saaradhigo.test', is_staff=staff)
+    return Driver.objects.create(user_id=user, approved=approved, doc_status='approved')
+
+
+def _active(driver):
+    driver.refresh_from_db()
+    v = driver.active_vehicle
+    return v if v is not None and v.status == 'active' else None
+
+
+@pytest.mark.parametrize('production,environment', [(True, 'production'), (False, 'staging'), (True, 'qa')])
+def test_ensure_vehicles_fails_closed_outside_qa(settings, production, environment):
+    settings.IS_PRODUCTION = production
+    settings.ENVIRONMENT = environment
+    spare = _bare_driver(1)
+    with pytest.raises(CommandError, match='QA only'):
+        call_command('qa_drivers_nearby', ensure_vehicles=True)
+    assert Vehicle.objects.filter(driver_id=spare).count() == 0
+
+
+def test_ensure_vehicles_creates_two_per_class_when_missing(qa, capsys):
+    spares = [_bare_driver(n) for n in range(1, 6)]
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    out = capsys.readouterr().out
+    assert 'ensure auto: ready=2 created=2' in out and 'ensure mini: ready=2 created=2' in out
+    assert '@' not in out and '+91' not in out
+    kinds = [(_active(d).vehicle_type_id.type if _active(d) else None) for d in spares]
+    assert kinds == ['auto', 'auto', 'mini', 'mini', None]
+    auto, mini = _active(spares[0]), _active(spares[2])
+    assert (auto.brand, auto.model, auto.color) == ('Bajaj', 'RE', 'Yellow')
+    assert (mini.brand, mini.model) == ('Maruti Suzuki', 'Celerio')
+    assert auto.vehicle_number.startswith('TS09') and auto.approval_status == 'approved'
+    # They are now what the presence step finds.
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    assert 'placed auto=2, mini=2' in capsys.readouterr().out
+
+
+def test_ensure_vehicles_is_idempotent(qa, capsys):
+    spares = [_bare_driver(n) for n in range(1, 6)]
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    capsys.readouterr()
+    before = (Vehicle.objects.count(), sorted(Vehicle.objects.values_list('id', 'status', 'approval_status')))
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    out = capsys.readouterr().out
+    assert 'ensure auto: ready=2 created=0 activated=0' in out
+    assert before == (Vehicle.objects.count(), sorted(Vehicle.objects.values_list('id', 'status', 'approval_status')))
+    assert _active(spares[4]) is None
+
+
+def test_ensure_vehicles_reuses_and_approves_existing_ones(qa, capsys):
+    mine = _driver(1, 'auto', email='qa.driver9@saaradhigo.test')
+    Vehicle.objects.filter(pk=mine.active_vehicle_id).update(approval_status='pending')
+    spare = _bare_driver(1)
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    mine.active_vehicle.refresh_from_db()
+    assert mine.active_vehicle.approval_status == 'approved'
+    assert Vehicle.objects.filter(driver_id=mine).count() == 1
+    assert _active(spare).vehicle_type_id.type == 'auto'
+
+
+def test_ensure_vehicles_never_touches_qa_driver1_or_non_test_drivers(qa, capsys):
+    reserved = _bare_driver(1, email='QA.Driver1@saaradhigo.test')
+    outsider = _bare_driver(2, email='someone@example.com')
+    staff = _bare_driver(3, staff=True)
+    pending = _bare_driver(4, approved=False)
+    blocked = _bare_driver(5)
+    Driver.objects.filter(pk=blocked.pk).update(status='blocked')
+    on_other_class = _driver(6, 'sedan', email='qa.driver6@saaradhigo.test')
+    ok = [_bare_driver(n) for n in range(7, 11)]
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    for d in (reserved, outsider, staff, pending, blocked):
+        assert Vehicle.objects.filter(driver_id=d).count() == 0
+        assert _active(d) is None
+    # a driver that already has an active car of another class keeps it
+    assert _active(on_other_class).vehicle_type_id.type == 'sedan'
+    assert Vehicle.objects.filter(driver_id=on_other_class).count() == 1
+    assert all(_active(d) for d in ok)
+
+
+def test_ensure_vehicles_reactivates_an_inactive_one_instead_of_adding(qa, capsys):
+    d = _driver(1, 'auto', email='qa.driver9@saaradhigo.test')
+    Vehicle.objects.filter(pk=d.active_vehicle_id).update(status='inactive')
+    Driver.objects.filter(pk=d.pk).update(active_vehicle=None)
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    assert Vehicle.objects.filter(driver_id=d).count() == 1
+    assert _active(d).vehicle_type_id.type == 'auto'

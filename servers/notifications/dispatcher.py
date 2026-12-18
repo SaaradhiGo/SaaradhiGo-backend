@@ -108,7 +108,10 @@ def decide(user, *, channel, category, country, now=None, zone=None):
         return Decision(SUPPRESSED, f'no {recipients.CHANNEL_ADDRESS[channel]} on file', provider)
 
     if live and not config.is_production():
-        if not config.on_allowlist(user.phone_number, user.email):
+        # A text or WhatsApp goes to the phone, so only the phone counts (an allowlisted email must
+        # not let a seeded account's stranger number through).
+        listed = (user.phone_number,) if channel in ('sms', 'whatsapp') else (user.phone_number, user.email)
+        if not config.on_allowlist(*listed):
             return Decision(SUPPRESSED, config.ALLOWLIST_SUPPRESSION, provider)
 
     not_before = None

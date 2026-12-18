@@ -95,6 +95,18 @@ jobs:
           else
             echo "::notice::QA_AUTH_EMAIL_ALLOWLIST is not set; the QA allowlist is unchanged."
           fi
+      - name: Test phone allowlist into QA's SSM (QA texts only these numbers)
+        env:
+          ALLOWLIST: ${{ secrets.QA_SMS_ALLOWLIST }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ALLOWLIST" ]; then
+            aws ssm put-parameter --name /saaradhigo/qa/backend/SMS_TEST_RECIPIENTS --type SecureString \
+              --value "$ALLOWLIST" --overwrite >/dev/null
+            echo "SMS_TEST_RECIPIENTS set on QA ($(tr ',' '\n' <<<"$ALLOWLIST" | grep -c .) entries); applies from the next deploy"
+          else
+            echo "::notice::QA_SMS_ALLOWLIST is not set; the QA phone allowlist is unchanged."
+          fi
       - name: Provider keys into QA's SSM (Firebase push, MSG91, Razorpay test; names only printed)
         env:
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}

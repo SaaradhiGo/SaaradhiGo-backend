@@ -80,6 +80,14 @@ def dlt_registration(phone, kind):
     return {'dlt_template_id': template_id}
 
 
+def sms_recipient_allowed(phone):
+    """Production texts anyone; QA and every other environment only its test numbers."""
+    if not getattr(settings, 'SMS_TEST_ALLOWLIST_ENFORCED', True):
+        return True
+    from servers.notifications.config import on_allowlist
+    return on_allowlist(phone)
+
+
 @shared_task(
     name='base.utils.send_otp_via_sns',
     bind=True,
@@ -107,6 +115,10 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
         from servers.auth_user.phone_identity import is_placeholder_phone
         if is_placeholder_phone(phone_number):
             return {"success": False, "error": "No phone number on file"}
+        if phone_number and not sms_recipient_allowed(phone_number):
+            cache.delete(message_key)
+            logger.warning('sms_blocked reason=not_on_test_allowlist')  # never the number
+            return {"success": False, "error": "not on test allowlist", "terminal": True}
         if not phone_number or not message:
             # Missing, expired (the TTL outlived every retry) or already sent.
             # Terminal: retrying cannot bring the text back.

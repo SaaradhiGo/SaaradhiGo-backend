@@ -1039,6 +1039,10 @@ logger.info(f"Loaded {len(TEST_PHONE_NUMBERS)} test phone numbers for OTP bypass
 # by setting a flag is not a guard.
 ENVIRONMENT = os.environ.get('ENVIRONMENT', 'production' if not DEBUG else 'development')
 IS_PRODUCTION = ENVIRONMENT.strip().lower() == 'production'
+# Outside production a direct SMS (sign-in code, trip share, SOS) goes only to a number on
+# NOTIFY_TEST_RECIPIENTS or SMS_TEST_RECIPIENTS (comma separated, from the environment, never the repo).
+SMS_TEST_ALLOWLIST_ENFORCED = not IS_PRODUCTION
+SMS_TEST_RECIPIENTS = [e.strip() for e in os.environ.get('SMS_TEST_RECIPIENTS', '').split(',') if e.strip()]
 
 # Telangana gig-worker export (owner, 14 Dec; docs/telangana-gig-worker-export.md). A lawyer may change these.
 #: Indian state codes whose drivers (by operating city) are exported and shown the Board notice.

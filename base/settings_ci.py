@@ -63,3 +63,6 @@ for _key, _value in _TEST_ENV_DEFAULTS.items():
 # Import the real settings *after* the environment is populated, so every
 # guard in base.settings evaluates against it. This is the module under test.
 from base.settings import *  # noqa: F401,F403,E402
+
+# Tests mock every SMS provider; test_sms_test_allowlist.py turns the QA gate back on.
+SMS_TEST_ALLOWLIST_ENFORCED = False

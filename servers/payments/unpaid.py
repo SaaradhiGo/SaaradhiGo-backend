@@ -309,9 +309,12 @@ def summary(trip):
     from .card_hold import _payable_minor
 
     card = _is_card_trip(trip)
+    # A card refused outright (lost, stolen...) is never offered again: "Use another card" instead.
+    new_card = card and _hard_declined(trip)
     return {'trip_id': trip.id, 'amount': to_major_string(_payable_minor(trip), trip.currency),
             'currency': trip.currency, 'pay_by': 'card' if card else 'checkout',
-            'can_retry_card': card and _hold_with_card(trip) is not None}
+            'can_retry_card': card and not new_card and _hold_with_card(trip) is not None,
+            'new_card_needed': new_card}
 
 
 def _is_card_trip(trip):
@@ -381,6 +384,19 @@ def _hard_declined(trip):
 
     metas = Payment.objects.filter(trip_id=trip).values_list('gateway_metadata', flat=True)
     return any((m or {}).get('decline_code') in HARD_DECLINES for m in metas)
+
+
+def _checkout_open(trip):
+    """The rider opened checkout for this trip within the hour ("Use another card"): no automatic
+    charge races it."""
+    from .models import Payment
+
+    # In Python: excluding a JSON key also drops rows without the key on some databases.
+    rows = (Payment.objects.filter(trip_id=trip, status__in=('pending', 'processing'),
+                                   created_at__gte=timezone.now() - timedelta(hours=1))
+            .exclude(gateway_order_id__isnull=True).exclude(gateway_order_id='')
+            .values_list('gateway_metadata', flat=True))
+    return any((m or {}).get('kind') != CHARGE_KIND for m in rows)
 
 
 #: Never charged to a card automatically: the rider chose to pay another way.
@@ -485,7 +501,9 @@ def _may_charge(trip, now, by_rider):
     """None when a new charge may be made, else why not ('paid', 'not_due' or 'no_card')."""
     if _trip_paid(trip):
         return 'paid'
-    if not by_rider and ((trip.payment_method or '').lower() in NOT_CARD_METHODS or _hard_declined(trip)):
+    if _hard_declined(trip):
+        return 'new_card' if by_rider else 'not_due'
+    if not by_rider and ((trip.payment_method or '').lower() in NOT_CARD_METHODS or _checkout_open(trip)):
         return 'not_due'
     if not _due(list(_charges(trip).filter(status='failed').order_by('id')), now, by_rider):
         return 'not_due'

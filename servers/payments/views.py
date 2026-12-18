@@ -161,6 +161,16 @@ def create_order(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    # A saved-card charge Stripe has not answered yet may have taken the money: no second payment.
+    from servers.payments.unpaid import _charges
+    if _charges(trip).filter(status='pending').exists():
+        return error_response(
+            code='PAYMENT_IN_PROGRESS',
+            message='A card payment for this trip is still being confirmed. Try again in a few minutes.',
+            field='trip_id', issue='Saved-card charge awaiting an answer',
+            status=status.HTTP_409_CONFLICT
+        )
+
     # Get the payment gateway configured for the trip's country (never another country's)
     gateway = get_payment_gateway(country=country_for_trip(trip))
     if not gateway:
@@ -213,8 +223,10 @@ def create_order(request):
             status=status.HTTP_502_BAD_GATEWAY
         )
 
-    # Create or update Payment record
-    payment = Payment.objects.filter(trip_id=trip, user_id=request.user).order_by('-created_at').first()
+    # Create or update Payment record (never a saved-card charge row: each is one Stripe attempt)
+    from servers.payments.unpaid import CHARGE_KIND
+    payment = next((p for p in Payment.objects.filter(trip_id=trip, user_id=request.user).order_by('-created_at')
+                    if (p.gateway_metadata or {}).get('kind') != CHARGE_KIND), None)
     
     if payment and payment.status in ['pending', 'processing', 'failed']:
         # Update existing record

@@ -19,7 +19,8 @@ def _driver(n, vehicle_type, email=None, approved=True):
         phone_number=f'+91900000{n:04d}', username=f'+91900000{n:04d}', role='driver',
         email=email or f'qa.driver{n}@saaradhigo.test')
     driver = Driver.objects.create(user_id=user, approved=approved, doc_status='approved')
-    vt, _ = VehicleType.objects.get_or_create(type=vehicle_type)
+    db_type = {'mini': 'hatchback'}.get(vehicle_type, vehicle_type)  # the rider's Mini product
+    vt, _ = VehicleType.objects.get_or_create(type=db_type)
     vehicle = Vehicle.objects.create(driver_id=driver, vehicle_type_id=vt, vehicle_number=f'TS09QA{n:04d}',
                                      brand='Bajaj', model='RE', color='yellow', year=2022, capacity=3)
     driver.active_vehicle = vehicle
@@ -47,7 +48,7 @@ def test_puts_auto_and_mini_drivers_nearby_then_they_expire(qa, capsys):
     assert 'placed auto=1, mini=1' in out
     assert '@' not in out and '+91' not in out
     assert pickup_eta(LAT, LNG, 'auto')[1] is True
-    assert pickup_eta(LAT, LNG, 'mini')[1] is True
+    assert pickup_eta(LAT, LNG, 'hatchback')[1] is True
     ttl = redis_client.ttl(f'{HEARTBEAT_PREFIX}{auto.id}')
     assert 0 < ttl <= 300
     call_command('qa_drivers_nearby', clear=True)
@@ -167,7 +168,7 @@ def test_ensure_vehicles_creates_two_per_class_when_missing(qa, capsys):
     assert 'ensure auto: ready=2 created=2' in out and 'ensure mini: ready=2 created=2' in out
     assert '@' not in out and '+91' not in out
     kinds = [(_active(d).vehicle_type_id.type if _active(d) else None) for d in spares]
-    assert kinds == ['auto', 'auto', 'mini', 'mini', None]
+    assert kinds == ['auto', 'auto', 'hatchback', 'hatchback', None]
     auto, mini = _active(spares[0]), _active(spares[2])
     assert (auto.brand, auto.model, auto.color) == ('Bajaj', 'RE', 'Yellow')
     assert (mini.brand, mini.model) == ('Maruti Suzuki', 'Celerio')
@@ -243,7 +244,7 @@ def test_ensure_vehicles_creates_the_four_dedicated_drivers_when_short(qa, capsy
         assert d.approved and d.doc_status == 'approved' and d.status != 'blocked'
         assert not d.user_id.has_usable_password() and d.user_id.role == 'driver'
         assert d.active_vehicle.status == 'active' and d.active_vehicle.approval_status == 'approved'
-        assert d.active_vehicle.vehicle_type_id.type in ('auto', 'mini')
+        assert d.active_vehicle.vehicle_type_id.type in ('auto', 'hatchback')
     assert all(d.home_city.code == 'IN-TG-HYD' for d in made)
     assert all(d.user_id.phone_number.startswith('inv-qa-') for d in made)
     # shared driver untouched
@@ -261,7 +262,7 @@ def test_dedicated_drivers_are_idempotent_and_counted_nearby(qa, capsys):
     assert before == (User.objects.count(), Driver.objects.count(), Vehicle.objects.count())
     call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
     assert 'placed auto=2, mini=2' in capsys.readouterr().out
-    assert pickup_eta(LAT, LNG, 'auto')[1] is True and pickup_eta(LAT, LNG, 'mini')[1] is True
+    assert pickup_eta(LAT, LNG, 'auto')[1] is True and pickup_eta(LAT, LNG, 'hatchback')[1] is True
 
 
 def test_dedicated_drivers_not_created_outside_qa(settings):
@@ -313,3 +314,14 @@ def test_placeholder_phone_drivers_are_safe_for_sms_and_dispatch(qa, settings):
     assert sms.send_sms_task.run(phone, 'ref')['success'] is False
     call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
     assert pickup_eta(LAT, LNG, 'auto')[1] is True
+
+
+def test_a_stray_mini_type_test_vehicle_is_moved_to_the_riders_mini(qa, capsys):
+    """18 Dec: Mini drivers sat under type 'mini', which no rider product reads ("No drivers nearby")."""
+    d = _driver(7, 'auto', email='qa.mini1@saaradhigo.test')
+    stray, _ = VehicleType.objects.get_or_create(type='mini')
+    Vehicle.objects.filter(pk=d.active_vehicle_id).update(vehicle_type_id=stray, is_seed=True)
+    call_command('qa_drivers_nearby', ensure_vehicles=True, per_class=1, lat=LAT, lng=LNG, minutes=5)
+    assert '1 test vehicle(s) moved to Mini' in capsys.readouterr().out
+    assert _active(d).vehicle_type_id.type == 'hatchback'
+    assert pickup_eta(LAT, LNG, 'hatchback')[1] is True

@@ -48,7 +48,7 @@ class Command(BaseCommand):
             raise CommandError('Redis is not available.')
         drivers = self._drivers(max(1, min(int(per_class), 5)))
         if clear:
-            for driver, vtype in drivers:
+            for driver, _vtype in drivers:
                 rc.remove_driver(driver.id)
             self.stdout.write(f'qa_drivers_nearby: cleared {len(drivers)} driver(s)')
             return

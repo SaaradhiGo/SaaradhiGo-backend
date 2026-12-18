@@ -208,14 +208,14 @@ def test_ensure_vehicles_never_touches_qa_driver1_or_non_test_drivers(qa, capsys
     pending = _bare_driver(4, approved=False)
     blocked = _bare_driver(5)
     Driver.objects.filter(pk=blocked.pk).update(status='blocked')
-    on_other_class = _driver(6, 'sedan', email='qa.driver6@saaradhigo.test')
+    on_other_class = _driver(6, 'suv', email='qa.driver6@saaradhigo.test')
     ok = [_bare_driver(n) for n in range(7, 11)]
     call_command('qa_drivers_nearby', ensure_vehicles=True)
     for d in (reserved, outsider, staff, pending, blocked):
         assert Vehicle.objects.filter(driver_id=d).count() == 0
         assert _active(d) is None
     # a driver that already has an active car of another class keeps it
-    assert _active(on_other_class).vehicle_type_id.type == 'sedan'
+    assert _active(on_other_class).vehicle_type_id.type == 'suv'
     assert Vehicle.objects.filter(driver_id=on_other_class).count() == 1
     assert all(_active(d) for d in ok)
 
@@ -233,7 +233,7 @@ def test_ensure_vehicles_reactivates_an_inactive_one_instead_of_adding(qa, capsy
 
 def test_ensure_vehicles_creates_the_four_dedicated_drivers_when_short(qa, capsys):
     _hyderabad()
-    shared = _driver(1, 'sedan', email='qa.driver6@saaradhigo.test')
+    shared = _driver(1, 'suv', email='qa.driver6@saaradhigo.test')
     call_command('qa_drivers_nearby', ensure_vehicles=True)
     out = capsys.readouterr().out
     assert 'ensure auto: ready=2 created=2' in out and 'ensure mini: ready=2 created=2' in out
@@ -248,7 +248,7 @@ def test_ensure_vehicles_creates_the_four_dedicated_drivers_when_short(qa, capsy
     assert all(d.home_city.code == 'IN-TG-HYD' for d in made)
     assert all(d.user_id.phone_number.startswith('inv-qa-') for d in made)
     # shared driver untouched
-    assert _active(shared).vehicle_type_id.type == 'sedan'
+    assert _active(shared).vehicle_type_id.type == 'suv'
     assert Vehicle.objects.filter(driver_id=shared).count() == 1
 
 

@@ -81,3 +81,16 @@ def test_the_gate_is_on_unless_production():
     import pathlib
     source = (pathlib.Path(__file__).resolve().parent.parent / 'base' / 'settings.py').read_text('utf-8')
     assert 'SMS_TEST_ALLOWLIST_ENFORCED = not IS_PRODUCTION' in source
+
+
+def test_the_gate_is_on_when_the_setting_is_missing(qa):
+    del qa.SMS_TEST_ALLOWLIST_ENFORCED
+    result, _, post, _ = _send(STRANGER)
+    assert result['error'] == 'not on test allowlist'
+    post.assert_not_called()
+
+
+def test_an_entry_with_no_digits_allows_nothing(qa):
+    qa.SMS_TEST_RECIPIENTS = ['n/a']
+    from servers.notifications.config import test_recipients
+    assert test_recipients() == set()

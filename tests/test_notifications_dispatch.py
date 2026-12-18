@@ -149,6 +149,15 @@ class TestTheAllowlist:
         row = dispatcher.notify('test.event', user, {'thing': 'x'}, idempotency_key='e1')[0]
         assert row.status == QUEUED
 
+    def test_an_allowlisted_email_does_not_let_a_text_reach_a_stranger_phone(self, geo, settings):
+        self.live(settings, ['tester@example.test'])
+        user = make_driver_user(geo, phone='+919700000003', email='tester@example.test')
+        make_template(geo, channel='sms', body='Text {thing}')
+        make_template(geo, channel='email', subject='Hi', body='Email {thing}')
+        rows = dispatcher.notify('test.event', user, {'thing': 'x'}, idempotency_key='e2')
+        assert next(m for m in rows if m.channel == 'sms').status == SUPPRESSED
+        assert next(m for m in rows if m.channel == 'email').status == QUEUED
+
     def test_the_allowlist_does_not_apply_in_production(self, geo, settings):
         settings.NOTIFY_LIVE_SEND = True
         settings.IS_PRODUCTION = True

@@ -105,7 +105,7 @@ jobs:
               --value "$ALLOWLIST" --overwrite >/dev/null
             echo "SMS_TEST_RECIPIENTS set on QA ($(tr ',' '\n' <<<"$ALLOWLIST" | grep -c .) entries); applies from the next deploy"
           else
-            echo "::notice::QA_SMS_ALLOWLIST is not set; QA texts no number."
+            echo "::notice::QA_SMS_ALLOWLIST is not set; the QA phone allowlist is unchanged."
           fi
       - name: Provider keys into QA's SSM (Firebase push, MSG91, Razorpay test; names only printed)
         env:

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # QA test drivers (Auto and Mini) online near a point for a few minutes, for .github/workflows/qa-ops.yml.
 # The command writes Redis presence only and prints ids, classes and counts; never personal data.
-#   usage: qa-drivers-nearby.sh <region> <lat> <lng> [minutes, 1-30]
+#   usage: qa-drivers-nearby.sh <region> <lat> <lng> [minutes, 1-30] [ensure: true|false]
 set -euo pipefail
 REGION="$1"
 LAT="${2:-17.4435}"
 LNG="${3:-78.3772}"
 MINUTES="${4:-10}"
+ENSURE="${5:-false}"
+[[ "$ENSURE" =~ ^(true|false)$ ]] || { echo "::error::ensure must be true or false"; exit 1; }
+EXTRA=""
+[ "$ENSURE" = "true" ] && EXTRA=" --ensure-vehicles"
 num='^-?[0-9]{1,3}(\.[0-9]{1,7})?$'
 [[ "$LAT" =~ $num ]] || { echo "::error::lat must be a number such as 17.4435"; exit 1; }
 [[ "$LNG" =~ $num ]] || { echo "::error::lng must be a number such as 78.3772"; exit 1; }

@@ -61,8 +61,9 @@ def normalise(value):
 
 def test_recipients():
     """The allowlist, normalised: lowercase emails, phones with spaces removed."""
-    return {normalise(entry) for entry in (getattr(settings, 'NOTIFY_TEST_RECIPIENTS', None) or [])
-            if str(entry).strip()}
+    entries = list(getattr(settings, 'NOTIFY_TEST_RECIPIENTS', None) or [])
+    entries += list(getattr(settings, 'SMS_TEST_RECIPIENTS', None) or [])
+    return {normalise(entry) for entry in entries if str(entry).strip()}
 
 
 def on_allowlist(*addresses):

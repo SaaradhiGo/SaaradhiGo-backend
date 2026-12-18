@@ -94,7 +94,7 @@ def test_a_card_retry_that_succeeds_clears_the_block_and_pays_nothing_twice(driv
     assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
 
 
-def test_a_declined_card_is_retried_on_a_schedule_and_at_most_five_times(driver, settings):  # noqa: F811
+def test_a_declined_card_is_retried_once_then_left_to_the_rider(driver, settings):  # noqa: F811
     settings.UNPAID_BOOKING_GRACE_MINUTES = 0  # the trip just ended: no grace (17 Dec)
     from datetime import timedelta
 
@@ -104,10 +104,10 @@ def test_a_declined_card_is_retried_on_a_schedule_and_at_most_five_times(driver,
     now = timezone.now()
     with mock.patch('servers.payments.card_hold._gateway', return_value=card):
         assert unpaid.retry_card(trip, now=now) == 'declined'
-        assert unpaid.retry_card(trip, now=now + timedelta(hours=1)) == 'not_due'
-        for i in range(2, 8):
+        assert unpaid.retry_card(trip, now=now + timedelta(minutes=1)) == 'not_due'
+        for i in range(1, 8):
             unpaid.retry_card(trip, now=now + timedelta(hours=6 * i))
-    assert card.calls == unpaid.MAX_RETRIES
+    assert card.calls == 1 + unpaid.MAX_RETRIES == 2
     assert unpaid.refusal_for(rider) is not None
 
 

@@ -22,6 +22,11 @@ from servers.payments.payment_gateways.base_gateway import BasePaymentGateway
 logger = logging.getLogger(__name__)
 
 
+def _refused(data):
+    err = (data or {}).get('error') or {}
+    return {'error': stripe.error_text(data), 'decline_code': err.get('decline_code') or err.get('code') or ''}
+
+
 def _positive_minor(value):
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
@@ -123,7 +128,7 @@ class StripeGateway(BasePaymentGateway):
         if code == 409:
             # Idempotency key in use: the same capture is in flight elsewhere.
             return {'error': stripe.error_text(data), 'conflict': True}
-        return data if code == 200 else {'error': stripe.error_text(data)}
+        return data if code == 200 else _refused(data)
 
     def release_hold(self, intent_id):
         try:
@@ -134,7 +139,8 @@ class StripeGateway(BasePaymentGateway):
 
     def charge_saved(self, customer_id, payment_method_id, amount_minor, *, currency='USD', reference=None,
                      metadata=None):
-        """Charge the saved card off-session (a tip). Returns the intent or None."""
+        """Charge the saved card off-session (a tip, an unpaid trip). The intent; a refusal as
+        {'error', 'decline_code'}; no answer as {'transport': True} (it may have been charged)."""
         if not self or not _positive_minor(amount_minor):
             return None
         try:
@@ -143,9 +149,11 @@ class StripeGateway(BasePaymentGateway):
                 'payment_method': payment_method_id, 'off_session': 'true', 'confirm': 'true',
                 'metadata': {k: str(v) for k, v in (metadata or {}).items()}},
                 idempotency_key=f'tip_{reference}' if reference else None)
-        except stripe.StripeTransportError:
-            return None
-        return data if code == 200 else None
+        except stripe.StripeTransportError as exc:
+            return {'error': type(exc).__name__, 'transport': True}
+        if code == 409:
+            return {'error': stripe.error_text(data), 'conflict': True}
+        return data if code == 200 else _refused(data)
 
     def _intent(self, intent_id):
         try:

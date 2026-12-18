@@ -11,8 +11,8 @@ Where cash is not allowed (Idaho Code 49-3712) the rider pays in the app. The fl
 3. Book:  the booking socket links the hold to the trip (`link_to_trip`).
 4. End:   at completion the trip's payable amount (never more than the hold) is captured
           (`capture_for_trip`, a task after commit) and the trip settles as any online payment.
-          A failed capture leaves the trip `failed`; the driver is paid all the same and the card
-          is retried (`payments.unpaid`, Srini's ruling of 15 Nov).
+          A failed capture leaves the trip `failed`; the driver is paid all the same and the saved
+          card is charged for the accepted fare (`payments.unpaid`, rulings of 15 Nov and 18 Dec).
 5. Cancel: an uncaptured hold is released.
 6. Tip:   POST /ride/trips/<id>/tip/ {percent | amount} after the trip, charged off-session to the
           saved card; 100% is credited to the driver (`WalletTransaction` purpose `tip`).
@@ -192,7 +192,25 @@ def capture_for_trip(trip_id):
             return 'in_progress'
     if data and data.get('status') == 'succeeded':
         return _record_capture(trip_id, hold, amount, data, gateway)
-    return _record_failure(trip_id, hold, amount, data, gateway)
+    from .unpaid import HARD_DECLINES
+
+    result = _record_failure(trip_id, hold, amount, data, gateway)
+    if result == 'failed' and (data or {}).get('decline_code') not in HARD_DECLINES:
+        return _charge_saved_card(trip)
+    return result
+
+
+def _charge_saved_card(trip):
+    """18 Dec (owner): not charged at trip end, so the saved card is charged off-session now
+    ('charged'); else the trip stays failed and the 5-minute beat makes the one retry."""
+    from .unpaid import retry_card
+
+    try:
+        result = retry_card(trip)
+    except Exception:  # noqa: BLE001 - the beat retries; the trip is already in the unpaid flow
+        logger.exception('card charge after trip end failed trip=%s', trip.id)
+        return 'failed'
+    return 'charged' if result == 'paid' else 'failed'
 
 
 def _locked_payment(trip, hold, amount, gateway):
@@ -219,7 +237,8 @@ def _record_failure(trip_id, hold, amount, data, gateway):
         payment = _locked_payment(trip, hold, amount, gateway)
         payment.status = 'failed'
         payment.gateway_metadata = {**(payment.gateway_metadata or {}), 'capture_error':
-                                    (data or {}).get('error', 'no answer')}
+                                    (data or {}).get('error', 'no answer'),
+                                    'decline_code': (data or {}).get('decline_code', '')}
         payment.save(update_fields=['status', 'gateway_metadata'])
         hold.status = CardHold.FAILED
         hold.save(update_fields=['status', 'updated_at'])
@@ -276,8 +295,9 @@ def capture_overdue_holds(now=None, limit=100):
     cutoff = (now or timezone.now()) - timedelta(minutes=grace_minutes())
     trip_ids = (Trip.objects.filter(status_id__status_code='completed', completed_at__lte=cutoff,
                                     payment_status__in=('pending', 'processing'),
+                                    # RELEASED: an expired hold, charged on the saved card instead.
                                     card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED,
-                                                           CardHold.CAPTURED))
+                                                           CardHold.CAPTURED, CardHold.RELEASED))
                 .order_by('completed_at', 'id').values_list('id', flat=True)[:limit])  # oldest due first
     out = {}
     for trip_id in trip_ids:
@@ -287,7 +307,7 @@ def capture_overdue_holds(now=None, limit=100):
             logger.exception('overdue hold capture failed trip=%s', trip_id)
             result = 'error'
         out[result] = out.get(result, 0) + 1
-        if result not in ('captured', 'nothing to do'):
+        if result not in ('captured', 'charged', 'nothing to do'):
             _count_stuck_capture(trip_id, result)
     return out
 
@@ -327,7 +347,7 @@ def _count_stuck_capture(trip_id, result):
 
 def _no_hold(trip):
     """A US card trip that ended with no hold (trip 226, 16 Nov) is unpaid, not pending forever:
-    the driver is paid and the rider is asked to pay with their saved card (payments.unpaid)."""
+    the driver is paid and the rider's saved card is charged (payments.unpaid, 18 Dec)."""
     from servers.ride.models import Trip
 
     from .models import Payment
@@ -344,7 +364,7 @@ def _no_hold(trip):
         from .unpaid import on_payment_failed
         transaction.on_commit(lambda: on_payment_failed(trip))
     logger.error('card trip completed with no hold trip=%s', trip.id)
-    return 'failed'
+    return _charge_saved_card(trip)
 
 
 def release_for_trip(trip):
@@ -539,6 +559,7 @@ def pay_unpaid_view(request):
         'declined': 'Your card was declined. Nothing was charged.',
         'not_due': 'We have tried this card too many times. Contact support to pay for this trip.',
         'no_card': 'This trip cannot be charged to a saved card. Open the trip to pay.',
+        'in_progress': 'Your card payment is still being confirmed. Check again in a few minutes.',
     }
     if result == 'declined':
         return error_response(code='UNPAID_NOT_COLLECTED', message=messages[result],

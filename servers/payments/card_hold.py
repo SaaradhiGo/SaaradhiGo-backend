@@ -184,9 +184,9 @@ def capture_for_trip(trip_id):
         seen = gateway.get_intent(hold.intent_id) if gateway else None
         if seen and seen.get('status') == 'succeeded':
             data = seen  # another run's capture, or a lost reply: Stripe has the money
-        elif (data or {}).get('conflict') or (data or {}).get('transport'):
-            # Stripe's idempotency 409 (a concurrent capture in flight) or no answer at all: not a
-            # decline. Never mark the trip failed (nor raise a false fraud-pair flag); the overdue
+        elif unclear(data):
+            # Stripe's idempotency 409 (a concurrent capture in flight), a 5xx or no answer at all:
+            # not a decline. Never mark the trip failed (nor raise a false fraud-pair flag); the overdue
             # sweep captures again with the same key.
             logger.info('card capture not settled yet trip=%s', trip.id)
             return 'in_progress'
@@ -210,7 +210,42 @@ def _charge_saved_card(trip):
     except Exception:  # noqa: BLE001 - the beat retries; the trip is already in the unpaid flow
         logger.exception('card charge after trip end failed trip=%s', trip.id)
         return 'failed'
-    return 'charged' if result == 'paid' else 'failed'
+    # No answer from Stripe: the charge may have gone through, so the trip is not known unpaid.
+    return {'paid': 'charged', 'in_progress': 'in_progress'}.get(result, 'failed')
+
+
+def unclear(data):
+    """Stripe's answer leaves the outcome unknown: resend the same request (same key), never a new one."""
+    return bool(data) and bool(data.get('transport') or data.get('conflict') or data.get('unknown'))
+
+
+def clear_hold_before_charge(trip, gateway):
+    """Before the saved card is charged, the trip's own hold must be neither captured nor still
+    authorised at Stripe: None to go ahead, 'paid' when the hold was (or now is) captured, and
+    'in_progress' when Stripe cannot say (the next run asks again)."""
+    from .models import CardHold
+
+    hold = CardHold.objects.filter(trip=trip).first()
+    if hold is None or not hold.intent_id:
+        return None
+    seen = gateway.get_intent(hold.intent_id)
+    if not seen:
+        return 'in_progress'
+    amount = min(_payable_minor(trip), hold.amount_minor)
+    if seen.get('status') == 'succeeded':
+        _record_capture(trip.id, hold, seen.get('amount_received') or amount, seen, gateway)
+        return 'paid'
+    if seen.get('status') != 'requires_capture':
+        return None
+    data = gateway.capture_hold(hold.intent_id, amount, reference=f'capture_trip_{trip.id}')
+    if data and data.get('status') == 'succeeded':
+        _record_capture(trip.id, hold, amount, data, gateway)
+        return 'paid'
+    if not data or unclear(data) or not gateway.release_hold(hold.intent_id):
+        return 'in_progress'
+    hold.status = CardHold.RELEASED
+    hold.save(update_fields=['status', 'updated_at'])
+    return None
 
 
 def _locked_payment(trip, hold, amount, gateway):

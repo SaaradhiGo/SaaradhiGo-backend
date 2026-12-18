@@ -237,8 +237,8 @@ def test_us_a_failed_capture_blocks_the_card_hold_with_the_amount(world):  # noq
     assert details['trip_id'] == trip.id and details['amount'] == '18.40' and details['currency'] == 'USD'
     assert details['pay_by'] == 'card' and details['can_retry_card'] is True
     assert unpaid.refusal_for(world['rider'])['trip_ids'] == [trip.id]
-    # The booking socket leaves card trips to the hold every US booking takes first: no Stripe call.
-    assert _booking_refusal(world['rider']) is None
+    # The booking socket blocks it too, from local data only (review of #418).
+    assert _booking_refusal(world['rider'])['trip_id'] == trip.id
 
 
 @FAKE
@@ -276,6 +276,7 @@ def test_us_a_capture_that_fails_on_the_check_blocks(world):  # noqa: F811
     trip = _us_trip(world, minutes_ago=30)
     # 18 Dec: the saved card is charged next; declined there too, the trip is unpaid.
     with mock.patch.object(FakeCardGateway, 'capture_hold', return_value=None), \
+            mock.patch.object(FakeCardGateway, 'get_intent', return_value={'id': 'x', 'status': 'canceled'}), \
             mock.patch.object(FakeCardGateway, 'charge_saved', return_value={'error': 'x', 'decline_code': 'x'}):
         assert unpaid.refusal_for(world['rider'])['trip_id'] == trip.id
     trip.refresh_from_db()

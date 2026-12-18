@@ -22,8 +22,12 @@ from servers.payments.payment_gateways.base_gateway import BasePaymentGateway
 logger = logging.getLogger(__name__)
 
 
-def _refused(data):
+def _refused(code, data):
+    """A non-200 answer. Only a clear refusal carries a decline code; a 5xx, a 429 or an idempotency
+    error leaves the outcome unknown ({'unknown': True}): resend the same request, never a new one."""
     err = (data or {}).get('error') or {}
+    if code >= 500 or code == 429 or err.get('type') == 'idempotency_error':
+        return {'error': stripe.error_text(data), 'unknown': True}
     return {'error': stripe.error_text(data), 'decline_code': err.get('decline_code') or err.get('code') or ''}
 
 
@@ -128,7 +132,7 @@ class StripeGateway(BasePaymentGateway):
         if code == 409:
             # Idempotency key in use: the same capture is in flight elsewhere.
             return {'error': stripe.error_text(data), 'conflict': True}
-        return data if code == 200 else _refused(data)
+        return data if code == 200 else _refused(code, data)
 
     def release_hold(self, intent_id):
         try:
@@ -153,7 +157,7 @@ class StripeGateway(BasePaymentGateway):
             return {'error': type(exc).__name__, 'transport': True}
         if code == 409:
             return {'error': stripe.error_text(data), 'conflict': True}
-        return data if code == 200 else _refused(data)
+        return data if code == 200 else _refused(code, data)
 
     def _intent(self, intent_id):
         try:

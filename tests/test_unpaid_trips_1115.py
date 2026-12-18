@@ -49,6 +49,9 @@ class _Card:
     def get_name(self):
         return 'stripe'
 
+    def get_intent(self, intent_id):
+        return {'id': intent_id, 'status': 'canceled'}  # the trip's hold is no longer open
+
     def charge_saved(self, *a, **k):
         self.calls += 1
         return {'id': f'pi_retry_{self.calls}', 'status': 'succeeded'} if self.ok else None

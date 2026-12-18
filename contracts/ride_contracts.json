@@ -134,7 +134,7 @@
           "minimum_withdrawal": 100.0,
           "currency": "INR",
           "next_payout": {
-            "date": "2026-11-25",
+            "date": "2026-12-20",
             "at": "2026-01-01T00:00:00.000000+05:30",
             "estimated_amount": "0.00",
             "estimated_amount_minor": 0,
@@ -162,7 +162,7 @@
         "status": "success",
         "data": {
           "id": 1,
-          "public_ref": "SG-261124-9PMJ",
+          "public_ref": "SG-261218-QT3W",
           "pickup_address": "Banjara Hills",
           "destination_address": "Hitech City",
           "total_charged": "192.00",
@@ -178,6 +178,9 @@
           "surge_multiplier": "1.00",
           "estimated_distance_km": null,
           "actual_distance_km": null,
+          "distance_km": null,
+          "duration_min": null,
+          "distance_estimated": null,
           "payment_method": "cash",
           "payment_status": "completed",
           "status": "completed",
@@ -224,6 +227,7 @@
           "tip": null,
           "rider_accessibility_note": null,
           "refunds": [],
+          "paid_with": null,
           "is_active": false,
           "recovery": "recently_completed"
         },
@@ -244,7 +248,7 @@
           "seats": 4,
           "cancellation_due": null,
           "rider_reason": null,
-          "quote_id": "25f68280c135469faf198cdc3f352068",
+          "quote_id": "7713c2131dd345279ad1e924bd5493e2",
           "quote_expires_at": "2026-01-01T00:00:00.000000+05:30",
           "currency": "INR",
           "distance_unit": "km",
@@ -293,6 +297,8 @@
             "currency": "INR",
             "tax_shown": false
           },
+          "trip_extras": [],
+          "waiting_terms": null,
           "vehicle_type": "sedan",
           "pricing_source": "db",
           "distance_km": 5.2,
@@ -333,7 +339,7 @@
           "results": [
             {
               "id": 1,
-              "public_ref": "SG-261124-9PMJ",
+              "public_ref": "SG-261218-QT3W",
               "pickup_address": "Banjara Hills",
               "destination_address": "Hitech City",
               "total_charged": "192.00",
@@ -349,6 +355,9 @@
               "surge_multiplier": "1.00",
               "estimated_distance_km": null,
               "actual_distance_km": null,
+              "distance_km": null,
+              "duration_min": null,
+              "distance_estimated": null,
               "payment_method": "cash",
               "payment_status": "completed",
               "status": "completed",
@@ -385,7 +394,7 @@
           "results": [
             {
               "id": 1,
-              "public_ref": "SG-261124-9PMJ",
+              "public_ref": "SG-261218-QT3W",
               "pickup_address": "Banjara Hills",
               "destination_address": "Hitech City",
               "total_charged": "192.00",
@@ -401,6 +410,9 @@
               "surge_multiplier": "1.00",
               "estimated_distance_km": null,
               "actual_distance_km": null,
+              "distance_km": null,
+              "duration_min": null,
+              "distance_estimated": null,
               "payment_method": "cash",
               "payment_status": "completed",
               "status": "completed",
@@ -464,7 +476,7 @@
         "status": "success",
         "data": {
           "trip_id": 1,
-          "receipt_number": "SG-202611-1-v1",
+          "receipt_number": "QA-DTS/2026-27/000001",
           "sent_to": "",
           "last_sent_at": null,
           "failure_reason": "no_email"
@@ -496,7 +508,7 @@
         "status": "success",
         "data": {
           "id": 1,
-          "public_ref": "SG-261124-9PMJ",
+          "public_ref": "SG-261218-QT3W",
           "pickup_address": "Banjara Hills",
           "destination_address": "Hitech City",
           "total_charged": "192.00",
@@ -512,6 +524,9 @@
           "surge_multiplier": "1.00",
           "estimated_distance_km": null,
           "actual_distance_km": null,
+          "distance_km": null,
+          "duration_min": null,
+          "distance_estimated": null,
           "payment_method": "cash",
           "payment_status": "completed",
           "status": "completed",
@@ -557,7 +572,8 @@
           },
           "tip": null,
           "rider_accessibility_note": null,
-          "refunds": []
+          "refunds": [],
+          "paid_with": null
         },
         "meta": {
           "timestamp": "2026-01-01T00:00:00.000000+05:30"
@@ -571,7 +587,7 @@
         "status": "success",
         "data": {
           "id": 1,
-          "public_ref": "SG-261124-9PMJ",
+          "public_ref": "SG-261218-QT3W",
           "pickup_address": "Banjara Hills",
           "destination_address": "Hitech City",
           "total_charged": "192.00",
@@ -587,6 +603,9 @@
           "surge_multiplier": "1.00",
           "estimated_distance_km": null,
           "actual_distance_km": null,
+          "distance_km": null,
+          "duration_min": null,
+          "distance_estimated": null,
           "payment_method": "cash",
           "payment_status": "completed",
           "status": "completed",
@@ -632,7 +651,8 @@
           },
           "tip": null,
           "rider_accessibility_note": null,
-          "refunds": []
+          "refunds": [],
+          "paid_with": null
         },
         "meta": {
           "timestamp": "2026-01-01T00:00:00.000000+05:30"

@@ -135,7 +135,9 @@ def in_grace(trip, now=None):
 def blocking_trips_for(user, now=None, *, include_card=True):
     """The unpaid trips that stop this rider booking, newest first: every checkout trip (the
     /payments/unpaid/trips/ list) and every unpaid US card trip, once out of grace. Local only."""
-    trips = checkout_trips_for(user) + (card_trips_for(user) if include_card else [])
+    card = card_trips_for(user)
+    # Without Stripe (the booking socket): a card trip only when it is already known unpaid here.
+    trips = checkout_trips_for(user) + (card if include_card else [t for t in card if _known_unpaid(t)])
     trips = [t for t in trips if not in_grace(t, now)]
     return sorted(trips, key=lambda t: (t.completed_at is not None, t.completed_at, t.id), reverse=True)
 
@@ -231,7 +233,7 @@ def _trip_paid(trip):
 def refusal_for(user, *, include_card=True):
     """The booking refusal for a rider with an unpaid trip, or None. Trips are checked newest first
     and the check stops at the first one known or confirmed unpaid; the rest are listed as they
-    stand here. The socket passes include_card=False: a US booking's card hold checks card trips."""
+    stand here. The socket passes include_card=False: only card trips known unpaid here, no Stripe."""
     trips = blocking_trips_for(user, include_card=include_card)
     down = False
     for i, trip in enumerate(trips):
@@ -361,17 +363,28 @@ def _charges(trip):
 
 def _due(rows, now, by_rider):
     """Whether another charge may be made now: automatic ones at trip end and `MAX_RETRIES` more,
-    `RETRY_AFTER_MINUTES` apart, never after a hard decline; a rider's up to `RIDER_MAX_ATTEMPTS`."""
+    `RETRY_AFTER_MINUTES` apart; a rider's up to `RIDER_MAX_ATTEMPTS`."""
     by = 'rider' if by_rider else 'auto'
     mine = [p for p in rows if (p.gateway_metadata or {}).get('by') == by]
     if by_rider:
         return len(mine) < RIDER_MAX_ATTEMPTS
     if not mine:
         return True
-    last = mine[-1]
-    if len(mine) > MAX_RETRIES or (last.gateway_metadata or {}).get('decline_code') in HARD_DECLINES:
+    if len(mine) > MAX_RETRIES:
         return False
-    return now - last.created_at >= timedelta(minutes=RETRY_AFTER_MINUTES)
+    return now - mine[-1].created_at >= timedelta(minutes=RETRY_AFTER_MINUTES)
+
+
+def _hard_declined(trip):
+    """A capture or charge of this trip was refused outright (lost, stolen...): no automatic charge."""
+    from .models import Payment
+
+    metas = Payment.objects.filter(trip_id=trip).values_list('gateway_metadata', flat=True)
+    return any((m or {}).get('decline_code') in HARD_DECLINES for m in metas)
+
+
+#: Never charged to a card automatically: the rider chose to pay another way.
+NOT_CARD_METHODS = ('cash', 'deferred', 'wallet')
 
 
 def accepted_fare_minor(trip):
@@ -385,63 +398,113 @@ def accepted_fare_minor(trip):
 
 
 def retry_card(trip, *, now=None, by_rider=False, resend_only=False):
-    """Charge the trip's saved card off-session: 'paid', 'declined', 'in_progress' (Stripe did not
-    answer; the same charge and key go again next time), 'not_due' or 'no_card'. Under the trip's
-    row lock, so two runs never charge twice; an automatic charge is never above the accepted fare."""
-    from servers.ride.models import Trip
-
-    from .card_hold import _gateway, _payable_minor, refresh
+    """Charge the trip's saved card off-session: 'paid', 'declined', 'in_progress' (Stripe's answer
+    is unknown; the same charge, card and key go again next time), 'not_due' or 'no_card'. The row
+    is made and recorded under the trip lock; Stripe is called outside it."""
+    from .card_hold import _gateway, clear_hold_before_charge, refresh, unclear
 
     now = now or timezone.now()
-    hold = _hold_with_card(trip)
-    if hold is not None and not hold.payment_method_id:
-        refresh(hold)
     gateway = _gateway()
-    if hold is None or not hold.payment_method_id or gateway is None:
+    if gateway is None:
         return 'no_card'
+    row = _pending_charge(trip)
+    if row is None:
+        if resend_only:
+            return 'not_due'
+        hold = _hold_with_card(trip)
+        if hold is not None and not hold.payment_method_id:
+            refresh(hold)
+        if hold is None or not hold.payment_method_id:
+            return 'no_card'
+        result = _may_charge(trip, now, by_rider)
+        if result is None:
+            result = clear_hold_before_charge(trip, gateway)
+        if result is not None:
+            return result
+        row, result = _claim_charge(trip, now, by_rider, hold, gateway)
+        if row is None:
+            return result
+    meta = row.gateway_metadata
+    data = gateway.charge_saved(meta['customer_id'], meta['payment_method_id'], row.amount_minor,
+                                currency=trip.currency, reference=f'trip_charge_{trip.id}_{meta["attempt"]}',
+                                metadata={'trip_id': trip.id, 'kind': 'unpaid_trip'})
+    if unclear(data):
+        logger.warning('unpaid trip card charge unanswered trip=%s attempt=%s', trip.id, meta['attempt'])
+        return 'in_progress'
+    return _record_answer(trip, row.pk, data)
+
+
+def _pending_charge(trip):
+    return _charges(trip).filter(status='pending').order_by('id').first()
+
+
+def _may_charge(trip, now, by_rider):
+    """None when a new charge may be made, else why not ('paid', 'not_due' or 'no_card')."""
+    if _trip_paid(trip):
+        return 'paid'
+    if not by_rider and ((trip.payment_method or '').lower() in NOT_CARD_METHODS or _hard_declined(trip)):
+        return 'not_due'
+    if not _due(list(_charges(trip).filter(status='failed').order_by('id')), now, by_rider):
+        return 'not_due'
+    return None
+
+
+def _claim_charge(trip, now, by_rider, hold, gateway):
+    """(row, None): a pending charge row made under the trip lock, naming the card it will charge;
+    or (None, why) when the trip was paid or another run claimed a charge first."""
+    from servers.ride.models import Trip
+
+    from .card_hold import _payable_minor
+    from .models import Payment
+
+    with transaction.atomic():
+        locked = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
+        if locked.payment_status == 'completed':
+            return None, 'paid'
+        rows = list(_charges(locked))
+        if any(p.status == 'pending' for p in rows):
+            return None, 'in_progress'
+        if _may_charge(locked, now, by_rider) is not None:
+            return None, 'not_due'
+        amount = _payable_minor(locked)
+        amount = amount if by_rider else min(amount, accepted_fare_minor(locked))
+        if amount <= 0:
+            return None, 'no_card'
+        row = Payment.objects.create(
+            trip_id=locked, user_id=locked.user_id, amount_minor=amount, method='online', status='pending',
+            payment_gateway=gateway.get_name(),
+            gateway_metadata={'kind': CHARGE_KIND, 'attempt': len(rows) + 1, 'by': 'rider' if by_rider else 'auto',
+                              'customer_id': hold.customer_id, 'payment_method_id': hold.payment_method_id,
+                              'provider': hold.provider})
+    return row, None
+
+
+def _record_answer(trip, row_id, data):
+    """Stripe answered the charge in `row_id`: record it under the trip lock, once."""
+    from servers.ride.models import Trip
+
+    from .models import Payment
+
     with transaction.atomic():
         trip = Trip.objects.select_for_update(of=('self',)).select_related('driver_id', 'user_id').get(pk=trip.pk)
-        if trip.payment_status == 'completed':
-            return 'paid'
-        rows = list(_charges(trip).order_by('id'))
-        row = next((p for p in rows if p.status == 'pending'), None)
-        if row is None:
-            if resend_only or not _due([p for p in rows if p.status == 'failed'], now, by_rider):
-                return 'not_due'
-            amount = _payable_minor(trip)
-            amount = amount if by_rider else min(amount, accepted_fare_minor(trip))
-            if amount <= 0:
-                return 'no_card'
-            row = _new_charge(trip, amount, len(rows) + 1, 'rider' if by_rider else 'auto', gateway)
+        row = Payment.objects.get(pk=row_id)
         attempt = row.gateway_metadata['attempt']
-        data = gateway.charge_saved(hold.customer_id, hold.payment_method_id, row.amount_minor,
-                                    currency=trip.currency, reference=f'trip_charge_{trip.id}_{attempt}',
-                                    metadata={'trip_id': trip.id, 'kind': 'unpaid_trip'})
-        if data and (data.get('transport') or data.get('conflict')):
-            # No answer: it may have been charged. Kept pending; the next run sends the same key.
-            row.save()
-            logger.warning('unpaid trip card charge unanswered trip=%s attempt=%s', trip.id, attempt)
-            return 'in_progress'
+        if row.status != 'pending':
+            return 'paid' if row.status == 'completed' else 'declined'  # another run recorded it
         if not data or data.get('status') != 'succeeded':
             row.status = 'failed'
             row.gateway_metadata = {**row.gateway_metadata, 'decline_code': (data or {}).get('decline_code', '')}
-            row.save()
+            row.save(update_fields=['status', 'gateway_metadata'])
             logger.warning('unpaid trip card charge declined trip=%s attempt=%s', trip.id, attempt)
             return 'declined'
-        _record_charge(trip, row, data, hold)
+        if trip.payment_status == 'completed':
+            logger.error('unpaid trip charged after it was paid trip=%s attempt=%s', trip.id, attempt)
+        _record_charge(trip, row, data)
     logger.info('unpaid trip paid on card charge trip=%s attempt=%s', trip.id, attempt)
     return 'paid'
 
 
-def _new_charge(trip, amount, attempt, by, gateway):
-    from .models import Payment
-
-    return Payment(trip_id=trip, user_id=trip.user_id, amount_minor=amount, method='online', status='pending',
-                   payment_gateway=gateway.get_name(),
-                   gateway_metadata={'kind': CHARGE_KIND, 'attempt': attempt, 'by': by})
-
-
-def _record_charge(trip, payment, data, hold):
+def _record_charge(trip, payment, data):
     from servers.driver.utils import settle_paid_by_platform
 
     from .models import TransactionHistory
@@ -450,12 +513,14 @@ def _record_charge(trip, payment, data, hold):
     payment.gateway_order_id = str(data.get('id') or '')
     payment.gateway_payment_id = str(data.get('latest_charge') or data.get('id') or '')
     payment.save()
+    if trip.payment_status == 'completed':
+        return
     trip.payment_status = 'completed'
     trip.save(update_fields=['payment_status'])  # the receipt follows (ride.receipt_on_payment)
     if trip.driver_id:
         TransactionHistory.objects.create(
             trip_id=trip, user_id=trip.user_id, driver_id=trip.driver_id, amount=payment.amount,
-            method='online', payment_gateway=hold.provider,
+            method='online', payment_gateway=payment.gateway_metadata.get('provider') or payment.payment_gateway,
             user_name=trip.user_id.full_name or trip.user_id.phone_number or '', status='completed')
         # Already settled when the payment failed: this writes nothing more.
         settle_paid_by_platform(trip, payment.amount_minor)
@@ -468,7 +533,8 @@ def charge_due_cards(now=None, limit=100):
     now = now or timezone.now()
     trips = (Trip.objects.filter(status_id__status_code='completed', payment_status='failed', currency='USD',
                                  completed_at__gte=now - timedelta(days=1))
-             .exclude(end_rule='platform_funded').order_by('completed_at', 'id')[:limit])
+             .exclude(end_rule='platform_funded').exclude(payment_method__in=NOT_CARD_METHODS)
+             .order_by('completed_at', 'id')[:limit])
     out = {}
     for trip in trips:
         try:

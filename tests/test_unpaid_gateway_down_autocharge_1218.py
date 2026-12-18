@@ -143,7 +143,8 @@ def test_us_the_recheck_then_blocks_a_trip_stripe_declines(world, queued):  # no
 @FAKE
 def test_us_a_charge_stripe_never_answered_books_and_is_resent_with_the_same_key(world, queued):  # noqa: F811
     trip = _us_trip(world, status='failed', hold_status=CardHold.FAILED)
-    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=NO_ANSWER) as charge:
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=NO_ANSWER) as charge, \
+            mock.patch.object(FakeCardGateway, 'get_intent', return_value={'id': 'x', 'status': 'canceled'}):
         assert unpaid.retry_card(trip) == 'in_progress'
         assert unpaid.refusal_for(world['rider']) is None  # attempted, unconfirmable: books
     with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as answered:
@@ -246,3 +247,142 @@ def test_us_never_charged_twice(world):  # noqa: F811
         assert unpaid.retry_card(trip, by_rider=True) == 'paid'  # the rider pressing Pay now
     assert charge.call_count == 1
     assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
+
+
+# --- Review of #418 -----------------------------------------------------------------------------------
+
+AUTHORISED = {'id': 'pi_x', 'status': 'requires_capture', 'payment_method': 'pm_1'}
+CANCELED = {'id': 'pi_x', 'status': 'canceled', 'payment_method': 'pm_1'}
+
+
+@FAKE
+def test_review_1_a_hard_decline_stops_every_automatic_charge(world):  # noqa: F811
+    trip = _us_trip(world, minutes_ago=0)
+    later = timezone.now() + timedelta(hours=2)
+    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value={'error': 'x', 'decline_code': 'stolen_card'}), \
+            mock.patch.object(FakeCardGateway, 'get_intent', return_value=CANCELED), \
+            mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as charge:
+        assert capture_for_trip(trip.id) == 'failed'
+        assert unpaid.charge_due_cards(now=later) == {}          # the 5-minute beat
+        assert unpaid.sweep(now=later)['paid'] == 0              # the hourly sweep
+    charge.assert_not_called()
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'failed'
+
+
+@pytest.mark.parametrize('code, body', [
+    (500, {'error': {'type': 'api_error', 'message': 'x'}}),
+    (429, {'error': {'type': 'rate_limit_error', 'message': 'x'}}),
+    (400, {'error': {'type': 'idempotency_error', 'message': 'x'}}),
+])
+def test_review_2_an_unclear_stripe_answer_is_never_read_as_a_refusal(code, body):
+    from integrations.payments.stripe import StripeGateway
+
+    with mock.patch('integrations.payments.stripe.stripe.request', return_value=(code, body)), \
+            mock.patch.object(StripeGateway, '__bool__', return_value=True):
+        charged = StripeGateway().charge_saved('cus_1', 'pm_1', 1840, reference='r')
+        captured = StripeGateway().capture_hold('pi_1', 1840, reference='r')
+    assert charged.get('unknown') and captured.get('unknown')
+    with mock.patch('integrations.payments.stripe.stripe.request',
+                    return_value=(402, {'error': {'type': 'card_error', 'decline_code': 'insufficient_funds'}})), \
+            mock.patch.object(StripeGateway, '__bool__', return_value=True):
+        assert StripeGateway().charge_saved('cus_1', 'pm_1', 1840, reference='r') == {
+            'error': 'card_error', 'decline_code': 'insufficient_funds'}
+
+
+@FAKE
+def test_review_2_an_unclear_charge_is_resent_with_the_same_key_and_card(world):  # noqa: F811
+    trip = _no_hold_trip(world)
+    unknown = {'error': 'api_error', 'unknown': True}
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=unknown) as first:
+        assert capture_for_trip(trip.id) == 'in_progress'
+    # A newer card is saved meanwhile: the resend still names the first card, key and amount.
+    CardHold.objects.create(user=world['rider'], provider='fake_card', intent_id='pi_newer', customer_id='cus_2',
+                            payment_method_id='pm_2', amount_minor=900, currency='USD', status=CardHold.CAPTURED)
+    later = timezone.now() + timedelta(hours=1)
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as resend:
+        assert unpaid.charge_due_cards(now=later) == {'paid': 1}
+    assert first.call_args == resend.call_args
+    assert resend.call_args.args == ('cus_1', 'pm_1', 1840)
+    assert resend.call_args.kwargs['reference'] == f'trip_charge_{trip.id}_1'
+
+
+@FAKE
+def test_review_3_a_charge_without_an_answer_lets_the_rider_book(world, queued):  # noqa: F811
+    trip = _no_hold_trip(world)
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=30))
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=NO_ANSWER):
+        assert unpaid.refusal_for(world['rider']) is None
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'failed'
+    assert unpaid._charges(trip).get().status == 'pending'
+
+
+@FAKE
+def test_review_4_a_hold_still_authorised_is_captured_not_charged_again(world):  # noqa: F811
+    trip = _us_trip(world, minutes_ago=0)
+    captured = {'id': f'pi_{trip.id}', 'status': 'succeeded', 'latest_charge': 'ch_1', 'payment_method': 'pm_1'}
+    with mock.patch.object(FakeCardGateway, 'capture_hold', side_effect=[{'error': 'x', 'decline_code': ''}, captured]), \
+            mock.patch.object(FakeCardGateway, 'get_intent', return_value=AUTHORISED), \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge:
+        assert capture_for_trip(trip.id) == 'charged'
+    charge.assert_not_called()
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'completed'
+    assert Payment.objects.filter(trip_id=trip, status='completed').count() == 1
+
+
+@FAKE
+def test_review_4_a_hold_stripe_cannot_read_is_not_charged_yet(world):  # noqa: F811
+    trip = _us_trip(world, minutes_ago=0)
+    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value={'error': 'x', 'decline_code': ''}), \
+            mock.patch.object(FakeCardGateway, 'get_intent', side_effect=[AUTHORISED, None]), \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge:
+        assert capture_for_trip(trip.id) == 'in_progress'
+    charge.assert_not_called()
+
+
+@FAKE
+def test_review_4_an_authorised_hold_is_released_before_the_card_is_charged(world):  # noqa: F811
+    trip = _us_trip(world, minutes_ago=0)
+    calls = mock.Mock()
+    calls.capture_hold.return_value = {'error': 'x', 'decline_code': ''}
+    calls.get_intent.return_value = AUTHORISED
+    calls.release_hold.return_value = True
+    calls.charge_saved.return_value = _paid()
+    with mock.patch.multiple(FakeCardGateway, capture_hold=calls.capture_hold, get_intent=calls.get_intent,
+                             release_hold=calls.release_hold, charge_saved=calls.charge_saved):
+        assert capture_for_trip(trip.id) == 'charged'
+    names = [c[0] for c in calls.mock_calls]
+    assert names.index('release_hold') < names.index('charge_saved')
+    assert CardHold.objects.get(trip=trip).status == CardHold.RELEASED
+
+
+@FAKE
+def test_review_5_a_wallet_trip_is_never_charged_to_a_card(world):  # noqa: F811
+    trip = _no_hold_trip(world)
+    Trip.objects.filter(pk=trip.pk).update(payment_method='wallet', payment_status='failed')
+    later = timezone.now() + timedelta(hours=1)
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as charge:
+        assert unpaid.charge_due_cards(now=later) == {}
+        unpaid.sweep(now=later)
+    charge.assert_not_called()
+
+
+@FAKE
+def test_review_6_stripe_is_called_outside_the_trip_lock(world):  # noqa: F811
+    from django.db import connection
+
+    trip = _no_hold_trip(world)
+    outside = list(connection.savepoint_ids)  # the test's own transaction
+    inside = []
+    with mock.patch.object(FakeCardGateway, 'charge_saved',
+                           side_effect=lambda *a, **k: inside.append(list(connection.savepoint_ids)) or _paid()):
+        assert unpaid.retry_card(trip) == 'paid'
+    assert inside == [outside]  # no atomic block (and so no row lock) open around the Stripe call
+
+
+@FAKE
+def test_review_7_a_known_unpaid_card_trip_blocks_the_socket_without_stripe(world):  # noqa: F811
+    trip = _us_trip(world, status='failed', hold_status=CardHold.FAILED)
+    with _stripe_down() as stripe:
+        refusal = _booking_refusal(world['rider'])
+    assert refusal['trip_id'] == trip.id and refusal['pay_by'] == 'card'
+    assert not any(call.called for call in stripe.values())

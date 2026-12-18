@@ -477,3 +477,62 @@ def test_rereview_3_an_india_trip_is_never_charged_to_a_card(world):  # noqa: F8
         assert unpaid.retry_card(trip) == 'no_card'
         assert unpaid.retry_card(trip, by_rider=True) == 'no_card'
     charge.assert_not_called()
+
+
+# --- Final review of #418: an empty search is not proof --------------------------------------------------
+
+@FAKE
+def test_final_1_search_empty_but_list_has_it_paid_is_recorded_not_resent(world):  # noqa: F811
+    trip = _stale_pending(world)
+    row = unpaid._charges(trip).get()
+    with mock.patch.object(FakeCardGateway, 'find_charge', return_value={}), \
+            mock.patch.object(FakeCardGateway, 'list_charge', create=True, return_value=_paid()) as lst, \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge:
+        assert unpaid.retry_card(trip) == 'paid'
+    charge.assert_not_called()
+    customer, since, ref = lst.call_args.args
+    assert customer == row.gateway_metadata['customer_id'] and ref == f'trip_charge_{trip.id}_1'
+    assert since == int((row.created_at - timedelta(minutes=5)).timestamp())
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'completed'
+
+
+@FAKE
+@pytest.mark.parametrize('listed', [None, {'id': 'pi_9', 'status': 'processing'}])
+def test_final_1_search_empty_and_list_unsure_leaves_the_row_pending(world, listed):  # noqa: F811
+    trip = _stale_pending(world)
+    with mock.patch.object(FakeCardGateway, 'find_charge', return_value={}), \
+            mock.patch.object(FakeCardGateway, 'list_charge', create=True, return_value=listed), \
+            mock.patch.object(FakeCardGateway, 'charge_saved') as charge, \
+            mock.patch('servers.command_centre.services.raise_alert') as alert:
+        assert unpaid.retry_card(trip) == 'in_progress'
+    charge.assert_not_called()
+    assert unpaid._charges(trip).get().status == 'pending'
+    assert (alert.call_args.args[0] if alert.called else None) == (
+        'finance.card_charge_unconfirmed' if listed is None else None)
+
+
+def test_final_1_stripe_lists_a_customers_charges_page_by_page():
+    from integrations.payments.stripe import StripeGateway
+
+    pages = [(200, {'data': [{'id': 'pi_1', 'metadata': {'charge_ref': 'other'}}], 'has_more': True}),
+             (200, {'data': [{'id': 'pi_2', 'status': 'succeeded', 'metadata': {'charge_ref': 'trip_charge_7_1'}}],
+                    'has_more': False})]
+    with mock.patch('integrations.payments.stripe.stripe.request', side_effect=pages) as rq, \
+            mock.patch.object(StripeGateway, '__bool__', return_value=True):
+        assert StripeGateway().list_charge('cus_1', 1700000000, 'trip_charge_7_1')['id'] == 'pi_2'
+    first, second = rq.call_args_list
+    assert first.args[:2] == ('GET', '/payment_intents')
+    assert first.kwargs['params'] == {'customer': 'cus_1', 'created[gte]': 1700000000, 'limit': 100}
+    assert second.kwargs['params']['starting_after'] == 'pi_1'
+
+
+@pytest.mark.parametrize('answers, found', [
+    ([(200, {'data': [], 'has_more': False})], {}),
+    ([(200, {'data': [{'id': 'pi_1', 'metadata': {}}], 'has_more': True}), (500, {})], None),
+])
+def test_final_1_stripe_list_says_none_or_cannot_say(answers, found):
+    from integrations.payments.stripe import StripeGateway
+
+    with mock.patch('integrations.payments.stripe.stripe.request', side_effect=answers), \
+            mock.patch.object(StripeGateway, '__bool__', return_value=True):
+        assert StripeGateway().list_charge('cus_1', 1700000000, 'trip_charge_7_1') == found

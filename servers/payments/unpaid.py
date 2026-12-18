@@ -466,7 +466,11 @@ def _settle_stale_charge(trip, row, gateway):
     """A charge with no clear answer for a day: paid if Stripe has it, closed as failed if Stripe has
     none (the next attempt follows the usual limits), and left alone with a Finance alert if Stripe
     cannot say."""
-    found = gateway.find_charge(_charge_ref(trip, row))
+    ref = _charge_ref(trip, row)
+    found = gateway.find_charge(ref)
+    if found == {}:  # search lags; the customer's list is the proof before closing
+        since = int((row.created_at - timedelta(minutes=5)).timestamp())
+        found = gateway.list_charge(row.gateway_metadata.get('customer_id'), since, ref)
     if found is None:
         _alert(trip, 'FINANCE_CARD_CHARGE_UNCONFIRMED', row.amount_minor,
                f'card charge unconfirmed for a day (attempt {row.gateway_metadata["attempt"]})')

@@ -117,8 +117,15 @@ FINANCE_TOLL_CLAIM_WAITING = 'finance.toll_claim_waiting'
 #: 17 Dec: a completed US trip's card hold still not captured after `CAPTURE_STUCK_AFTER` sweeps
 #: (30 minutes). Critical, one per trip, Finance; the rider may be blocked from booking meanwhile.
 FINANCE_CARD_CAPTURE_STUCK = 'finance.card_capture_stuck'
+#: 18 Dec: an unpaid trip's saved-card charge got no clear answer and, a day on, Stripe cannot be
+#: asked whether it exists. Critical, one per trip; nothing is charged again until it is known.
+FINANCE_CARD_CHARGE_UNCONFIRMED = 'finance.card_charge_unconfirmed'
+#: 18 Dec: a saved-card charge succeeded on a trip already paid another way. Critical, one per
+#: trip; never refunded automatically, Finance refunds the duplicate.
+FINANCE_CARD_CHARGED_AFTER_PAID = 'finance.card_charged_after_paid'
 FINANCE_ALERT_KINDS = frozenset({SETTLEMENT_NO_COMMISSION_RULE, COMMISSION_ABOVE_CAP,
-                                 FINANCE_CARD_CAPTURE_STUCK,
+                                 FINANCE_CARD_CAPTURE_STUCK, FINANCE_CARD_CHARGE_UNCONFIRMED,
+                                 FINANCE_CARD_CHARGED_AFTER_PAID,
                                  FINANCE_PLATFORM_FUNDED_END,
                                  PROMOTION_BUDGET_OVERSHOOT, FINANCE_PAYOUT_REVERSED,
                                  FINANCE_PAYOUT_CONFLICT, FINANCE_PAID_AFTER_SETTLED,

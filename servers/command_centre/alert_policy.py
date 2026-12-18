@@ -78,6 +78,8 @@ def next_step(alert):
     from .models import (
         COMMISSION_ABOVE_CAP,
         FINANCE_CARD_CAPTURE_STUCK,
+        FINANCE_CARD_CHARGE_UNCONFIRMED,
+        FINANCE_CARD_CHARGED_AFTER_PAID,
         FINANCE_PAID_AFTER_SETTLED,
         FINANCE_PAYOUT_CONFLICT,
         FINANCE_PAYOUT_REVERSED,
@@ -139,6 +141,11 @@ def next_step(alert):
     if k == FINANCE_CARD_CAPTURE_STUCK:
         return {'text': 'Check the card hold in Stripe and capture or release it',
                 'link': _scoped('/finance/payments', alert)}
+    if k == FINANCE_CARD_CHARGE_UNCONFIRMED:
+        return {'text': 'Find the charge in Stripe and record or close it',
+                'link': _scoped('/finance/payments', alert)}
+    if k == FINANCE_CARD_CHARGED_AFTER_PAID:
+        return {'text': 'Refund the duplicate card charge', 'link': _scoped('/finance/payments', alert)}
     if k == FINANCE_PAID_AFTER_SETTLED:
         return {'text': 'Check the refund went through', 'link': _scoped('/finance/payments', alert)}
     if k == FINANCE_PROMO_SETTLEMENT_FAILED:

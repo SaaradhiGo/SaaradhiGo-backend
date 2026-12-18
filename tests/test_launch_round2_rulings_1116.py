@@ -82,7 +82,9 @@ def test_a_card_trip_with_no_hold_is_unpaid_and_pay_now_uses_the_saved_card(worl
     trip.payment_status = 'pending'
     trip.currency = 'USD'
     trip.save(update_fields=['payment_status', 'currency'])
-    assert capture_for_trip(trip.id) == 'failed'
+    # 18 Dec: the saved card is charged at once; declined there, the rider pays now.
+    with mock.patch('integrations.payments.fake_card.FakeCardGateway.charge_saved', return_value=None):
+        assert capture_for_trip(trip.id) == 'failed'
     assert unpaid_trip_for(world['rider']) == trip
     assert retry_card(trip, by_rider=True) == 'paid'
     trip.refresh_from_db()

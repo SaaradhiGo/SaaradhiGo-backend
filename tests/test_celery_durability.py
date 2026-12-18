@@ -362,14 +362,18 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # 11 Dec: the last 24 hours every quarter hour (every city's local today); same lock and rows.
         'command_centre.refresh_city_rollups_today',
         # Unpaid trips (hourly, beat, 15 Nov ruling). acks_late is safe: the driver's settlement is
-        # one per trip, checked under the wallet lock; a card retry counts the attempt before it
-        # charges, is at most one per 6 hours, and Stripe's idempotency key is per trip and attempt,
+        # one per trip, checked under the wallet lock; a card charge is claimed under the trip's row lock,
+        # is one Payment row per attempt, and Stripe's idempotency key is per trip and attempt,
         # so a doubled run charges once. No retry: the next hour is the retry.
         'payments.collect_unpaid_trips',
-        # 17 Dec: overdue US card holds (beat, every 5 minutes). No retry: capture_for_trip uses one
-        # Stripe idempotency key and amount per trip and never re-settles a paid trip, so a doubled
-        # run captures once; a lost run is repaired by the next one.
+        # 17 Dec: overdue US card holds (beat, every 5 minutes), and since 18 Dec the one automatic
+        # card retry. No retry: one Stripe key and amount per capture and per charge attempt, and a
+        # paid trip is never re-settled, so a doubled run charges once; the next run repairs a lost one.
         'payments.capture_overdue_holds',
+        # 18 Dec: a booking let through while the gateway could not confirm a payment. Reads the
+        # gateway and settles a paid trip through the existing idempotent paths; requeues itself
+        # with a 120 s countdown at most 10 times, one chain per trip (a cache key).
+        'payments.recheck_unpaid_trip',
         # Trip charges (26 Nov). No acks_late, no retry: a toll cross-check reads Google and may raise
         # one ops alert per route (deduplicated by source); the nightly sample is the same check for
         # the most common routes. A lost run means one check fewer; nothing is charged or settled.

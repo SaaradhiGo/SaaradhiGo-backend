@@ -554,7 +554,22 @@ def collect_unpaid_trips():
 
 @shared_task(name='payments.capture_overdue_holds')
 def capture_overdue_holds():
-    """Every 5 minutes (17 Dec): capture US holds still authorised past the booking grace."""
+    """Every 5 minutes (17 Dec): capture US holds still authorised past the booking grace, and
+    (18 Dec) make the one automatic retry of a saved card not charged at trip end."""
     from .card_hold import capture_overdue_holds as run
+    from .unpaid import charge_due_cards
 
-    return run()
+    out = run()
+    charged = charge_due_cards()
+    if charged:
+        out['card_charges'] = charged
+    return out
+
+
+@shared_task(name='payments.recheck_unpaid_trip')
+def recheck_unpaid_trip(trip_id, tries=1):
+    """18 Dec: a booking went ahead because the gateway could not confirm this trip's payment; ask
+    again (settles it if paid), every RECHECK_EVERY_SECONDS, at most RECHECK_TRIES times."""
+    from .unpaid import recheck
+
+    return recheck(trip_id, tries)

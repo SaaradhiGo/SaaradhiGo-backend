@@ -108,8 +108,10 @@ def test_a_failed_capture_goes_to_the_existing_retry_path(world):
     hold, _ = create_hold(world['rider'], _quote(world['rider']))
     trip = _trip(world)
     link_to_trip(world['rider'], hold.id, trip)
+    # 18 Dec: the saved card is then charged; declined there too, the trip is unpaid.
     with mock.patch('integrations.payments.fake_card.FakeCardGateway.capture_hold',
-                    return_value={'error': 'card_declined'}):
+                    return_value={'error': 'card_declined'}), \
+            mock.patch('integrations.payments.fake_card.FakeCardGateway.charge_saved', return_value=None):
         assert capture_for_trip(trip.id) == 'failed'
     trip.refresh_from_db()
     assert trip.payment_status == 'failed'      # the unsettled-trip retry path picks it up

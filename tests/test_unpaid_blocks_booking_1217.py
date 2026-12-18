@@ -143,12 +143,13 @@ def test_india_paid_at_razorpay_but_the_webhook_is_late_books(rzp, paid_trip):  
     assert Payment.objects.get(pk=payment.pk).status == 'completed'
 
 
-def test_india_the_check_is_brief_and_a_gateway_error_keeps_the_block_with_help(rzp, paid_trip):  # noqa: F811
+def test_india_the_check_is_brief_and_a_gateway_error_lets_the_booking_through(rzp, paid_trip):  # noqa: F811
+    """18 Dec (owner): an attempted payment the gateway cannot confirm never blocks (see 1218 tests)."""
     _ordered(paid_trip, 30)
     rzp.server.fail('GET', r'/orders/[^/]+$', 500)
-    refusal = _booking_refusal(paid_trip.rider)
-    assert refusal['code'] == 'UNPAID_LAST_TRIP' and refusal['confirming'] is True and refusal['help'] is True
-    assert refusal['message'] == "We can't confirm your payment yet. Try again in a few minutes."
+    with mock.patch.object(unpaid, 'queue_recheck') as recheck:
+        assert _booking_refusal(paid_trip.rider) is None
+    recheck.assert_called_once_with(paid_trip.trip.id)
     assert rzp.server.calls_to('GET', '/orders/')[-1]['timeout'] == unpaid.CHECK_TIMEOUT
 
 
@@ -236,8 +237,8 @@ def test_us_a_failed_capture_blocks_the_card_hold_with_the_amount(world):  # noq
     assert details['trip_id'] == trip.id and details['amount'] == '18.40' and details['currency'] == 'USD'
     assert details['pay_by'] == 'card' and details['can_retry_card'] is True
     assert unpaid.refusal_for(world['rider'])['trip_ids'] == [trip.id]
-    # The booking socket leaves card trips to the hold every US booking takes first: no Stripe call.
-    assert _booking_refusal(world['rider']) is None
+    # The booking socket blocks it too, from local data only (review of #418).
+    assert _booking_refusal(world['rider'])['trip_id'] == trip.id
 
 
 @FAKE
@@ -273,7 +274,10 @@ def test_us_a_capture_that_fails_on_the_check_blocks(world):  # noqa: F811
     from integrations.payments.fake_card import FakeCardGateway
 
     trip = _us_trip(world, minutes_ago=30)
-    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value=None):
+    # 18 Dec: the saved card is charged next; declined there too, the trip is unpaid.
+    with mock.patch.object(FakeCardGateway, 'capture_hold', return_value=None), \
+            mock.patch.object(FakeCardGateway, 'get_intent', return_value={'id': 'x', 'status': 'canceled'}), \
+            mock.patch.object(FakeCardGateway, 'charge_saved', return_value={'error': 'x', 'decline_code': 'x'}):
         assert unpaid.refusal_for(world['rider'])['trip_id'] == trip.id
     trip.refresh_from_db()
     assert trip.payment_status == 'failed'

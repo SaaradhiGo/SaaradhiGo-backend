@@ -22,6 +22,15 @@ from servers.payments.payment_gateways.base_gateway import BasePaymentGateway
 logger = logging.getLogger(__name__)
 
 
+def _refused(code, data):
+    """A non-200 answer. Only a clear refusal carries a decline code; a 5xx, a 429 or an idempotency
+    error leaves the outcome unknown ({'unknown': True}): resend the same request, never a new one."""
+    err = (data or {}).get('error') or {}
+    if code >= 500 or code == 429 or err.get('type') == 'idempotency_error':
+        return {'error': stripe.error_text(data), 'unknown': True}
+    return {'error': stripe.error_text(data), 'decline_code': err.get('decline_code') or err.get('code') or ''}
+
+
 def _positive_minor(value):
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
@@ -123,7 +132,7 @@ class StripeGateway(BasePaymentGateway):
         if code == 409:
             # Idempotency key in use: the same capture is in flight elsewhere.
             return {'error': stripe.error_text(data), 'conflict': True}
-        return data if code == 200 else {'error': stripe.error_text(data)}
+        return data if code == 200 else _refused(code, data)
 
     def release_hold(self, intent_id):
         try:
@@ -134,7 +143,8 @@ class StripeGateway(BasePaymentGateway):
 
     def charge_saved(self, customer_id, payment_method_id, amount_minor, *, currency='USD', reference=None,
                      metadata=None):
-        """Charge the saved card off-session (a tip). Returns the intent or None."""
+        """Charge the saved card off-session (a tip, an unpaid trip). The intent; a refusal as
+        {'error', 'decline_code'}; no answer as {'transport': True} (it may have been charged)."""
         if not self or not _positive_minor(amount_minor):
             return None
         try:
@@ -143,9 +153,47 @@ class StripeGateway(BasePaymentGateway):
                 'payment_method': payment_method_id, 'off_session': 'true', 'confirm': 'true',
                 'metadata': {k: str(v) for k, v in (metadata or {}).items()}},
                 idempotency_key=f'tip_{reference}' if reference else None)
+        except stripe.StripeTransportError as exc:
+            return {'error': type(exc).__name__, 'transport': True}
+        if code == 409:
+            return {'error': stripe.error_text(data), 'conflict': True}
+        return data if code == 200 else _refused(code, data)
+
+    def find_charge(self, reference):
+        """The off-session charge made with metadata charge_ref=`reference`: the intent, {} when
+        Stripe has none, None when Stripe does not answer."""
+        if not self or not reference:
+            return None
+        try:
+            code, data = stripe.request('GET', '/payment_intents/search',
+                                        params={'query': f"metadata['charge_ref']:'{reference}'"})
         except stripe.StripeTransportError:
             return None
-        return data if code == 200 else None
+        if code != 200:
+            return None
+        found = data.get('data') or []
+        return next((i for i in found if i.get('status') == 'succeeded'), found[0] if found else {})
+
+    def list_charge(self, customer_id, created_gte, reference):
+        """The same lookup through the customer's intent list (search lags): the intent, {} when
+        none carries `reference`, None when Stripe does not answer."""
+        if not self or not customer_id or not reference:
+            return None
+        params = {'customer': customer_id, 'created[gte]': created_gte, 'limit': 100}
+        while True:
+            try:
+                code, data = stripe.request('GET', '/payment_intents', params=dict(params))
+            except stripe.StripeTransportError:
+                return None
+            if code != 200:
+                return None
+            page = data.get('data') or []
+            hit = next((i for i in page if (i.get('metadata') or {}).get('charge_ref') == reference), None)
+            if hit is not None:
+                return hit
+            if not data.get('has_more') or not page:
+                return {}
+            params['starting_after'] = page[-1]['id']
 
     def _intent(self, intent_id):
         try:

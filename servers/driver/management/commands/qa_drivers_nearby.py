@@ -1,9 +1,9 @@
-"""QA only: put existing QA test drivers with an Auto or Mini vehicle online near a point, for a
+"""QA only: put existing QA test drivers with an Auto, Mini or Sedan vehicle online near a point, for a
 few minutes, so the rider fare options show drivers nearby (store screenshots).
 
 Writes Redis presence only (the geo index and a heartbeat that expires after --minutes). No database
 row is created or changed, no money or driver status is touched, and nothing is invented: only
-approved drivers on the QA test domain whose ACTIVE vehicle is an Auto or a Mini are used. Prints
+approved drivers on the QA test domain whose ACTIVE vehicle is an Auto, a Mini or a Sedan are used. Prints
 ids, classes and counts only; never a name, phone or email. Fails closed outside QA.
 
     manage.py qa_drivers_nearby --lat 17.4435 --lng 78.3772 --minutes 10
@@ -11,7 +11,7 @@ ids, classes and counts only; never a name, phone or email. Fails closed outside
     manage.py qa_drivers_nearby --ensure-vehicles [--lat ... --lng ...]
 
 --ensure-vehicles (QA only) first makes sure `--per-class` (default 2) approved test drivers per
-class (auto, mini) each have an ACTIVE, APPROVED vehicle of that class: a driver that already has
+class (auto, mini, sedan) each have an ACTIVE, APPROVED vehicle of that class: a driver that already has
 one is only approved if needed; otherwise a test driver with no active vehicle (never qa.driver1,
 never a non-test, staff or blocked driver) gets an inactive vehicle of the class re-activated, or a
 new one (TS09 plate; Bajaj RE auto, Maruti Suzuki Celerio mini). Safe to rerun: nothing changes
@@ -28,9 +28,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 TEST_DOMAIN = '@saaradhigo.test'
-CLASSES = ('auto', 'mini')
+CLASSES = ('auto', 'mini', 'sedan')
 #: The VehicleType each class is priced and matched under: the rider's Mini is 'hatchback'.
-DB_TYPE = {'auto': 'auto', 'mini': 'hatchback'}
+DB_TYPE = {'auto': 'auto', 'mini': 'hatchback', 'sedan': 'sedan'}
 CLASS_OF = {db: c for c, db in DB_TYPE.items()}
 #: The tester's own emulator login: never given or changed by --ensure-vehicles.
 RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
@@ -38,11 +38,13 @@ RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
 NEW_VEHICLE = {
     'auto': ('Bajaj', 'RE', 'Yellow', 2022, 3, 'TS09EA'),
     'mini': ('Maruti Suzuki', 'Celerio', 'White', 2022, 4, 'TS09EM'),
+    'sedan': ('Hyundai', 'Aura', 'Silver', 2022, 4, 'TS09ES'),
 }
 #: Dedicated drivers created when the shared ones fall short (names are fictional).
 NEW_DRIVER_NAMES = {
     'auto': ('Ravi Teja Goud', 'Suresh Babu Naidu', 'Mahesh Yadav', 'Venkat Reddy', 'Anil Kumar Varma'),
     'mini': ('Srinivas Rao', 'Kiran Kumar Reddy', 'Prasad Chowdary', 'Naveen Goud', 'Rajesh Naik'),
+    'sedan': ('Ramesh Babu', 'Sai Krishna Reddy', 'Vijay Kumar', 'Harish Rao', 'Sunil Goud'),
 }
 MAX_MINUTES = 30
 #: Every driver this tool put online, so --clear takes exactly those offline.
@@ -59,7 +61,7 @@ def _offset(lat, lng, metres, bearing_deg):
 
 
 class Command(BaseCommand):
-    help = 'QA: put QA test drivers (Auto and Mini) online near a point for N minutes.'
+    help = 'QA: put QA test drivers (Auto, Mini and Sedan) online near a point for N minutes.'
 
     def add_arguments(self, parser):
         parser.add_argument('--lat', type=float, help='latitude, e.g. 17.4435 (Hyderabad)')

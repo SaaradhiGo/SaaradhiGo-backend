@@ -41,6 +41,9 @@ class FakeCardGateway:
     def find_charge(self, reference):
         return {}  # the fake never loses an answer
 
+    def list_charge(self, customer_id, created_gte, reference):
+        return {}
+
     def charge_saved(self, customer_id, payment_method_id, amount_minor, *, currency='USD', reference=None,
                      metadata=None):
         return {'id': f'pi_fake_tip_{uuid.uuid4().hex[:12]}', 'status': 'succeeded'}

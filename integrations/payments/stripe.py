@@ -174,6 +174,27 @@ class StripeGateway(BasePaymentGateway):
         found = data.get('data') or []
         return next((i for i in found if i.get('status') == 'succeeded'), found[0] if found else {})
 
+    def list_charge(self, customer_id, created_gte, reference):
+        """The same lookup through the customer's intent list (search lags): the intent, {} when
+        none carries `reference`, None when Stripe does not answer."""
+        if not self or not customer_id or not reference:
+            return None
+        params = {'customer': customer_id, 'created[gte]': created_gte, 'limit': 100}
+        while True:
+            try:
+                code, data = stripe.request('GET', '/payment_intents', params=dict(params))
+            except stripe.StripeTransportError:
+                return None
+            if code != 200:
+                return None
+            page = data.get('data') or []
+            hit = next((i for i in page if (i.get('metadata') or {}).get('charge_ref') == reference), None)
+            if hit is not None:
+                return hit
+            if not data.get('has_more') or not page:
+                return {}
+            params['starting_after'] = page[-1]['id']
+
     def _intent(self, intent_id):
         try:
             code, data = stripe.request('GET', f'/payment_intents/{intent_id}')

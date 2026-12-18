@@ -45,7 +45,7 @@ def test_puts_auto_and_mini_drivers_nearby_then_they_expire(qa, capsys):
     assert pickup_eta(LAT, LNG, 'auto') == (None, False)
     call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
     out = capsys.readouterr().out
-    assert 'placed auto=1, mini=1' in out
+    assert 'placed auto=1, mini=1, sedan=0' in out
     assert '@' not in out and '+91' not in out
     assert pickup_eta(LAT, LNG, 'auto')[1] is True
     assert pickup_eta(LAT, LNG, 'hatchback')[1] is True
@@ -65,10 +65,10 @@ def test_minutes_are_capped_at_30(qa):
 def test_only_approved_qa_test_drivers_are_used(qa, capsys):
     _driver(1, 'auto', email='someone@example.com')
     _driver(2, 'auto', approved=False)
-    _driver(3, 'sedan')
+    _driver(3, 'suv')  # a class the tool never places
     call_command('qa_drivers_nearby', lat=LAT, lng=LNG)
     out = capsys.readouterr().out
-    assert 'placed auto=0, mini=0' in out
+    assert 'placed auto=0, mini=0, sedan=0' in out
     assert pickup_eta(LAT, LNG, 'auto') == (None, False)
 
 
@@ -168,18 +168,18 @@ def test_ensure_vehicles_creates_two_per_class_when_missing(qa, capsys):
     assert 'ensure auto: ready=2 created=2' in out and 'ensure mini: ready=2 created=2' in out
     assert '@' not in out and '+91' not in out
     kinds = [(_active(d).vehicle_type_id.type if _active(d) else None) for d in spares]
-    assert kinds == ['auto', 'auto', 'hatchback', 'hatchback', None]
+    assert kinds == ['auto', 'auto', 'hatchback', 'hatchback', 'sedan']
     auto, mini = _active(spares[0]), _active(spares[2])
     assert (auto.brand, auto.model, auto.color) == ('Bajaj', 'RE', 'Yellow')
     assert (mini.brand, mini.model) == ('Maruti Suzuki', 'Celerio')
     assert auto.vehicle_number.startswith('TS09') and auto.approval_status == 'approved'
     # They are now what the presence step finds.
     call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
-    assert 'placed auto=2, mini=2' in capsys.readouterr().out
+    assert 'placed auto=2, mini=2, sedan=2' in capsys.readouterr().out
 
 
 def test_ensure_vehicles_is_idempotent(qa, capsys):
-    spares = [_bare_driver(n) for n in range(1, 6)]
+    spares = [_bare_driver(n) for n in range(1, 8)]
     call_command('qa_drivers_nearby', ensure_vehicles=True)
     capsys.readouterr()
     before = (Vehicle.objects.count(), sorted(Vehicle.objects.values_list('id', 'status', 'approval_status')))
@@ -187,7 +187,7 @@ def test_ensure_vehicles_is_idempotent(qa, capsys):
     out = capsys.readouterr().out
     assert 'ensure auto: ready=2 created=0 activated=0' in out
     assert before == (Vehicle.objects.count(), sorted(Vehicle.objects.values_list('id', 'status', 'approval_status')))
-    assert _active(spares[4]) is None
+    assert _active(spares[6]) is None
 
 
 def test_ensure_vehicles_reuses_and_approves_existing_ones(qa, capsys):
@@ -261,8 +261,9 @@ def test_dedicated_drivers_are_idempotent_and_counted_nearby(qa, capsys):
     assert 'created=0 activated=0' in out
     assert before == (User.objects.count(), Driver.objects.count(), Vehicle.objects.count())
     call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
-    assert 'placed auto=2, mini=2' in capsys.readouterr().out
+    assert 'placed auto=2, mini=2, sedan=2' in capsys.readouterr().out
     assert pickup_eta(LAT, LNG, 'auto')[1] is True and pickup_eta(LAT, LNG, 'hatchback')[1] is True
+    assert pickup_eta(LAT, LNG, 'sedan')[1] is True
 
 
 def test_dedicated_drivers_not_created_outside_qa(settings):

@@ -9,6 +9,7 @@ unplaced message is visible at Global scope only.
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from base.countries import COUNTRIES, country_of_phone
+from servers.auth_user.phone_identity import is_placeholder_phone
 from servers.admin_access.models import COUNTRY, GeoNode
 from servers.admin_access.masking import mask_email, mask_phone
 
@@ -87,7 +88,8 @@ def push_token_of(user):
 def address_for(user, channel):
     """The raw contact for a channel, read at send time and never stored on a message."""
     if channel in ('sms', 'whatsapp'):
-        return (user.phone_number or '').strip()
+        phone = (user.phone_number or '').strip()
+        return '' if is_placeholder_phone(phone) else phone
     if channel == 'email':
         return (user.email or '').strip()
     if channel == 'push':

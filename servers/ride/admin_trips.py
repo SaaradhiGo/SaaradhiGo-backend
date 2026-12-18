@@ -53,6 +53,7 @@ from servers.approvals.actions import (
 )
 from servers.approvals.models import EXECUTED, FAILED, REQUESTED
 
+from servers.auth_user.phone_identity import has_verified_phone
 from .models import Trip, TripFlag, TripMoneyAction, TripNote, TripStatus
 
 logger = logging.getLogger(__name__)
@@ -1486,7 +1487,7 @@ def admin_call(request, trip_id):
         return _bad('REASON_REQUIRED', 'Say why you are calling, in a few words.', 'reason')
     person = trip.user_id if to == 'rider' else (trip.driver_id.user_id if trip.driver_id_id else None)
     staff_phone = getattr(request.user, 'phone_number', '') or ''
-    if person is None or not getattr(person, 'phone_number', ''):
+    if person is None or not has_verified_phone(person):
         return _bad('NO_NUMBER', f'This trip has no {to} number to call.', 'to')
     if not staff_phone:
         return _bad('NO_STAFF_NUMBER', 'Add a phone number to your own account first: the call rings your phone.',

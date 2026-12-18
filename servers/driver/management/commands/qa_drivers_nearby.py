@@ -16,7 +16,8 @@ one is only approved if needed; otherwise a test driver with no active vehicle (
 never a non-test, staff or blocked driver) gets an inactive vehicle of the class re-activated, or a
 new one (TS09 plate; Bajaj RE auto, Maruti Suzuki Celerio mini). Safe to rerun: nothing changes
 once the counts are met. If still short, it creates dedicated drivers qa.auto1/qa.auto2/qa.mini1/qa.mini2 (approved, KYC
-approved, Hyderabad home city, unusable password, fake +9190002 phone), reusing the seed helper.
+approved, Hyderabad home city, unusable password, a non-routable inv- placeholder in place of a
+phone number, so nothing can text or call them).
 With no --lat/--lng it only does this and stops.
 """
 import math
@@ -175,15 +176,17 @@ class Command(BaseCommand):
 
         User = get_user_model()
         city = GeoNode.objects.filter(code='IN-TG-HYD').first()
-        digit = CLASSES.index(vtype) + 1
         brand, model, colour, year, seats, series = NEW_VEHICLE[vtype]
         for n in range(1, per_class + 1):
             if ready >= per_class:
                 break
             email = f'qa.{vtype}{n}{TEST_DOMAIN}'
-            if User.objects.filter(email__iexact=email).exists():
+            existing = User.objects.filter(email__iexact=email).first()
+            if existing is not None:
+                self.stdout.write(f'qa_drivers_nearby: user {existing.id} ({vtype}{n}) exists but not usable '
+                                  f'({self._why_unusable(existing)})')
                 continue
-            phone = f'+91900020{digit}{n:03d}'
+            phone = f'inv-qa-{vtype}{n}'
             with transaction.atomic():
                 user, made = get_or_create_account(
                     User, lookup={'phone_number': phone},
@@ -202,6 +205,23 @@ class Command(BaseCommand):
             created += 1
             self.stdout.write(f'qa_drivers_nearby: created driver {driver.id} with active {vtype} vehicle {vehicle.id}')
         return ready, created
+
+    @staticmethod
+    def _why_unusable(user):
+        from servers.driver.models import Driver
+
+        driver = Driver.objects.filter(user_id=user).first()
+        if driver is None:
+            return 'no driver profile'
+        if user.is_staff or user.is_superuser:
+            return 'staff account'
+        if driver.status == 'blocked':
+            return 'blocked'
+        if not driver.approved:
+            return 'not approved'
+        if driver.active_vehicle_id is None or driver.active_vehicle.status != 'active':
+            return 'no active vehicle'
+        return 'different vehicle class'
 
     @staticmethod
     def _busy(rc, driver_id):

@@ -231,7 +231,7 @@ def test_ensure_vehicles_reactivates_an_inactive_one_instead_of_adding(qa, capsy
 # dedicated drivers ---------------------------------------------------------------------------
 
 def test_ensure_vehicles_creates_the_four_dedicated_drivers_when_short(qa, capsys):
-    from servers.admin_access.models import GeoNode
+    _hyderabad()
     shared = _driver(1, 'sedan', email='qa.driver6@saaradhigo.test')
     call_command('qa_drivers_nearby', ensure_vehicles=True)
     out = capsys.readouterr().out
@@ -244,7 +244,8 @@ def test_ensure_vehicles_creates_the_four_dedicated_drivers_when_short(qa, capsy
         assert not d.user_id.has_usable_password() and d.user_id.role == 'driver'
         assert d.active_vehicle.status == 'active' and d.active_vehicle.approval_status == 'approved'
         assert d.active_vehicle.vehicle_type_id.type in ('auto', 'mini')
-    assert GeoNode.objects.filter(code='IN-TG-HYD').exists() or all(d.home_city_id is None for d in made)
+    assert all(d.home_city.code == 'IN-TG-HYD' for d in made)
+    assert all(d.user_id.phone_number.startswith('inv-qa-') for d in made)
     # shared driver untouched
     assert _active(shared).vehicle_type_id.type == 'sedan'
     assert Vehicle.objects.filter(driver_id=shared).count() == 1
@@ -269,3 +270,46 @@ def test_dedicated_drivers_not_created_outside_qa(settings):
     with pytest.raises(CommandError, match='QA only'):
         call_command('qa_drivers_nearby', ensure_vehicles=True)
     assert not User.objects.filter(email__iendswith='@saaradhigo.test').exists()
+
+
+def _hyderabad():
+    from servers.admin_access.models import CITY, COUNTRY, GLOBAL, STATE, GeoNode
+    parent = None
+    for kind, code, name in ((GLOBAL, 'GLOBAL', 'Global'), (COUNTRY, 'IN', 'India'),
+                             (STATE, 'IN-TG', 'Telangana'), (CITY, 'IN-TG-HYD', 'Hyderabad')):
+        parent, _ = GeoNode.objects.get_or_create(code=code, defaults={'kind': kind, 'name': name, 'parent': parent})
+    return parent
+
+
+def test_unusable_existing_dedicated_user_is_reported_not_skipped_silently(qa, capsys):
+    _hyderabad()
+    bare = _bare_driver(1, email='qa.auto1@saaradhigo.test', approved=False)
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    out = capsys.readouterr().out
+    assert f'user {bare.user_id_id} (auto1) exists but not usable (not approved)' in out
+    assert 'qa.auto1' not in out and '@' not in out
+
+
+def test_placeholder_phone_drivers_are_safe_for_sms_and_dispatch(qa, settings):
+    from unittest import mock
+    from servers.auth_user.phone_identity import is_placeholder_phone
+    from servers.notifications import recipients
+    from servers.notifications.direct import sms
+    from base.countries import country_of_phone
+    from base import sms_templates
+    from servers.ride.pickup_eta import pickup_eta
+    call_command('qa_drivers_nearby', ensure_vehicles=True)
+    d = Driver.objects.get(user_id__email='qa.auto1@saaradhigo.test')
+    phone = d.user_id.phone_number
+    assert is_placeholder_phone(phone)
+    assert country_of_phone(phone) is None and sms_templates.country_of_phone(phone) == ''
+    assert recipients.address_for(d.user_id, 'sms') == '' and recipients.address_for(d.user_id, 'whatsapp') == ''
+    assert recipients.country_of(d.user_id) is None or isinstance(recipients.country_of(d.user_id), str)
+    assert recipients.masked_for(d.user_id, 'sms') is not None
+    assert recipients.address_for(d.user_id, 'push') == ''  # no device token: skipped, not crashed
+    with mock.patch.object(sms, 'send_sms_task') as task:
+        assert sms.send_sms(phone, 'hi') is None
+        task.delay.assert_not_called()
+    assert sms.send_sms_task.run(phone, 'ref')['success'] is False
+    call_command('qa_drivers_nearby', lat=LAT, lng=LNG, minutes=5)
+    assert pickup_eta(LAT, LNG, 'auto')[1] is True

@@ -51,6 +51,9 @@ def stash_sms_message(message: str, ttl: int = SMS_MESSAGE_TTL_SECONDS, kind: st
 def send_sms(phone, text, *, kind='', values=None, ttl=SMS_MESSAGE_TTL_SECONDS, safety=False):
     """Stash `text` and enqueue its send. `safety` puts it on the `safety` queue (SOS, on-call
     pages, SOS trip links). Returns the Celery result; raises if the broker refuses."""
+    from servers.auth_user.phone_identity import is_placeholder_phone
+    if is_placeholder_phone(phone):
+        return None  # an email-only or test account has no number to text
     ref = stash_sms_message(text, ttl=ttl, kind=kind, values=values)
     if safety:
         return send_sms_task.apply_async((phone, ref), **settings.SAFETY_TASK_OPTIONS)
@@ -101,6 +104,9 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
             message, kind, values = stashed.get('text'), stashed.get('kind', ''), stashed.get('values') or {}
         else:
             message = stashed
+        from servers.auth_user.phone_identity import is_placeholder_phone
+        if is_placeholder_phone(phone_number):
+            return {"success": False, "error": "No phone number on file"}
         if not phone_number or not message:
             # Missing, expired (the TTL outlived every retry) or already sent.
             # Terminal: retrying cannot bring the text back.

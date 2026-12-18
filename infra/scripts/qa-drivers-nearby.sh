@@ -10,7 +10,7 @@ MINUTES="${4:-10}"
 ENSURE="${5:-false}"
 [[ "$ENSURE" =~ ^(true|false)$ ]] || { echo "::error::ensure must be true or false"; exit 1; }
 EXTRA=""
-[ "$ENSURE" = "true" ] && EXTRA=" --ensure-vehicles"
+if [ "$ENSURE" = "true" ]; then EXTRA=" --ensure-vehicles"; fi
 num='^-?[0-9]{1,3}(\.[0-9]{1,7})?$'
 [[ "$LAT" =~ $num ]] || { echo "::error::lat must be a number such as 17.4435"; exit 1; }
 [[ "$LNG" =~ $num ]] || { echo "::error::lng must be a number such as 78.3772"; exit 1; }
@@ -20,7 +20,7 @@ id=$(aws ec2 describe-instances --region "$REGION" \
   --filters Name=tag:Name,Values=saaradhigo-qa-server Name=instance-state-name,Values=running \
   --query 'Reservations[0].Instances[0].InstanceId' --output text)
 [ -n "$id" ] && [ "$id" != "None" ] || { echo "::error::No running QA server"; exit 1; }
-params="{\"commands\":[\"set -e\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py qa_drivers_nearby --lat $LAT --lng $LNG --minutes $MINUTES\"]}"
+params="{\"commands\":[\"set -e\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py qa_drivers_nearby --lat $LAT --lng $LNG --minutes $MINUTES$EXTRA\"]}"
 cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
   --parameters "$params" --timeout-seconds 600 --query Command.CommandId --output text)
 st=Pending

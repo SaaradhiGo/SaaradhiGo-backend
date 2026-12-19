@@ -34,6 +34,8 @@ DB_TYPE = {'auto': 'auto', 'mini': 'hatchback', 'sedan': 'sedan'}
 CLASS_OF = {db: c for c, db in DB_TYPE.items()}
 #: The tester's own emulator login: never given or changed by --ensure-vehicles.
 RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
+#: The Play testers' own drivers (qa_tester_accounts): never given fake presence or a vehicle here.
+TESTER_PREFIX = 'tester.'
 #: What --ensure-vehicles creates: (brand, model, colour, year, seats, plate series).
 NEW_VEHICLE = {
     'auto': ('Bajaj', 'RE', 'Yellow', 2022, 3, 'TS09EA'),
@@ -131,7 +133,8 @@ class Command(BaseCommand):
 
         test = (Driver.objects.filter(user_id__email__iendswith=TEST_DOMAIN, user_id__is_staff=False,
                                       user_id__is_superuser=False, approved=True)
-                .exclude(status='blocked').exclude(user_id__email__iexact=RESERVED_EMAIL))
+                .exclude(status='blocked').exclude(user_id__email__iexact=RESERVED_EMAIL)
+                .exclude(user_id__email__istartswith=TESTER_PREFIX))
         # 18 Dec: an earlier version filed Mini under a stray 'mini' type no rider product uses.
         stray = Vehicle.objects.filter(vehicle_type_id__type__iexact='mini', is_seed=True,
                                        driver_id__user_id__email__iendswith=TEST_DOMAIN)
@@ -251,7 +254,7 @@ class Command(BaseCommand):
               .filter(user_id__email__iendswith=TEST_DOMAIN, user_id__is_staff=False,
                       user_id__is_superuser=False, approved=True,
                       active_vehicle__vehicle_type_id__type__in=list(DB_TYPE.values()))
-              .exclude(status='blocked')
+              .exclude(status='blocked').exclude(user_id__email__istartswith=TESTER_PREFIX)
               .select_related('active_vehicle__vehicle_type_id').order_by('id'))
         picked, count = [], {c: 0 for c in CLASSES}
         for d in qs:

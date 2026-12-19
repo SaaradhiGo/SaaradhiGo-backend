@@ -535,6 +535,10 @@ jobs:
         env:
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+          TWILIO_BLOCKED_FROM_NUMBERS: ${{ secrets.TWILIO_BLOCKED_FROM_NUMBERS }}
         run: infra/scripts/secrets-to-ssm.sh "$SSM"
       - uses: hashicorp/setup-terraform@v3
         if: steps.preflight.outputs.configured == 'true'

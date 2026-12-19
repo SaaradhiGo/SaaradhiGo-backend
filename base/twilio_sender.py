@@ -19,8 +19,8 @@ def _digits(value):
 
 
 def parse_list(raw):
-    """A comma-separated environment value as a list of trimmed, non-empty entries."""
-    return [entry.strip() for entry in str(raw or '').split(',') if entry.strip()]
+    """An environment list split on commas, semicolons or whitespace (pasted lists vary)."""
+    return [entry for entry in re.split(r'[,;\s]+', str(raw or '')) if entry]
 
 
 def from_number_problem(number, allowed_area_codes, blocked_numbers):
@@ -31,7 +31,9 @@ def from_number_problem(number, allowed_area_codes, blocked_numbers):
     match = _US_E164.match(number)
     if not match or match.group(1) not in {str(code).strip() for code in allowed_area_codes}:
         return NOT_ALLOWED
-    blocked = {_digits(entry) for entry in blocked_numbers if _digits(entry)}
+    blocked = {_digits(entry) for entry in blocked_numbers}
+    if any(len(entry) not in (10, 11) for entry in blocked):
+        return NOT_ALLOWED  # a malformed blocked list fails closed
     # A blocked entry written without the leading 1 still matches.
     if _digits(number) in blocked or _digits(number)[1:] in blocked:
         return NOT_ALLOWED

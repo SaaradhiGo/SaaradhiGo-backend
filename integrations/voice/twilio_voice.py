@@ -18,6 +18,7 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
+from base.twilio_sender import from_number_problem
 from servers.callbridge.providers import Bridge, CallingUnavailable
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,12 @@ class TwilioVoice:
         self.number = getattr(settings, 'TWILIO_VOICE_NUMBER', '') or ''
         if not (self.sid and self.token and self.number):
             raise CallingUnavailable('twilio voice is not configured')
+        # Same account as another product's number: only our allowed caller id (base/twilio_sender.py).
+        problem = from_number_problem(
+            self.number, getattr(settings, 'TWILIO_ALLOWED_FROM_AREA_CODES', ['208']),
+            getattr(settings, 'TWILIO_BLOCKED_FROM_NUMBERS', []))
+        if problem:
+            raise CallingUnavailable(problem)
 
     def _post(self, path, data):
         url = f'https://api.twilio.com/2010-04-01/Accounts/{self.sid}/{path}'

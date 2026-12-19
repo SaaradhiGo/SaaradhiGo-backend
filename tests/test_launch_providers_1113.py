@@ -97,7 +97,7 @@ def test_us_calls_use_twilio_voice_and_india_stays_on_the_fake(settings):
     settings.CALL_BRIDGE_PROVIDERS = {'US': 'twilio'}
     settings.CALL_BRIDGE_REAL_ENABLED = True
     settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN = 'ACtest', 'test-token'
-    settings.TWILIO_VOICE_NUMBER = '+12125550100'
+    settings.TWILIO_VOICE_NUMBER = '+12085550100'
     assert isinstance(get_provider('IN'), FakeProvider)
     voice = get_provider('US')
     assert voice.name == 'twilio'
@@ -110,8 +110,8 @@ def test_us_calls_use_twilio_voice_and_india_stays_on_the_fake(settings):
         assert voice.page('+12125550177', 'SaaradhiGo SOS SOS-1 has not been acknowledged.', 'sos') == 'CA1'
     first = post.call_args_list[0].kwargs['data']
     assert bridge.kind == 'session' and bridge.number == '' and bridge.ref == 'CA1'
-    assert first['To'] == '+12125550142' and first['From'] == '+12125550100'
-    assert '<Number>+12125550199</Number>' in first['Twiml'] and 'callerId="+12125550100"' in first['Twiml']
+    assert first['To'] == '+12125550142' and first['From'] == '+12085550100'
+    assert '<Number>+12125550199</Number>' in first['Twiml'] and 'callerId="+12085550100"' in first['Twiml']
 
 
 # --- SES suppression --------------------------------------------------------------------------

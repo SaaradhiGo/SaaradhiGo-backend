@@ -1635,7 +1635,7 @@ try:
     CALL_BRIDGE_PROVIDERS = json.loads(os.environ.get('CALL_BRIDGE_PROVIDERS', '') or '{}')
 except ValueError:
     CALL_BRIDGE_PROVIDERS = {}
-TWILIO_VOICE_NUMBER = os.environ.get('TWILIO_VOICE_NUMBER', '')
+TWILIO_VOICE_NUMBER = os.environ.get('TWILIO_VOICE_NUMBER', '').strip()
 # Exotel Voice for India (16 Nov): CALL_BRIDGE_PROVIDERS {"IN": "exotel"} once these are set.
 # EXOTEL_SUBDOMAIN: api.in.exotel.com (Mumbai) so India's calls and numbers stay in India (Phase 3,
 # 11 Dec). A production deploy serving India with another cluster fails `check_deployment_markets`.
@@ -2081,20 +2081,27 @@ MSG91_WEBHOOK_SECRET = os.environ.get('MSG91_WEBHOOK_SECRET', '')
 TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
 TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '')
 TWILIO_MESSAGING_SERVICE_SID = os.environ.get('TWILIO_MESSAGING_SERVICE_SID', '')
-TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
+TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '').strip()
 # 19 Dec (owner): the Twilio account also holds another product's number. SaaradhiGo sends only from
 # a +1 number in these area codes (208: Treasure Valley) that is not blocked; production refuses to
-# start otherwise once Twilio SMS is configured. Errors say "from-number not allowed", never a number.
+# start otherwise once Twilio SMS or Voice is configured. Errors never name a number.
 from base.twilio_sender import from_number_problem as _twilio_from_problem, parse_list as _csv
 TWILIO_ALLOWED_FROM_AREA_CODES = _csv(os.environ.get('TWILIO_ALLOWED_FROM_AREA_CODES', '208'))
 TWILIO_BLOCKED_FROM_NUMBERS = _csv(os.environ.get('TWILIO_BLOCKED_FROM_NUMBERS', ''))
-if IS_PRODUCTION and (TWILIO_FROM_NUMBER.strip() or 'twilio' in {
-        str(p or '').strip().lower() for p in SMS_DIRECT_PROVIDERS.values()}):
-    _twilio_problem = _twilio_from_problem(
-        TWILIO_FROM_NUMBER, TWILIO_ALLOWED_FROM_AREA_CODES, TWILIO_BLOCKED_FROM_NUMBERS)
-    if _twilio_problem:
-        from django.core.exceptions import ImproperlyConfigured as _IC
-        raise _IC(f'{_twilio_problem} (TWILIO_FROM_NUMBER).')
+
+def _routes_twilio(table):
+    return 'twilio' in {str(p or '').strip().lower() for p in (table or {}).values()}
+
+
+if IS_PRODUCTION:
+    for _name, _number, _routed in (
+            ('TWILIO_FROM_NUMBER', TWILIO_FROM_NUMBER, _routes_twilio(SMS_DIRECT_PROVIDERS)),
+            ('TWILIO_VOICE_NUMBER', TWILIO_VOICE_NUMBER, _routes_twilio(CALL_BRIDGE_PROVIDERS))):
+        _twilio_problem = (_number or _routed) and _twilio_from_problem(
+            _number, TWILIO_ALLOWED_FROM_AREA_CODES, TWILIO_BLOCKED_FROM_NUMBERS)
+        if _twilio_problem:
+            from django.core.exceptions import ImproperlyConfigured as _IC
+            raise _IC(f'{_twilio_problem} ({_name}).')
 SES_AWS_ACCESS_KEY_ID = os.environ.get('SES_AWS_ACCESS_KEY_ID', '')
 SES_AWS_SECRET_ACCESS_KEY = os.environ.get('SES_AWS_SECRET_ACCESS_KEY', '')
 SES_AWS_REGION = os.environ.get('SES_AWS_REGION', '')

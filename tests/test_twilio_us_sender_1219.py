@@ -126,3 +126,62 @@ def test_production_refuses_to_boot_with_a_wrong_from_number(overrides):
     assert rc != 0, 'production booted with a wrong Twilio from-number'
     assert 'Twilio from-number not' in out
     assert '5550100' not in out and '5550199' not in out
+
+
+# --- review fixes: pasted blocked lists, malformed entries, Twilio Voice -----------------------
+
+@pytest.mark.parametrize('raw', [f'{OTHER_PRODUCT}\n+12085550188', f'+12085550188;{OTHER_PRODUCT}',
+                                 f' +12085550188 ,\t{OTHER_PRODUCT} '])
+def test_a_pasted_blocked_list_still_blocks(raw):
+    from base.twilio_sender import NOT_ALLOWED, from_number_problem, parse_list
+    assert from_number_problem(OTHER_PRODUCT, ['208'], parse_list(raw)) == NOT_ALLOWED
+    assert from_number_problem(OURS, ['208'], parse_list(raw)) == ''
+
+
+@pytest.mark.parametrize('blocked', [['+120855501'], ['+120855501991234'], ['n/a']])
+def test_a_malformed_blocked_list_fails_closed(twilio, blocked):
+    twilio.TWILIO_BLOCKED_FROM_NUMBERS = blocked
+    with mock.patch('integrations.sms.twilio.requests.post') as post, \
+            pytest.raises(PermanentProviderError, match='from-number not allowed'):
+        _send()
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize('number, blocked', [(NOT_TREASURE_VALLEY, []), (OTHER_PRODUCT, [OTHER_PRODUCT]),
+                                             (OURS, ['12345'])])
+def test_twilio_voice_refuses_a_wrong_caller_id_before_any_http_call(twilio, number, blocked):
+    from integrations.voice.twilio_voice import TwilioVoice
+    from servers.callbridge.providers import CallingUnavailable
+    twilio.TWILIO_VOICE_NUMBER = number
+    twilio.TWILIO_BLOCKED_FROM_NUMBERS = blocked
+    with mock.patch('integrations.voice.twilio_voice.requests.post') as post, \
+            pytest.raises(CallingUnavailable) as exc:
+        TwilioVoice()
+    post.assert_not_called()
+    assert 'from-number not allowed' in str(exc.value) and '555' not in str(exc.value)
+
+
+def test_twilio_voice_accepts_our_208_number(twilio):
+    from integrations.voice.twilio_voice import TwilioVoice
+    twilio.TWILIO_VOICE_NUMBER = OURS
+    assert TwilioVoice().number == OURS
+
+
+@pytest.mark.parametrize('overrides', [
+    {'TWILIO_FROM_NUMBER': OURS, 'TWILIO_BLOCKED_FROM_NUMBERS': '+1208555'},
+    {'TWILIO_FROM_NUMBER': OTHER_PRODUCT, 'TWILIO_BLOCKED_FROM_NUMBERS': f'+15550000000\n{OTHER_PRODUCT}'},
+    {'TWILIO_VOICE_NUMBER': NOT_TREASURE_VALLEY},
+    {'TWILIO_VOICE_NUMBER': OTHER_PRODUCT, 'TWILIO_BLOCKED_FROM_NUMBERS': OTHER_PRODUCT},
+    {'TWILIO_VOICE_NUMBER': None, 'CALL_BRIDGE_PROVIDERS': '{"US": "twilio"}'},
+], ids=['malformed-blocked', 'newline-blocked', 'voice-not-208', 'voice-blocked', 'voice-routed-no-number'])
+def test_production_boot_catches_the_review_cases(overrides):
+    rc, out = _boot(**overrides)
+    assert rc != 0, 'production booted with a wrong Twilio number'
+    assert 'Twilio from-number not' in out
+    assert '5550100' not in out and '5550199' not in out
+
+
+def test_production_boots_with_our_voice_number_and_padded_sms_number():
+    rc, out = _boot(TWILIO_FROM_NUMBER=f' {OURS}\n', TWILIO_VOICE_NUMBER=OURS,
+                    CALL_BRIDGE_PROVIDERS='{"US": "twilio"}', TWILIO_BLOCKED_FROM_NUMBERS=OTHER_PRODUCT)
+    assert rc == 0 and 'BOOT_OK' in out, out[-3000:]

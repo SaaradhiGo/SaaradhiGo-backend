@@ -19,7 +19,7 @@ from `NOTIFY_WEBHOOK_BASE_URL` when set (it is what sits behind a proxy), else f
 Compared in constant time.
 
 SENDER (19 Dec). The account is shared with another product, so From is always explicit and checked
-by integrations/sms/twilio_sender.py; a Messaging Service alone could pool the other product's number.
+by base/twilio_sender.py; a Messaging Service alone could pool the other product's number.
 """
 
 import base64
@@ -33,7 +33,7 @@ from django.conf import settings
 from servers.notifications.providers.base import (
     PermanentProviderError, Provider, SendResult, TransientProviderError, WebhookEvent, mask_for_log,
 )
-from integrations.sms.twilio_sender import from_number_problem
+from base.twilio_sender import from_number_problem
 
 logger = logging.getLogger(__name__)
 

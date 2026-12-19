@@ -2085,7 +2085,7 @@ TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
 # 19 Dec (owner): the Twilio account also holds another product's number. SaaradhiGo sends only from
 # a +1 number in these area codes (208: Treasure Valley) that is not blocked; production refuses to
 # start otherwise once Twilio SMS is configured. Errors say "from-number not allowed", never a number.
-from integrations.sms.twilio_sender import from_number_problem as _twilio_from_problem, parse_list as _csv
+from base.twilio_sender import from_number_problem as _twilio_from_problem, parse_list as _csv
 TWILIO_ALLOWED_FROM_AREA_CODES = _csv(os.environ.get('TWILIO_ALLOWED_FROM_AREA_CODES', '208'))
 TWILIO_BLOCKED_FROM_NUMBERS = _csv(os.environ.get('TWILIO_BLOCKED_FROM_NUMBERS', ''))
 if IS_PRODUCTION and (TWILIO_FROM_NUMBER.strip() or 'twilio' in {

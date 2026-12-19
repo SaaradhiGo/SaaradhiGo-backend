@@ -110,13 +110,17 @@ jobs:
           else
             echo "::notice::QA_SMS_ALLOWLIST is not set; the QA phone allowlist is unchanged."
           fi
-      - name: Provider keys into QA's SSM (Firebase push, MSG91, Razorpay test; names only printed)
+      - name: Provider keys into QA's SSM (Firebase push, MSG91, Razorpay test, Twilio; names only printed)
         env:
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
           RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
           RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
           RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+          TWILIO_BLOCKED_FROM_NUMBERS: ${{ secrets.TWILIO_BLOCKED_FROM_NUMBERS }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
         if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts'

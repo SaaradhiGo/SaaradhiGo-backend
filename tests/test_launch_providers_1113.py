@@ -77,6 +77,7 @@ def test_the_sign_in_code_goes_through_the_market_provider(settings):
     settings.SMS_DIRECT_PROVIDERS = {'US': 'twilio'}
     settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN = 'ACtest', 'test-token'
     settings.TWILIO_MESSAGING_SERVICE_SID = 'MGtest'
+    settings.TWILIO_FROM_NUMBER = '+12085550100'
     ref = stash_sms_message(sms_templates.render('otp', otp='111222'), kind='otp', values={'otp': '111222'})
     with mock.patch('integrations.sms.twilio.requests.post',
                     return_value=_resp(201, {'sid': 'SM1', 'status': 'queued'})) as post, \

@@ -117,7 +117,9 @@ Settings load environment variables via `python-dotenv` (see [base/settings.py](
 | `AWS_S3_BUCKET_NAME`, `AWS_S3_REGION`, `AWS_QUERYSTRING_EXPIRE` | S3 media storage              |
 | `NOTIFY_LIVE_SEND` (default `false`), `NOTIFY_TEST_RECIPIENTS` | Notifications master switch: off forces every channel to the stub; on outside production sends only to the comma-separated phones/emails listed (module 11) |
 | `MSG91_AUTH_KEY`, `MSG91_WHATSAPP_NUMBER`, `MSG91_WEBHOOK_SECRET` | MSG91 (India SMS and WhatsApp) |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_FROM_NUMBER` | Twilio (US SMS) |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `TWILIO_MESSAGING_SERVICE_SID` (optional) | Twilio (US SMS). Every send names `TWILIO_FROM_NUMBER` explicitly (a Messaging Service alone could pool another product's number). The first three come from SSM (`infra/scripts/secrets-to-ssm.sh`, copied from GitHub environment secrets when set) |
+| `TWILIO_ALLOWED_FROM_AREA_CODES` (default `208`), `TWILIO_BLOCKED_FROM_NUMBERS` (comma list, SSM) | The from-number must be E.164 `+1` in an allowed area code and not blocked, else the send is refused and production does not start; errors never print the number |
+| `SMS_DIRECT_PROVIDERS` | Direct SMS provider per market (JSON); India is always `msg91`, an unlisted market uses AWS SNS. Real US texts start only when the owner approves, by setting `{"US": "twilio"}` |
 | `SES_AWS_ACCESS_KEY_ID`, `SES_AWS_SECRET_ACCESS_KEY`, `SES_AWS_REGION`, `SES_FROM_EMAIL`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARNS` | AWS SES email and its SNS delivery topic (separate from the S3/SNS-OTP credentials) |
 | `NOTIFY_WEBHOOK_BASE_URL` | Public base URL Twilio signs against (behind a proxy) |
 | `NOTIFY_MAX_ATTEMPTS`, `NOTIFY_BACKOFF_BASE_SECONDS`, `NOTIFY_FAILURE_RATE_THRESHOLD`, `NOTIFY_FAILURE_MIN_SAMPLE` | Dispatcher retry and provider-health tuning |

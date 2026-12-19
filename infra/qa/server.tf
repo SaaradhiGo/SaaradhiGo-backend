@@ -61,6 +61,7 @@ resource "aws_ssm_parameter" "backend" {
     GRIEVANCE_OFFICER_EMAIL = "grievanceofficer@saaradhigo.in"
 
     # MSG91 only, never SNS (owner ruling, 14 Dec). Without MSG91 keys QA texts no India number.
+    # Real US texts start only when the owner approves, by setting {"US":"twilio"}.
     SMS_DIRECT_PROVIDERS = jsonencode({ IN = "msg91" })
   })
   name  = "${local.ssm_prefix}/backend/${each.key}"

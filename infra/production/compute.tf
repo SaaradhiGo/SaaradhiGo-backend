@@ -19,6 +19,7 @@ locals {
   india_sms = {
     MSG91_DLT_ENTITY_ID     = "1701179092181018311"
     MSG91_SENDER_ID         = "SARDGO"
+    # Real US texts start only when the owner approves, by setting {"US":"twilio"}.
     SMS_DIRECT_PROVIDERS    = jsonencode({ IN = "msg91" })
     MSG91_FLOW_IDS          = jsonencode({ otp_in = "6b22f2f4aa64a2205f0b53a3", contact_added_in = "6b22f30c012d8998360188d2" })
     MSG91_DLT_TEMPLATE_IDS  = jsonencode({ otp_in = "1777179741890937377", contact_added_in = "1777179731725766103" })

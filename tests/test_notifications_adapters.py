@@ -119,9 +119,9 @@ class TestTwilio:
         assert url == 'https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json'
         assert kwargs['auth'] == ('ACtest', 'test-twilio-token')
         assert kwargs['data'] == {'To': '+15005550001', 'Body': 'Hi there',
-                                  'From': '+15005550006'}
+                                  'From': '+12085550100'}
 
-    def test_a_messaging_service_replaces_the_from_number_and_sets_the_callback(
+    def test_a_messaging_service_keeps_the_explicit_from_and_sets_the_callback(
             self, fake_credentials, settings):
         settings.TWILIO_MESSAGING_SERVICE_SID = 'MGtest'
         settings.NOTIFY_WEBHOOK_BASE_URL = 'https://api.example.test/'
@@ -129,7 +129,7 @@ class TestTwilio:
                         return_value=reply(201, {'sid': 'SMabc'})) as post:
             self.adapter().send(sms_outbound())
         data = post.call_args.kwargs['data']
-        assert data['MessagingServiceSid'] == 'MGtest' and 'From' not in data
+        assert data['MessagingServiceSid'] == 'MGtest' and data['From'] == '+12085550100'
         assert data['StatusCallback'] == 'https://api.example.test/api/v1/notifications/webhooks/twilio/'
 
     def test_errors_are_classified(self, fake_credentials):

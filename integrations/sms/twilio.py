@@ -1,13 +1,14 @@
 """Twilio: US SMS (Programmable Messaging REST API).
 
   POST https://api.twilio.com/2010-04-01/Accounts/<TWILIO_ACCOUNT_SID>/Messages.json
-  basic auth (account sid, auth token); form fields To, Body, and MessagingServiceSid or From;
+  basic auth (account sid, auth token); form fields To, Body, From, and MessagingServiceSid if set;
   reply 201 {"sid": "SM...", "status": "queued", ...}
 
 SANDBOX ONLY, UNTIL THE OWNER CONFIRMS THE ACCOUNT. When the account exists, develop against
 Twilio's documented TEST credentials (a test Account SID and test Auth Token from the console)
-and the magic numbers: From +15005550006 is a valid test sender, To +15005550001 is rejected as
-invalid, and +15005550009 simulates "cannot route". Test credentials never send a message and
+and the magic numbers: From +15005550006 is a valid test sender (local only: add 500 to
+TWILIO_ALLOWED_FROM_AREA_CODES), To +15005550001 is rejected as invalid, and +15005550009
+simulates "cannot route". Test credentials never send a message and
 cost nothing. They belong in the environment, never in this repository, and no value is written
 here or in a test.
 
@@ -16,6 +17,9 @@ WEBHOOKS. Status callbacks (and inbound replies) are form-encoded and signed:
 with the form fields sorted by key and the URL exactly as configured in Twilio. The URL is built
 from `NOTIFY_WEBHOOK_BASE_URL` when set (it is what sits behind a proxy), else from the request.
 Compared in constant time.
+
+SENDER (19 Dec). The account is shared with another product, so From is always explicit and checked
+by integrations/sms/twilio_sender.py; a Messaging Service alone could pool the other product's number.
 """
 
 import base64
@@ -29,6 +33,7 @@ from django.conf import settings
 from servers.notifications.providers.base import (
     PermanentProviderError, Provider, SendResult, TransientProviderError, WebhookEvent, mask_for_log,
 )
+from integrations.sms.twilio_sender import from_number_problem
 
 logger = logging.getLogger(__name__)
 
@@ -49,16 +54,22 @@ class TwilioSms(Provider):
     def __init__(self):
         if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN):
             raise PermanentProviderError('Twilio credentials are not set.')
-        if not (settings.TWILIO_MESSAGING_SERVICE_SID or settings.TWILIO_FROM_NUMBER):
-            raise PermanentProviderError('Neither TWILIO_MESSAGING_SERVICE_SID nor '
-                                         'TWILIO_FROM_NUMBER is set.')
+        self._check_sender()
+
+    @staticmethod
+    def _check_sender():
+        problem = from_number_problem(
+            settings.TWILIO_FROM_NUMBER, getattr(settings, 'TWILIO_ALLOWED_FROM_AREA_CODES', ['208']),
+            getattr(settings, 'TWILIO_BLOCKED_FROM_NUMBERS', []))
+        if problem:
+            raise PermanentProviderError(problem)
 
     def send(self, outbound):
-        form = {'To': outbound.to_phone, 'Body': outbound.body}
+        self._check_sender()  # again here: nothing reaches Twilio from a refused number
+        # With both set, Twilio sends from From; the service only adds its features.
+        form = {'To': outbound.to_phone, 'Body': outbound.body, 'From': settings.TWILIO_FROM_NUMBER}
         if settings.TWILIO_MESSAGING_SERVICE_SID:
             form['MessagingServiceSid'] = settings.TWILIO_MESSAGING_SERVICE_SID
-        else:
-            form['From'] = settings.TWILIO_FROM_NUMBER
         callback = (getattr(settings, 'NOTIFY_WEBHOOK_BASE_URL', '') or '').rstrip('/')
         if callback:
             form['StatusCallback'] = f'{callback}/api/v1/notifications/webhooks/twilio/'

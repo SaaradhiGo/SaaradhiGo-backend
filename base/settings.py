@@ -1645,6 +1645,7 @@ EXOTEL_API_TOKEN = os.environ.get('EXOTEL_API_TOKEN', '')
 EXOTEL_CALLER_ID = os.environ.get('EXOTEL_CALLER_ID', '')
 EXOTEL_SUBDOMAIN = os.environ.get('EXOTEL_SUBDOMAIN', 'api.in.exotel.com')
 EXOTEL_SOS_FLOW_ID = os.environ.get('EXOTEL_SOS_FLOW_ID', '')
+# Real US texts start only when the owner approves, by setting {"US": "twilio"}; until then US uses SNS.
 # 13 Nov: direct SMS (sign-in codes, shares, SOS, pages) per market, JSON {"US": "twilio"}. A market
 # not listed keeps AWS SNS, except India: MSG91 only (owner ruling, 14 Dec), refused otherwise below.
 # MSG91 needs, per kind in base/sms_templates.py, a flow id and a DLT template id (JSON by kind).
@@ -2069,7 +2070,8 @@ NOTIFY_FAILURE_MIN_SAMPLE = int(os.environ.get('NOTIFY_FAILURE_MIN_SAMPLE', '10'
 # Credentials: environment variable NAMES only. Values are set by the owner on the service
 # once the provider accounts are confirmed; this repo and the tests never hold one.
 #   MSG91_AUTH_KEY, MSG91_WHATSAPP_NUMBER, MSG91_WEBHOOK_SECRET
-#   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID (or TWILIO_FROM_NUMBER)
+#   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER (required), TWILIO_MESSAGING_SERVICE_SID
+#   (optional), TWILIO_BLOCKED_FROM_NUMBERS (comma list), TWILIO_ALLOWED_FROM_AREA_CODES (default 208)
 #   SES_AWS_ACCESS_KEY_ID, SES_AWS_SECRET_ACCESS_KEY, SES_AWS_REGION, SES_FROM_EMAIL,
 #   SES_CONFIGURATION_SET (optional), SES_SNS_TOPIC_ARNS (comma separated allowlist)
 #   FIREBASE_CREDENTIALS_JSON (existing; push)
@@ -2080,6 +2082,19 @@ TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
 TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '')
 TWILIO_MESSAGING_SERVICE_SID = os.environ.get('TWILIO_MESSAGING_SERVICE_SID', '')
 TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
+# 19 Dec (owner): the Twilio account also holds another product's number. SaaradhiGo sends only from
+# a +1 number in these area codes (208: Treasure Valley) that is not blocked; production refuses to
+# start otherwise once Twilio SMS is configured. Errors say "from-number not allowed", never a number.
+from integrations.sms.twilio_sender import from_number_problem as _twilio_from_problem, parse_list as _csv
+TWILIO_ALLOWED_FROM_AREA_CODES = _csv(os.environ.get('TWILIO_ALLOWED_FROM_AREA_CODES', '208'))
+TWILIO_BLOCKED_FROM_NUMBERS = _csv(os.environ.get('TWILIO_BLOCKED_FROM_NUMBERS', ''))
+if IS_PRODUCTION and (TWILIO_FROM_NUMBER.strip() or 'twilio' in {
+        str(p or '').strip().lower() for p in SMS_DIRECT_PROVIDERS.values()}):
+    _twilio_problem = _twilio_from_problem(
+        TWILIO_FROM_NUMBER, TWILIO_ALLOWED_FROM_AREA_CODES, TWILIO_BLOCKED_FROM_NUMBERS)
+    if _twilio_problem:
+        from django.core.exceptions import ImproperlyConfigured as _IC
+        raise _IC(f'{_twilio_problem} (TWILIO_FROM_NUMBER).')
 SES_AWS_ACCESS_KEY_ID = os.environ.get('SES_AWS_ACCESS_KEY_ID', '')
 SES_AWS_SECRET_ACCESS_KEY = os.environ.get('SES_AWS_SECRET_ACCESS_KEY', '')
 SES_AWS_REGION = os.environ.get('SES_AWS_REGION', '')

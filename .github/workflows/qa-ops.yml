@@ -199,7 +199,7 @@ jobs:
         run: |
           set -euo pipefail
           # Actions logs are public: mask every phone (with and without +) and code before anything runs.
-          IFS=',' read -ra entries <<<"$QA_TESTER_LOGINS"
+          IFS=',' read -ra entries <<<"$(tr '\n' ',' <<<"$QA_TESTER_LOGINS")"
           for entry in "${entries[@]}"; do
             IFS=':' read -r _ _ phone code _ <<<"$(tr -d ' \t\r\n' <<<"$entry")"
             for v in "${phone:-}" "${phone#+}" "${code:-}"; do

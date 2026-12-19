@@ -137,3 +137,39 @@ def test_qa_drivers_nearby_never_uses_a_tester_driver(qa):
     assert 'placed auto=0, mini=0, sedan=0' in out.getvalue()
     assert not testers & {int(i) for i in redis_client.smembers('qa:drivers_nearby:placed') or []}
     call_command('qa_drivers_nearby', clear=True, stdout=StringIO())
+
+
+def _check():
+    out = StringIO()
+    call_command('qa_tester_accounts', check=True, stdout=out)
+    return out.getvalue()
+
+
+def test_check_writes_nothing_and_needs_no_fixed_codes_yet(qa, settings):
+    # The script runs --check BEFORE the codes are in TEST_PHONE_NUMBERS: it must not require them.
+    settings.TEST_PHONE_NUMBERS = {'+919999000001': '100001'}
+    before = snapshot()
+    assert 'qa_tester_accounts: check entries=4 taken=0' in _check()
+    assert snapshot() == before
+
+
+def test_check_refuses_a_phone_owned_by_someone_else(qa):
+    stranger = User.objects.create_user(phone_number=ROWS[2][2], username='stranger', role='rider',
+                                        email='someone@example.test', full_name='Real Person')
+    out = StringIO()
+    with pytest.raises(CommandError):
+        call_command('qa_tester_accounts', check=True, stdout=out)
+    text = out.getvalue()
+    assert f'account {stranger.id} role=rider country=US refused' in text and 'taken=1' in text
+    assert ROWS[2][2] not in text and 'example.test' not in text
+    assert not User.objects.filter(email__startswith='tester.').exists()
+
+
+def test_check_passes_for_our_own_existing_accounts(qa):
+    run()
+    assert 'taken=0' in _check()
+
+
+def test_entries_split_by_line_breaks_are_all_read(qa, settings):
+    settings.QA_TESTER_LOGINS = LOGINS.replace(',', ',\n')
+    assert 'qa_tester_accounts: created=4 exists=0 refused=0' in run()

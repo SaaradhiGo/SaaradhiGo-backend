@@ -51,7 +51,7 @@ def _png():
 def parse(raw):
     """`[(role, country, phone)]`; an error names the entry's position, never its phone."""
     rows = []
-    for i, entry in enumerate([e for e in (raw or '').split(',') if e.strip()], 1):
+    for i, entry in enumerate([e for e in re.split(r'[,\n]', raw or '') if e.strip()], 1):
         parts = [p.strip() for p in entry.split(':')]
         if len(parts) != 3:
             raise CommandError(f'QA_TESTER_LOGINS entry {i}: expected role:country:phone.')
@@ -69,13 +69,23 @@ def parse(raw):
 class Command(BaseCommand):
     help = 'QA: create the persistent tester accounts listed in QA_TESTER_LOGINS (create-only).'
 
-    def handle(self, *args, **options):
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--check', action='store_true',
+            help='Write nothing; fail if a listed phone belongs to an account that is not ours. The '
+                 'qa-ops script runs this BEFORE it puts any fixed code in TEST_PHONE_NUMBERS, so a '
+                 "fixed code is never switched on for somebody else's account.")
+
+    def handle(self, *args, check=False, **options):
         if settings.IS_PRODUCTION or (settings.ENVIRONMENT or '').strip().lower() != 'qa':
             raise CommandError('QA only.')
         require_seedable_environment('the QA tester accounts')
         rows = parse(getattr(settings, 'QA_TESTER_LOGINS', ''))
         if not rows:
             raise CommandError('QA_TESTER_LOGINS is empty.')
+        if check:
+            self._check(rows)
+            return
         outside = [i for i, (_, _, phone) in enumerate(rows, 1) if phone not in settings.TEST_PHONE_NUMBERS]
         if outside:
             raise CommandError(f'QA_TESTER_LOGINS entries {outside} are not in TEST_PHONE_NUMBERS; nothing written.')
@@ -87,14 +97,30 @@ class Command(BaseCommand):
         if counts['refused']:
             raise CommandError(f'{counts["refused"]} tester account(s) refused; see the lines above.')
 
+    def _check(self, rows):
+        User = get_user_model()
+        taken = 0
+        for role, country, phone in rows:
+            user = User.objects.filter(phone_number=phone).first()
+            if user is not None and not self._is_ours(user, role):
+                taken += 1
+                self.stdout.write(f'account {user.id} role={role} country={country} refused (the phone belongs to another account)')
+        self.stdout.write(f'qa_tester_accounts: check entries={len(rows)} taken={taken}')
+        if taken:
+            raise CommandError(f'{taken} tester phone(s) belong to other accounts; nothing written.')
+
+    @staticmethod
+    def _is_ours(user, role):
+        mail = (user.email or '').lower()
+        return user.role == role and mail.startswith(EMAIL_PREFIX) and mail.endswith(TEST_DOMAIN)
+
     def _one(self, role, country, phone, n):
         User = get_user_model()
         email = f'{EMAIL_PREFIX}{role}{n}{TEST_DOMAIN}'
         tag = f'role={role} country={country}'
         user = User.objects.filter(phone_number=phone).first()
         if user is not None:
-            mail = (user.email or '').lower()
-            if user.role != role or not (mail.startswith(EMAIL_PREFIX) and mail.endswith(TEST_DOMAIN)):
+            if not self._is_ours(user, role):
                 self.stdout.write(f'account {user.id} {tag} refused (the phone belongs to another account)')
                 return 'refused'
             state = 'exists'

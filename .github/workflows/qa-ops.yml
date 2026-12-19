@@ -56,7 +56,7 @@ on:
         description: 'qa_drivers_nearby: minutes online, 1-30'
         default: '10'
       copy_missing:
-        description: 'r2_s3_compare: copy objects missing or different in S3 from R2 to S3, then compare again (never deletes)'
+        description: 'r2_s3_compare: copy objects S3 lacks from R2 to S3, then compare again (never deletes or overwrites)'
         type: boolean
         default: false
       ensure_vehicles:
@@ -200,8 +200,8 @@ jobs:
           set -euo pipefail
           [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] \
             || { echo "::error::R2_QA_ACCOUNT_ID / R2_QA_ACCESS_KEY_ID / R2_QA_SECRET_ACCESS_KEY are not set"; exit 1; }
-          python3 -m pip install -q boto3
-          python3 -I infra/scripts/qa-r2-s3-compare.py $([ "$COPY" = true ] && echo --copy-missing)
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q boto3
+          "$RUNNER_TEMP/v/bin/python" -I infra/scripts/qa-r2-s3-compare.py $([ "$COPY" = true ] && echo --copy-missing)
       - name: Grievance mailbox delivery test (one email to a fixed address; message id and result only)
         if: inputs.task == 'grievance_mail_test'
         run: infra/scripts/qa-grievance-mail-test.sh "$AWS_REGION"

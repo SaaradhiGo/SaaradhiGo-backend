@@ -23,12 +23,20 @@ id=$(aws ec2 describe-instances --region "$REGION" \
 script='set -uo pipefail
 P="cloudflarestorage|r2\.dev|r2\.cloudflare"
 cd /opt/saaradhigo
+echo "r2check: env files checked: $(ls /etc/saaradhigo/*.env | wc -l)"
 for f in /etc/saaradhigo/*.env; do echo "r2check: env file $(basename "$f"): $(grep -Eic "$P" "$f") R2 lines"; done
+echo "r2check: running containers checked: $(docker ps -q | wc -l)"
 for c in $(docker ps --format "{{.Names}}"); do
   echo "r2check: container $c: $(docker inspect "$c" --format "{{range .Config.Env}}{{println .}}{{end}}" | grep -Eic "$P") R2 env vars"
 done
-n=$(docker compose exec -T postgres sh -c "pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --data-only" | grep -Eic "$P")
-echo "r2check: database lines mentioning R2: $n"
+D=$(mktemp)
+if docker compose exec -T postgres sh -c "pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --data-only" > "$D"; then
+  echo "r2check: database dump OK, $(grep -c "^COPY " "$D") tables, $(wc -c < "$D") bytes"
+  echo "r2check: database lines mentioning R2: $(grep -Eic "$P" "$D")"
+else
+  echo "r2check: DATABASE DUMP FAILED - not proven clean"
+fi
+rm -f "$D"
 echo "r2check: storage endpoint lines in backend.env: $(grep -c "^AWS_S3_ENDPOINT_URL=" /etc/saaradhigo/backend.env)"'
 params=$(jq -n --arg s "$script" '{commands: ($s | split("\n"))}')
 cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \

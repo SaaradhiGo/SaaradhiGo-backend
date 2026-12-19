@@ -81,6 +81,14 @@ class LocationBroadcastMixin:
         self._location_dropped = 0
         self._location_pump_task = asyncio.create_task(self._location_pump())
 
+    async def __call__(self, scope, receive, send):
+        # An application task cancelled mid-flight never reaches disconnect(), so
+        # the pump would be left pending on a dead loop; stop it on every exit.
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._stop_location_pump()
+
     async def _stop_location_pump(self):
         """Call from `disconnect()`. Idempotent."""
         task = getattr(self, '_location_pump_task', None)

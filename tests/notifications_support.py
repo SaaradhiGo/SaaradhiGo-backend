@@ -27,7 +27,7 @@ FAKE = {
     'MSG91_WEBHOOK_SECRET': 'test-webhook-secret',
     'TWILIO_ACCOUNT_SID': 'ACtest',
     'TWILIO_AUTH_TOKEN': 'test-twilio-token',
-    'TWILIO_FROM_NUMBER': '+15005550006',
+    'TWILIO_FROM_NUMBER': '+12085550100',
     'SES_AWS_ACCESS_KEY_ID': 'test-ses-id',
     'SES_AWS_SECRET_ACCESS_KEY': 'test-ses-secret',
     'SES_AWS_REGION': 'us-east-1',

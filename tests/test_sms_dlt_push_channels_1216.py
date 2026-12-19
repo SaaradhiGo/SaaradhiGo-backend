@@ -69,6 +69,7 @@ def test_us_sign_in_code_is_unchanged(settings):
     settings.SMS_DIRECT_PROVIDERS = {'IN': 'msg91', 'US': 'twilio'}
     settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN = 'ACtest', 'test-token'
     settings.TWILIO_MESSAGING_SERVICE_SID = 'MGtest'
+    settings.TWILIO_FROM_NUMBER = '+12085550100'
     to, ref, otp = _request_code('+12125550142')
     with mock.patch('integrations.sms.twilio.requests.post') as post:
         post.return_value = mock.Mock(status_code=201, json=lambda: {'sid': 'SM1', 'status': 'queued'})

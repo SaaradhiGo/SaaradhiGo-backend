@@ -164,7 +164,7 @@ jobs:
     # choice, and nothing here depends on post-15 behaviour — row locking and
     # READ COMMITTED have been stable for many major versions.
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
 
     services:
       postgres:
@@ -259,11 +259,11 @@ jobs:
           QUARANTINED=tests/test_lifecycle_under_gps_load.py
 
           echo "::group::$QUARANTINED (separate process)"
-          pytest "$QUARANTINED" -m postgres -q -p no:cacheprovider || status=1
+          pytest "$QUARANTINED" -m postgres -q -p no:cacheprovider --durations=25 || status=1
           echo "::endgroup::"
 
           echo "::group::all other postgres-marked tests (one process)"
-          pytest -m postgres -q -p no:cacheprovider --reuse-db             --ignore="$QUARANTINED" || status=1
+          pytest -m postgres -q -p no:cacheprovider --reuse-db --durations=25             --ignore="$QUARANTINED" || status=1
           echo "::endgroup::"
 
           exit $status

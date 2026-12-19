@@ -17,13 +17,15 @@ name: QA ops
 #   grievance_mail_test    one plain delivery-test email to the grievance officer mailbox, then "bounced" or "no bounce seen" after polling QA logs for up to ~5 min
 #   qa_r2_check            read-only: the final Railway QA dump in S3 reads end to end, and nothing on QA points at the old R2 storage
 #   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
+#   qa_tester_accounts     the Play testers' phone:code pairs (secret QA_TESTER_LOGINS) into TEST_PHONE_NUMBERS, redeploy,
+#                          then create their rider/driver accounts (create-only; ids, roles and countries printed)
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
 on:
   workflow_dispatch:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -117,7 +119,7 @@ jobs:
           RAZORPAY_WEBHOOK_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check'
+        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -190,6 +192,21 @@ jobs:
       - name: Apply the warm console-email copy (draft, submit, a second login approves; QA only)
         if: inputs.task == 'apply_email_copy'
         run: infra/scripts/qa-apply-email-copy.sh "$AWS_REGION"
+      - name: Play tester accounts (test phones into SSM, redeploy, create-only accounts; ids, roles, countries)
+        if: inputs.task == 'qa_tester_accounts'
+        env:
+          QA_TESTER_LOGINS: ${{ secrets.QA_TESTER_LOGINS }}
+        run: |
+          set -euo pipefail
+          # Actions logs are public: mask every phone (with and without +) and code before anything runs.
+          IFS=',' read -ra entries <<<"$QA_TESTER_LOGINS"
+          for entry in "${entries[@]}"; do
+            IFS=':' read -r _ _ phone code _ <<<"$(tr -d ' \t\r\n' <<<"$entry")"
+            for v in "${phone:-}" "${phone#+}" "${code:-}"; do
+              if [ -n "$v" ]; then echo "::add-mask::$v"; fi
+            done
+          done
+          infra/scripts/qa-tester-accounts.sh "$AWS_REGION"
       - name: Redeploy QA so it loads the provider keys from SSM
         if: inputs.task == 'provider_keys'
         run: infra/scripts/qa-deploy.sh "$AWS_REGION"

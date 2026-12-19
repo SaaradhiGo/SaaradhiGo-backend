@@ -1022,6 +1022,9 @@ if _test_phones_raw:
                 TEST_PHONE_NUMBERS[_phone] = _otp
 
 logger.info(f"Loaded {len(TEST_PHONE_NUMBERS)} test phone numbers for OTP bypass.")
+# QA only: the persistent tester accounts, `role:country:phone` comma-separated, no codes
+# (manage.py qa_tester_accounts; written to SSM by the qa-ops qa_tester_accounts task).
+QA_TESTER_LOGINS = os.environ.get('QA_TESTER_LOGINS', '')
 
 # --- Production configuration guards -----------------------------------------
 #

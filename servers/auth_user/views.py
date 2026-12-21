@@ -286,6 +286,37 @@ def _consume_otp(phone_number, otp):
     return role, None
 
 
+
+def _account_not_found(phone_number, role, *, issue_proof):
+    """404 AUTH_ACCOUNT_NOT_FOUND for `intent: 'sign_in'` on a number with no account.
+
+    The usual error shape, plus `data.phone_proof` when `issue_proof` (only after a valid
+    SMS code was spent) so the app finishes sign-up without a second SMS. A role nobody
+    may self-serve gets the wrong-code shape and never a proof.
+    """
+    from . import phone_proof
+    logger.info('login_no_account intent=sign_in phone=%s***', phone_number[:5])
+    if role not in SELF_SERVICE_ROLES:
+        return error_response(
+            code="AUTH_INVALID_OTP", message='OTP is incorrect', field='otp',
+            issue='Provided OTP does not match', status=status.HTTP_400_BAD_REQUEST,
+        )
+    body = {
+        'status': 'error',
+        'error': {
+            'code': 'AUTH_ACCOUNT_NOT_FOUND',
+            'message': 'There is no account for this number yet. Create one to continue.',
+            'details': {'field': 'phone_number', 'issue': 'No account for this number'},
+        },
+    }
+    if issue_proof:
+        body['data'] = {
+            'phone_proof': phone_proof.issue(phone_number, role),
+            'expires_in': phone_proof.ttl_seconds(),
+        }
+    return Response(body, status=status.HTTP_404_NOT_FOUND)
+
+
 @api_view(['POST'])
 @throttle_classes([OtpVerifyThrottle])
 def login(request):
@@ -357,12 +388,18 @@ def login(request):
                     field='role', issue='Invalid role specified',
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            # Sign-in with a proof never renews it: with no account the proof is left
+            # unspent (the app finishes sign-up with it) and no new one is issued, so a
+            # proof cannot be kept alive past its ten minutes without a fresh SMS code.
+            if intent == 'sign_in' and not user_model.objects.filter(phone_number=phone_number).exists():
+                return _account_not_found(phone_number, role, issue_proof=False)
             proof_error = phone_proof.redeem(proof, phone_number, role)
             if proof_error is not None:
+                from .registration_views import _PROOF_MESSAGES
                 logger.warning('login_refused reason=phone_proof code=%s', proof_error)
                 return error_response(
                     code=proof_error,
-                    message='Verify your mobile number again.',
+                    message=_PROOF_MESSAGES.get(proof_error, _PROOF_MESSAGES[phone_proof.INVALID]),
                     field='phone_proof', issue='Phone proof not accepted',
                     status=status.HTTP_400_BAD_REQUEST,
                 )
@@ -382,37 +419,26 @@ def login(request):
                 return otp_error
 
         if intent == 'sign_in' and not user_model.objects.filter(phone_number=phone_number).exists():
-            from . import phone_proof
-            logger.info('login_no_account intent=sign_in phone=%s***', phone_number[:5])
-            if role not in SELF_SERVICE_ROLES:
-                # Same shape as a wrong code: never a proof for a role nobody may self-serve.
-                return error_response(
-                    code="AUTH_INVALID_OTP", message='OTP is incorrect', field='otp',
-                    issue='Provided OTP does not match', status=status.HTTP_400_BAD_REQUEST,
-                )
-            # The usual error shape, plus `data` with the proof that finishes sign-up.
-            return Response(
-                {
-                    'status': 'error',
-                    'error': {
-                        'code': 'AUTH_ACCOUNT_NOT_FOUND',
-                        'message': 'There is no account for this number yet. Create one to continue.',
-                        'details': {'field': 'phone_number', 'issue': 'No account for this number'},
-                    },
-                    'data': {
-                        'phone_proof': phone_proof.issue(phone_number, role),
-                        'expires_in': phone_proof.ttl_seconds(),
-                    },
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            # Reached only after a valid SMS code was spent above: one code, one proof.
+            return _account_not_found(phone_number, role, issue_proof=True)
 
+        created = False
         try:
             with transaction.atomic():
                 try:
                     user = user_model.objects.get(phone_number=phone_number)
                     # If existing user logs in as a different role, we might want to update it or reject, but let's keep it simple
                     created = False
+                    # The new apps say what they are (`intent`): a driver app must not end up
+                    # holding a rider's session, or the reverse. Old apps (no intent) unchanged.
+                    if intent and user.role in SELF_SERVICE_ROLES and user.role != role:
+                        logger.info('login_role_mismatch intent=%s', intent)
+                        return error_response(
+                            code='AUTH_ROLE_MISMATCH',
+                            message=f'This number is registered for a {user.role} account.',
+                            field='phone_number', issue='Account role differs from the app',
+                            status=status.HTTP_409_CONFLICT,
+                        )
                 except user_model.DoesNotExist:
                     # Password not accepted — see docstring.
                     #
@@ -583,7 +609,10 @@ def login(request):
             data={
                 'token': str(access_token),
                 'refresh_token': str(refresh_token),
-                'user': user_serializer.data
+                'user': user_serializer.data,
+                # True when this request made the account: the apps go to profile setup or
+                # onboarding instead of home.
+                'created': bool(created),
             },
             status_code=status.HTTP_200_OK
         )

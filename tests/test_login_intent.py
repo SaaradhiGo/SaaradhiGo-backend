@@ -124,3 +124,60 @@ class TestOldAppsUnchanged:
     def test_no_code_and_no_proof_still_asks_for_the_code(self):
         r = _login(APIClient(), phone_number=PHONE)
         assert _code(r) == 'AUTH_OTP_REQUIRED'
+
+
+class TestReviewFindings:
+    """Independent review of PR #431, 20 Dec 2026."""
+
+    def test_sign_in_with_a_proof_never_renews_it(self):
+        c = APIClient()
+        proof = phone_proof.issue(PHONE, 'rider')
+        r = _login(c, phone_number=PHONE, phone_proof=proof, role='rider', intent='sign_in')
+        assert r.status_code == 404
+        assert _code(r) == 'AUTH_ACCOUNT_NOT_FOUND'
+        assert 'data' not in r.json()
+        # The original proof is still good for sign-up, exactly once.
+        assert _login(c, phone_number=PHONE, phone_proof=proof, role='rider', intent='sign_up').status_code == 200
+
+    def test_a_proof_spent_at_login_is_refused_at_email_register(self):
+        c = APIClient()
+        proof = phone_proof.issue(PHONE, 'rider')
+        assert _login(c, phone_number=PHONE, phone_proof=proof, role='rider', intent='sign_up').status_code == 200
+        r = c.post('/api/v1/auth/email/register/', {
+            'full_name': 'Asha Rao', 'phone_number': PHONE, 'email': 'asha.spent@example.test',
+            'password': 'Monsoon-Ferry-2026!', 'confirm_password': 'Monsoon-Ferry-2026!',
+            'role': 'rider', 'phone_proof': proof}, format='json')
+        assert _code(r) == phone_proof.USED
+
+    def test_driver_app_on_a_rider_number_gets_role_mismatch_not_a_rider_session(self):
+        c = APIClient()
+        _send(c, PHONE, role='rider')
+        assert _login(c, phone_number=PHONE, otp=CODE, intent='sign_up').status_code == 200
+        r = _login(c, phone_number=PHONE, phone_proof=phone_proof.issue(PHONE, 'driver'),
+                   role='driver', intent='sign_up')
+        assert r.status_code == 409
+        assert _code(r) == 'AUTH_ROLE_MISMATCH'
+        assert 'token' not in r.json().get('data', {})
+
+    def test_created_flag_tells_sign_up_from_sign_in(self):
+        c = APIClient()
+        _send(c, PHONE)
+        assert _login(c, phone_number=PHONE, otp=CODE, intent='sign_up').json()['data']['created'] is True
+        _send(c, PHONE)
+        assert _login(c, phone_number=PHONE, otp=CODE, intent='sign_in').json()['data']['created'] is False
+
+    def test_proof_path_refuses_an_inactive_account(self):
+        User.objects.create_user(phone_number=PHONE, role='rider', is_active=False)
+        r = _login(APIClient(), phone_number=PHONE, phone_proof=phone_proof.issue(PHONE, 'rider'),
+                   role='rider', intent='sign_in')
+        assert r.status_code == 403
+        assert _code(r) == 'AUTH_ACCOUNT_INACTIVE'
+
+    def test_proof_path_refuses_an_operator_with_the_generic_answer(self):
+        from unittest import mock
+        User.objects.create_user(phone_number=PHONE, role='rider')
+        with mock.patch('base.permissions.is_operator', return_value=True):
+            r = _login(APIClient(), phone_number=PHONE, phone_proof=phone_proof.issue(PHONE, 'rider'),
+                       role='rider', intent='sign_in')
+        assert _code(r) == 'AUTH_INVALID_OTP'
+        assert 'token' not in r.json().get('data', {})

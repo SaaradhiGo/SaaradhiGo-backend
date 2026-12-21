@@ -17,6 +17,8 @@ name: QA ops
 #   grievance_mail_test    one plain delivery-test email to the grievance officer mailbox, then "bounced" or "no bounce seen" after polling QA logs for up to ~5 min
 #   qa_r2_check            read-only: the final Railway QA dump in S3 reads end to end, and nothing on QA points at the old R2 storage
 #   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
+#   qa_signup_numbers      fresh phone:code pairs (secret QA_SIGNUP_NUMBERS) into TEST_PHONE_NUMBERS and redeploy; creates NO account,
+#                          so the apps' Create account path can be walked on a real phone (one number per sign-up)
 #   qa_tester_accounts     the Play testers' phone:code pairs (secret QA_TESTER_LOGINS) into TEST_PHONE_NUMBERS, redeploy,
 #                          then create their rider/driver accounts (create-only; ids, roles and countries printed)
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
@@ -25,7 +27,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -211,6 +213,21 @@ jobs:
             done
           done
           infra/scripts/qa-tester-accounts.sh "$AWS_REGION"
+      - name: Sign-up test numbers (fixed codes into SSM, redeploy; no account is created)
+        if: inputs.task == 'qa_signup_numbers'
+        env:
+          QA_SIGNUP_NUMBERS: ${{ secrets.QA_SIGNUP_NUMBERS }}
+        run: |
+          set -euo pipefail
+          # Actions logs are public: mask every phone (with and without +) and code before anything runs.
+          IFS=',' read -ra entries <<<"$(tr '\n' ',' <<<"$QA_SIGNUP_NUMBERS")"
+          for entry in "${entries[@]}"; do
+            IFS=':' read -r phone code _ <<<"$(tr -d ' \t\r\n' <<<"$entry")"
+            for v in "${phone:-}" "${phone#+}" "${code:-}"; do
+              if [ -n "$v" ]; then echo "::add-mask::$v"; fi
+            done
+          done
+          bash infra/scripts/qa-signup-numbers.sh "$AWS_REGION"
       - name: Redeploy QA so it loads the provider keys from SSM
         if: inputs.task == 'provider_keys'
         run: infra/scripts/qa-deploy.sh "$AWS_REGION"

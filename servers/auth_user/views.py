@@ -19,6 +19,7 @@ from django.db import transaction, IntegrityError
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from servers.rider.models import Rider
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from servers.driver.models import Driver
 from servers.driver.serializers import has_valid_driver_name, is_valid_driver_name
@@ -326,20 +327,86 @@ def login(request):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        if otp is None:
-            logger.warning(f"Login attempt without OTP for phone: {phone_number[:5]}***")
+        # `intent` (optional): what the person chose on the app's screen.
+        #   absent     -- old apps: sign in, or create the account on first use (unchanged).
+        #   'sign_in'  -- never create. An unknown number gets AUTH_ACCOUNT_NOT_FOUND plus a
+        #                 fresh phone proof, so the app can move into sign-up without a second
+        #                 SMS. Saying "no account" here leaks nothing: the caller has just
+        #                 proved they hold the number.
+        #   'sign_up'  -- create on first use, as the old default does.
+        intent = request.data.get('intent') or None
+        if intent not in (None, 'sign_in', 'sign_up'):
             return error_response(
-                code='AUTH_OTP_REQUIRED',
-                message='OTP is required',
-                field='otp',
-                issue='Missing required field',
-                status=status.HTTP_400_BAD_REQUEST
+                code='AUTH_INVALID_INTENT',
+                message="intent must be 'sign_in' or 'sign_up'",
+                field='intent', issue='Unknown intent',
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        
-        role, otp_error = _consume_otp(phone_number, otp)
-        if otp_error is not None:
-            return otp_error
-        
+
+        # `phone_proof` (optional) stands in for `otp`: a single-use proof from
+        # /auth/otp/verify/ or from an AUTH_ACCOUNT_NOT_FOUND answer, bound to this number and
+        # to `role`. It is checked and spent here, so one SMS code still buys one sign-in.
+        proof = request.data.get('phone_proof') or None
+        if proof is not None:
+            from . import phone_proof
+            role = request.data.get('role')
+            if role not in SELF_SERVICE_ROLES:
+                return error_response(
+                    code='AUTH_INVALID_ROLE',
+                    message=f'Role must be one of {SELF_SERVICE_ROLES}',
+                    field='role', issue='Invalid role specified',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            proof_error = phone_proof.redeem(proof, phone_number, role)
+            if proof_error is not None:
+                logger.warning('login_refused reason=phone_proof code=%s', proof_error)
+                return error_response(
+                    code=proof_error,
+                    message='Verify your mobile number again.',
+                    field='phone_proof', issue='Phone proof not accepted',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            if otp is None:
+                logger.warning(f"Login attempt without OTP for phone: {phone_number[:5]}***")
+                return error_response(
+                    code='AUTH_OTP_REQUIRED',
+                    message='OTP is required',
+                    field='otp',
+                    issue='Missing required field',
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            role, otp_error = _consume_otp(phone_number, otp)
+            if otp_error is not None:
+                return otp_error
+
+        if intent == 'sign_in' and not user_model.objects.filter(phone_number=phone_number).exists():
+            from . import phone_proof
+            logger.info('login_no_account intent=sign_in phone=%s***', phone_number[:5])
+            if role not in SELF_SERVICE_ROLES:
+                # Same shape as a wrong code: never a proof for a role nobody may self-serve.
+                return error_response(
+                    code="AUTH_INVALID_OTP", message='OTP is incorrect', field='otp',
+                    issue='Provided OTP does not match', status=status.HTTP_400_BAD_REQUEST,
+                )
+            # The usual error shape, plus `data` with the proof that finishes sign-up.
+            return Response(
+                {
+                    'status': 'error',
+                    'error': {
+                        'code': 'AUTH_ACCOUNT_NOT_FOUND',
+                        'message': 'There is no account for this number yet. Create one to continue.',
+                        'details': {'field': 'phone_number', 'issue': 'No account for this number'},
+                    },
+                    'data': {
+                        'phone_proof': phone_proof.issue(phone_number, role),
+                        'expires_in': phone_proof.ttl_seconds(),
+                    },
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
         try:
             with transaction.atomic():
                 try:

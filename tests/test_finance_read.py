@@ -523,7 +523,7 @@ class TestIndiaPayoutsAreUnchanged:
         d = make_driver(geo, 'IN-TG-HYD', 'NEW', currency='INR', calling='91', city_node=False)
         Wallet.objects.filter(user_id=d.user_id).delete()
         body = client_for(d.user_id).get('/api/v1/driver/withdrawals/balance/').json()['data']
-        assert [k for k in body if k in self.LEGACY_BALANCE_KEYS] == self.LEGACY_BALANCE_KEYS and set(body) - set(self.LEGACY_BALANCE_KEYS) - {'withdrawals_available', 'message'} == {'fee_display', 'currency', 'payout_details_on_file', 'next_payout', 'instant'}
+        assert [k for k in body if k in self.LEGACY_BALANCE_KEYS] == self.LEGACY_BALANCE_KEYS and set(body) - set(self.LEGACY_BALANCE_KEYS) - {'withdrawals_available', 'message', 'block_code', 'block_until'} == {'fee_display', 'currency', 'payout_details_on_file', 'next_payout', 'instant'}
         assert body['fee_percent'] == 0.0 and body['minimum_withdrawal'] == 100.0
 
     def test_a_us_driver_is_never_given_indias_rules_whatever_their_wallet_says(self, geo):

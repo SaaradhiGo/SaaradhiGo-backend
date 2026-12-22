@@ -644,7 +644,7 @@ def driver_withdrawal_balance(request):
         calculate_available_balance, driver_currency, get_withdrawal_block_remaining, is_withdrawal_blocked,
     )
     from servers.payments.payout_config import (
-        NOT_AVAILABLE_MESSAGE, config_for_driver, fee_display, fee_percent, minimum_withdrawal,
+        config_for_driver, fee_display, fee_percent, minimum_withdrawal,
     )
 
     driver = request.user.driver
@@ -682,21 +682,18 @@ def driver_withdrawal_balance(request):
         'provider': config.instant_fee_provider or None,
         'saaradhigo_fee': '0',
     } if config else {'available': False, 'provider': None, 'saaradhigo_fee': '0'})
-    # Payout details are checked before the country's config: a driver can fix them.
-    from servers.payments.payout_destination import MISSING_MESSAGE, has_payout_destination
+    from servers.payments.payout_destination import has_payout_destination
+    from .withdrawal_gate import withdrawal_refusal
     response_data['payout_details_on_file'] = has_payout_destination(driver)
-    if not response_data['payout_details_on_file']:
+    # Round 6: the same reason, in the same order, the request would refuse with, plus its code
+    # so the app can say it and offer the fix before the driver taps Confirm.
+    refusal = withdrawal_refusal(driver, _country, config)
+    if refusal is not None:
+        response_data['instant']['available'] = False
         response_data['withdrawals_available'] = False
-        response_data['message'] = MISSING_MESSAGE
-    elif config is not None:
-        from servers.payments.payout_destination import not_active_message, payouts_active
-        if not payouts_active(driver, config.currency):
-            response_data['instant']['available'] = False
-            response_data['withdrawals_available'] = False
-            response_data['message'] = not_active_message(driver, _country)
-    if config is None:
-        response_data['withdrawals_available'] = False
-        response_data['message'] = NOT_AVAILABLE_MESSAGE
+        response_data['message'] = refusal['message']
+        response_data['block_code'] = refusal['code']
+        response_data['block_until'] = refusal['until'].isoformat() if refusal['until'] else None
     return success_response(response_data, status.HTTP_200_OK)
 
 
@@ -716,22 +713,21 @@ def driver_withdrawal_request(request):
     from .serializers import WithdrawalRequestCreateSerializer
     from django.utils import timezone
     from servers.payments.payout_config import (
-        NOT_AVAILABLE_MESSAGE, config_for_driver, withdrawal_fee,
+        config_for_driver, withdrawal_fee,
     )
 
     driver = request.user.driver
 
-    # A country with no payout configuration cannot withdraw yet (the owner
-    # decides its fee and minimum). Refused before anything is read or locked.
+    # Every reason the balance call also reports (withdrawal_gate), refused before anything is
+    # read or locked: no payout configuration, a payout hold, no payout details, details changed
+    # in the last 24 hours, a payout account that cannot send money yet.
     _country, payout_config = config_for_driver(driver)
-    if payout_config is None:
-        return error_response(
-            code='WITHDRAWALS_NOT_AVAILABLE',
-            message=NOT_AVAILABLE_MESSAGE,
-            field='withdrawal',
-            issue='No payout configuration exists for your country',
-            status=status.HTTP_400_BAD_REQUEST
-        )
+    from .withdrawal_gate import withdrawal_refusal
+    refusal = withdrawal_refusal(driver, _country, payout_config)
+    if refusal is not None:
+        return error_response(code=refusal['code'], message=refusal['message'],
+                              field=refusal['field'], issue=refusal['issue'],
+                              status=status.HTTP_400_BAD_REQUEST)
     # Withdraw now (owner ruling 2026-11-09): only where instant is on for the driver's city;
     # the fee is the provider's own (`instant_fee`), SaaradhiGo's stays 0.
     instant = bool(request.data.get('instant'))
@@ -741,45 +737,7 @@ def driver_withdrawal_request(request):
             code='INSTANT_NOT_AVAILABLE', message='Withdraw now is not available in your city.',
             field='instant', issue='Instant cash-out is off here',
             status=status.HTTP_400_BAD_REQUEST)
-
-    # A full payout hold (a suspended driver, serious fraud, a second admin, a maximum length):
-    # nothing is paid out meanwhile. Neutral wording: nothing about why.
     from servers.fraud import money as fraud_money
-
-    from servers.payments.payout_conflict import has_open_conflict
-
-    # A payout waiting for a Finance decision (AUDIT 27.75) holds every other payout too.
-    if fraud_money.active_payout_hold(driver) is not None or has_open_conflict(driver.id):
-        return error_response(
-            code='PAYOUT_ON_HOLD',
-            message='Your payouts are on hold right now. Please contact support.',
-            field='withdrawal', issue='Payouts on hold',
-            status=status.HTTP_400_BAD_REQUEST)
-
-    # Nowhere to send the money: refused before anything is locked (owner, 2026-11-03).
-    from servers.payments.payout_destination import (
-        MISSING_CODE, MISSING_MESSAGE, has_payout_destination,
-    )
-    if not has_payout_destination(driver):
-        return error_response(
-            code=MISSING_CODE, message=MISSING_MESSAGE, field='payout_details',
-            issue='No UPI ID or bank account on file',
-            status=status.HTTP_400_BAD_REQUEST)
-    from servers.payments.payout_destination import HELD_CODE, held_message, payout_hold_until
-    held = payout_hold_until(driver)
-    if held is not None:
-        return error_response(code=HELD_CODE, message=held_message(held, driver), field='payout_details',
-                              issue='Payout details changed in the last 24 hours',
-                              status=status.HTTP_400_BAD_REQUEST)
-    # Details on file are not enough: the payout account must be able to send money (8 Dec).
-    from servers.payments.payout_destination import (
-        NOT_ACTIVE_CODE, not_active_message, payouts_active,
-    )
-    if not payouts_active(driver, payout_config.currency):
-        return error_response(
-            code=NOT_ACTIVE_CODE, message=not_active_message(driver, _country),
-            field='payout_details', issue='Payout account not active yet',
-            status=status.HTTP_400_BAD_REQUEST)
 
     # Validate block period (an instant withdrawal is the driver's own early cash-out: the
     # provider fee is its price, so the 7-day block does not apply to it).

@@ -56,12 +56,10 @@ def card_available(country):
 
 
 def _customer_for(user, gateway):
-    """The rider's Stripe customer: reused from an earlier hold, else created."""
-    from .models import CardHold
+    """The rider's Stripe customer: the one their saved cards or holds use, else created."""
+    from .saved_cards import customer_for
 
-    existing = (CardHold.objects.filter(user=user).exclude(customer_id='')
-                .order_by('-created_at').values_list('customer_id', flat=True).first())
-    return existing or gateway.create_customer(user)
+    return customer_for(user, gateway)
 
 
 def create_hold(user, quote_id):
@@ -328,11 +326,15 @@ def capture_overdue_holds(now=None, limit=100):
     from .unpaid import grace_minutes
 
     cutoff = (now or timezone.now()) - timedelta(minutes=grace_minutes())
-    trip_ids = (Trip.objects.filter(status_id__status_code='completed', completed_at__lte=cutoff,
-                                    payment_status__in=('pending', 'processing'),
-                                    # RELEASED: an expired hold, charged on the saved card instead.
-                                    card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED,
-                                                           CardHold.CAPTURED, CardHold.RELEASED))
+    from django.db.models import Q
+
+    # RELEASED: an expired hold, charged on the saved card instead. No hold at all (22 Dec): a card
+    # trip charged to the saved card, whose trip-end task was lost.
+    with_hold = Q(card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED, CardHold.CAPTURED,
+                                         CardHold.RELEASED))
+    saved_card = Q(card_hold__isnull=True, currency='USD', payment_method__iexact='card')
+    trip_ids = (Trip.objects.filter(with_hold | saved_card, status_id__status_code='completed',
+                                    completed_at__lte=cutoff, payment_status__in=('pending', 'processing'))
                 .order_by('completed_at', 'id').values_list('id', flat=True)[:limit])  # oldest due first
     out = {}
     for trip_id in trip_ids:
@@ -381,8 +383,10 @@ def _count_stuck_capture(trip_id, result):
 
 
 def _no_hold(trip):
-    """A US card trip that ended with no hold (trip 226, 16 Nov) is unpaid, not pending forever:
-    the driver is paid and the rider's saved card is charged (payments.unpaid, 18 Dec)."""
+    """A US card trip that ended with no hold: the accepted fare is charged to the rider's saved card
+    now (22 Dec, owner: card saved once, charged at trip end). Only a decline or no answer puts the
+    trip in the unpaid flow (driver paid, one automatic retry by the 5-minute beat, then the rider
+    pays it). Trip 226 (16 Nov) and payments.unpaid (18 Dec) are the history."""
     from servers.ride.models import Trip
 
     from .models import Payment
@@ -393,13 +397,23 @@ def _no_hold(trip):
         trip = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
         if trip.payment_status in ('completed', 'failed') or trip.status_id.status_code != 'completed':
             return 'nothing to do'
-        Payment.objects.filter(trip_id=trip, status='pending').exclude(method='cash').update(status='failed')
-        trip.payment_status = 'failed'
-        trip.save(update_fields=['payment_status'])
-        from .unpaid import on_payment_failed
-        transaction.on_commit(lambda: on_payment_failed(trip))
-    logger.error('card trip completed with no hold trip=%s', trip.id)
-    return _charge_saved_card(trip)
+        # The completion's placeholder row is superseded by the charge's own Payment row.
+        (Payment.objects.filter(trip_id=trip, status='pending').exclude(method='cash')
+         .exclude(gateway_metadata__kind='unpaid_card_charge').update(status='failed'))
+    result = _charge_saved_card(trip)
+    if result == 'charged':
+        return result
+    with transaction.atomic():
+        trip = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
+        if trip.payment_status == 'completed':
+            return 'charged'
+        if trip.payment_status != 'failed':
+            trip.payment_status = 'failed'
+            trip.save(update_fields=['payment_status'])
+            from .unpaid import on_payment_failed
+            transaction.on_commit(lambda: on_payment_failed(trip))
+    logger.warning('card trip not charged at trip end trip=%s result=%s', trip.id, result)
+    return result
 
 
 def release_for_trip(trip):
@@ -451,8 +465,10 @@ def give_tip(user, trip, *, percent=None, amount=None):
     fare = _payable_minor(trip)
     if minor <= 0 or minor > int(Decimal(fare) * TIP_MAX_OF_FARE) + 0:
         return None, ('INVALID_VALUE', 'A tip must be more than zero and at most the fare.', 400)
-    hold = CardHold.objects.filter(trip=trip).first()
-    if hold is not None and not hold.payment_method_id:
+    from .saved_cards import card_for_trip
+
+    hold = card_for_trip(trip)  # the trip's hold, else the rider's saved card (22 Dec)
+    if isinstance(hold, CardHold) and not hold.payment_method_id:
         refresh(hold)
     gateway = _gateway()
     if hold is None or not hold.payment_method_id or gateway is None:

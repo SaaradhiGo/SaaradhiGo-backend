@@ -512,7 +512,9 @@ def create_payment_on_complete(trip):
         )
         trip.payment_status = 'pending'
         trip.save(update_fields=['payment_status'])
-        if hold is not None:
+        # 22 Dec (owner): a US card trip with no hold is charged to the rider's saved card now.
+        saved_card_trip = trip.currency == 'USD' and (trip.payment_method or '').lower() == 'card'
+        if hold is not None or saved_card_trip:
             from django.db import transaction as _tx
 
             from servers.payments.tasks import capture_card_hold

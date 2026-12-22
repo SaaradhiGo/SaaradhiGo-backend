@@ -159,6 +159,44 @@ class StripeGateway(BasePaymentGateway):
             return {'error': stripe.error_text(data), 'conflict': True}
         return data if code == 200 else _refused(code, data)
 
+    def create_setup_intent(self, customer_id, *, reference=None, metadata=None):
+        """Save a card for later off-session charges, charging nothing now (22 Dec, owner)."""
+        if not self or not customer_id:
+            return None
+        body = {'customer': customer_id, 'usage': 'off_session',
+                'automatic_payment_methods': {'enabled': 'true', 'allow_redirects': 'never'},
+                'metadata': {k: str(v) for k, v in (metadata or {}).items()}}
+        from django.conf import settings
+        if getattr(settings, 'STRIPE_RIDE_PAYMENT_METHOD_CONFIGURATION', ''):
+            body['payment_method_configuration'] = settings.STRIPE_RIDE_PAYMENT_METHOD_CONFIGURATION
+        try:
+            code, data = stripe.request('POST', '/setup_intents', body,
+                                        idempotency_key=f'seti_{reference}' if reference else None)
+        except stripe.StripeTransportError as exc:
+            logger.error('stripe create_setup_intent transport failure: %s', exc)
+            return None
+        return data if code == 200 and data.get('id') else None
+
+    def get_setup_intent(self, setup_intent_id):
+        return self._get(f'/setup_intents/{setup_intent_id}') if self and setup_intent_id else None
+
+    def get_payment_method(self, payment_method_id):
+        return self._get(f'/payment_methods/{payment_method_id}') if self and payment_method_id else None
+
+    def detach_payment_method(self, payment_method_id):
+        try:
+            code, _ = stripe.request('POST', f'/payment_methods/{payment_method_id}/detach', {})
+        except stripe.StripeTransportError:
+            return False
+        return code == 200
+
+    def _get(self, path):
+        try:
+            code, data = stripe.request('GET', path)
+        except stripe.StripeTransportError:
+            return None
+        return data if code == 200 and data.get('id') else None
+
     def find_charge(self, reference):
         """The off-session charge made with metadata charge_ref=`reference`: the intent, {} when
         Stripe has none, None when Stripe does not answer."""

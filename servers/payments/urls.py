@@ -22,9 +22,16 @@ from .admin_finance import (
 )
 
 from . import card_hold  # noqa: E402
+from . import saved_cards  # noqa: E402
 
 urlpatterns = [
     # 14 Nov (USA): the card hold at booking.
+    # 22 Dec (owner): the card is saved once, nothing charged before a driver accepts.
+    path('card/setup/', saved_cards.setup_view),
+    path('card/setup/confirm/', saved_cards.confirm_view),
+    path('card/methods/', saved_cards.methods_view),
+    path('card/methods/<int:card_id>/default/', saved_cards.default_view),
+    path('card/methods/<int:card_id>/', saved_cards.remove_view),
     path('card/hold/', card_hold.hold_view),
     path('card/hold/<int:hold_id>/', card_hold.hold_status_view),
     # 15 Nov: a rider's unpaid last trip (shown before booking) and paying it.

@@ -135,3 +135,34 @@ class TestChat:
         assert client_for(rider).get(u).json()['data']['unread'] == 2   # reading the count reads nothing
         assert client_for(driver.user_id).get(u).json()['data']['unread'] == 1
         assert client_for(hyd_driver(world, 'Y').user_id).get(u).status_code == 404
+
+
+class TestRingingOfferPush:
+    """A ride offer is a high-priority DATA-ONLY push (the driver app rings full-screen itself),
+    expiring with the offer; every other push keeps its notification block and channel."""
+
+    def test_an_offer_has_no_notification_block_and_expires_with_the_offer(self):
+        from datetime import timedelta
+        from unittest import mock
+
+        from django.utils import timezone
+        from integrations.push import fcm_direct
+
+        expires = (timezone.now() + timedelta(seconds=60)).isoformat()
+        with mock.patch('firebase_admin.messaging.send', return_value='m-1') as send:
+            fcm_direct.send('device-token', 'New Ride Request', 'You have a new ride request.',
+                            {'type': 'ride_request', 'trip_id': 7, 'expires_at': expires})
+        msg = send.call_args.args[0]
+        assert msg.notification is None
+        assert msg.android.priority == 'high' and 55 <= msg.android.ttl <= 60
+        assert msg.data['trip_id'] == '7' and msg.data['title'] == 'New Ride Request'
+
+    def test_other_pushes_are_unchanged(self):
+        from unittest import mock
+
+        from integrations.push import fcm_direct
+
+        with mock.patch('firebase_admin.messaging.send', return_value='m-1') as send:
+            fcm_direct.send('device-token', 'T', 'B', {'type': 'ride_accepted'})
+        msg = send.call_args.args[0]
+        assert msg.notification.title == 'T' and msg.android.notification.channel_id == 'rides'

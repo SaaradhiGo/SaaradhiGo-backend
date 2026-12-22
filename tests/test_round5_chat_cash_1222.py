@@ -141,13 +141,14 @@ class TestRingingOfferPush:
     """A ride offer is a high-priority DATA-ONLY push (the driver app rings full-screen itself),
     expiring with the offer; every other push keeps its notification block and channel."""
 
-    def test_an_offer_has_no_notification_block_and_expires_with_the_offer(self):
+    def test_an_offer_has_no_notification_block_and_expires_with_the_offer(self, settings):
         from datetime import timedelta
         from unittest import mock
 
         from django.utils import timezone
         from integrations.push import fcm_direct
 
+        settings.RINGING_OFFER_PUSH = True
         expires = (timezone.now() + timedelta(seconds=60)).isoformat()
         with mock.patch('firebase_admin.messaging.send', return_value='m-1') as send:
             fcm_direct.send('device-token', 'New Ride Request', 'You have a new ride request.',
@@ -166,3 +167,20 @@ class TestRingingOfferPush:
             fcm_direct.send('device-token', 'T', 'B', {'type': 'ride_accepted'})
         msg = send.call_args.args[0]
         assert msg.notification.title == 'T' and msg.android.notification.channel_id == 'rides'
+
+    def test_an_expired_offer_is_not_sent_and_the_setting_off_keeps_the_old_push(self, settings):
+        from datetime import timedelta
+        from unittest import mock
+
+        from django.utils import timezone
+        from integrations.push import fcm_direct
+
+        gone = (timezone.now() - timedelta(seconds=5)).isoformat()
+        settings.RINGING_OFFER_PUSH = True
+        with mock.patch('firebase_admin.messaging.send', return_value='m-1') as send:
+            assert fcm_direct.send('t', 'T', 'B', {'type': 'ride_request', 'expires_at': gone}) is None
+        send.assert_not_called()
+        settings.RINGING_OFFER_PUSH = False   # production until v7 is the minimum driver build
+        with mock.patch('firebase_admin.messaging.send', return_value='m-1') as send:
+            fcm_direct.send('t', 'New Ride Request', 'B', {'type': 'ride_request', 'trip_id': 7})
+        assert send.call_args.args[0].notification.title == 'New Ride Request'

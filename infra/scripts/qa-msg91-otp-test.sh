@@ -28,7 +28,7 @@ grep_cmd="docker compose logs --no-color --since 5m worker 2>&1 | grep -E \\\"se
 params="{\"commands\":[\"cd /opt/saaradhigo\",\"$grep_cmd\"]}"
 cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
   --parameters "$params" --timeout-seconds 120 --query Command.CommandId --output text)
-sleep 15
+aws ssm wait command-executed --region "$REGION" --command-id "$cmd" --instance-id "$id" || true
 out=$(aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" \
   --query StandardOutputContent --output text || true)
 echo "$out" | grep -oE "succeeded in [0-9.]+s: \{'success': True, 'message_id': '[^']*'\}|otp_send_[a-z]+ .*|sms_blocked .*|MSG91[^\"]*" \

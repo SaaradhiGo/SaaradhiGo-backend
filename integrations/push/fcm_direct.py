@@ -59,7 +59,10 @@ def ringing_message(token, title, body, payload):
         from django.utils.dateparse import parse_datetime
         at = parse_datetime(expires)
         if at is not None:
-            ttl = max(1, min(300, int((at - timezone.now()).total_seconds())))
+            left = int((at - timezone.now()).total_seconds())
+            if left <= 0:
+                return None
+            ttl = min(300, left)
     return messaging.Message(
         data={**payload, 'title': str(title or ''), 'body': str(body or '')},
         android=messaging.AndroidConfig(priority='high', ttl=ttl),
@@ -131,8 +134,10 @@ def send(token, title, body, data):
     provider's own exception for anything else (the caller treats that as transient).
     """
     payload = {str(k): str(v) for k, v in (data or {}).items()}
-    if payload.get('type') in RINGING_TYPES:
+    if payload.get('type') in RINGING_TYPES and getattr(settings, 'RINGING_OFFER_PUSH', False):
         message = ringing_message(token, title, body, payload)
+        if message is None:
+            return None  # the offer has already expired: never ring for a ride that is gone
     else:
         message = messaging.Message(
             notification=messaging.Notification(title=title, body=body),

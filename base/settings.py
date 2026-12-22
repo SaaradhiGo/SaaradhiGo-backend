@@ -1161,6 +1161,9 @@ QA_SIM_DRIVERS_SKIP_REQUIREMENTS = os.environ.get('QA_SIM_DRIVERS_SKIP_REQUIREME
 # 11 Dec (CTO decision, AWS QA review): QA's riders and drivers are all test accounts, so with the 22 Nov
 # rule (test accounts never count) no QA trip ever reached the dashboard or the reports. On QA this
 # puts them back in the figures (seed trips stay out). Refused in production at start-up, below.
+# 22 Dec: ride offers go as data-only, high-priority pushes the driver app (v7+) rings full-screen.
+# Off by default: older driver builds draw only a push's notification block and would show nothing.
+RINGING_OFFER_PUSH = os.environ.get('RINGING_OFFER_PUSH', '').strip().lower() in ('1', 'true', 'yes')
 QA_FIGURES_INCLUDE_TEST_ACCOUNTS = os.environ.get('QA_FIGURES_INCLUDE_TEST_ACCOUNTS', '').strip().lower() in ('1', 'true', 'yes')
 
 if IS_PRODUCTION:

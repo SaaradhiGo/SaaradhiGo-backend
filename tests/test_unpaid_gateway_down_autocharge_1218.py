@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from integrations.payments.fake_card import FakeCardGateway
 from servers.payments import unpaid
-from servers.payments.card_hold import capture_for_trip
+from servers.payments.card_hold import capture_for_trip, capture_overdue_holds
 from servers.payments.models import CardHold, Payment
 from servers.ride.models import Trip
 from test_driver_earnings_period import driver  # noqa: F401
@@ -298,9 +298,12 @@ def test_review_2_an_unclear_charge_is_resent_with_the_same_key_and_card(world):
     # A newer card is saved meanwhile: the resend still names the first card, key and amount.
     CardHold.objects.create(user=world['rider'], provider='fake_card', intent_id='pi_newer', customer_id='cus_2',
                             payment_method_id='pm_2', amount_minor=900, currency='USD', status=CardHold.CAPTURED)
-    later = timezone.now() + timedelta(hours=1)
+    # 22 Dec (review of #436): no answer is not a decline, so the trip stays pending and the overdue
+    # sweep (not the failed-trip beat) sends the same charge again.
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'pending'
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=30))
     with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as resend:
-        assert unpaid.charge_due_cards(now=later) == {'paid': 1}
+        assert capture_overdue_holds() == {'charged': 1}
     assert first.call_args == resend.call_args
     assert resend.call_args.args == ('cus_1', 'pm_1', 1840)
     assert resend.call_args.kwargs['reference'] == f'trip_charge_{trip.id}_1'
@@ -312,7 +315,7 @@ def test_review_3_a_charge_without_an_answer_lets_the_rider_book(world, queued):
     Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timedelta(minutes=30))
     with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=NO_ANSWER):
         assert unpaid.refusal_for(world['rider']) is None
-    assert Trip.objects.get(pk=trip.pk).payment_status == 'failed'
+    assert Trip.objects.get(pk=trip.pk).payment_status == 'pending'  # not known unpaid (review of #436)
     assert unpaid._charges(trip).get().status == 'pending'
 
 

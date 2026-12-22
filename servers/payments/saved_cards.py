@@ -12,7 +12,7 @@ Only Stripe's ids and the card's brand, last four digits and expiry are kept her
 """
 import logging
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -25,7 +25,7 @@ from .card_hold import _gateway, error_response
 logger = logging.getLogger(__name__)
 
 #: A card trip in these states may still be charged to its card: the card cannot be removed.
-OPEN_TRIP_PAYMENT = ('pending', 'failed')
+OPEN_TRIP_PAYMENT = ('pending', 'processing', 'failed')
 
 
 def default_card(user):
@@ -117,6 +117,11 @@ def confirm_setup(user, setup_intent_id):
     if not intent:
         return None, ('NOT_FOUND', 'No such card setup.', 404)
     owner = str((intent.get('metadata') or {}).get('user_id') or '')
+    # The fake card (QA) intent id is client-visible: it must name this rider AND their customer.
+    fake = gateway.get_name() == 'fake_card'
+    if fake and (owner != str(user.id)
+                 or intent.get('customer') not in known_customers(user) | {gateway.create_customer(user)}):
+        return None, ('NOT_FOUND', 'No such card setup.', 404)
     if owner != str(user.id) and intent.get('customer') not in known_customers(user):
         return None, ('NOT_FOUND', 'No such card setup.', 404)
     if intent.get('status') != 'succeeded' or not intent.get('payment_method'):
@@ -124,16 +129,13 @@ def confirm_setup(user, setup_intent_id):
     pm_id = intent['payment_method'] if isinstance(intent['payment_method'], str) else intent['payment_method']['id']
     card_info = (gateway.get_payment_method(pm_id) or {}).get('card') or {}
     with transaction.atomic():
-        SavedCard.objects.select_for_update().filter(user=user).exists()  # one confirm at a time per rider
+        type(user).objects.select_for_update().filter(pk=user.pk).exists()  # one confirm at a time per rider
         has_default = SavedCard.objects.filter(user=user, removed_at__isnull=True, is_default=True).exists()
         fields = {'provider': gateway.get_name(), 'customer_id': intent.get('customer') or '',
                   'brand': str(card_info.get('brand') or ''), 'last4': str(card_info.get('last4') or '')[:4],
                   'exp_month': card_info.get('exp_month'), 'exp_year': card_info.get('exp_year'),
                   'removed_at': None}
-        try:
-            card, created = SavedCard.objects.get_or_create(user=user, payment_method_id=pm_id, defaults=fields)
-        except IntegrityError:
-            card, created = SavedCard.objects.get(user=user, payment_method_id=pm_id), False
+        card, created = SavedCard.objects.get_or_create(user=user, payment_method_id=pm_id, defaults=fields)
         if not created:
             for key, value in fields.items():
                 setattr(card, key, value)
@@ -168,6 +170,17 @@ def _open_card_trip(user):
                                    payment_status__in=OPEN_TRIP_PAYMENT).exists()
 
 
+def _charge_pending_on(user, payment_method_id):
+    """A trip charge still waiting for Stripe's answer names this card: a resend must find it."""
+    from .models import Payment
+    from .unpaid import CHARGE_KIND
+
+    rows = (Payment.objects.filter(user_id=user, status__in=('pending', 'processing'))
+            .values_list('gateway_metadata', flat=True))
+    return any((m or {}).get('kind') == CHARGE_KIND and (m or {}).get('payment_method_id') == payment_method_id
+               for m in rows)
+
+
 def remove_card(user, card_id):
     """`(True, None)` or `(None, error)`. The last card cannot go while a card trip may still be charged."""
     from .models import SavedCard
@@ -177,6 +190,9 @@ def remove_card(user, card_id):
         card = SavedCard.objects.select_for_update().filter(pk=card_id, user=user, removed_at__isnull=True).first()
         if card is None:
             return None, ('NOT_FOUND', 'No such card.', 404)
+        if _charge_pending_on(user, card.payment_method_id):
+            return None, ('CARD_IN_USE', 'A payment on this card is still being confirmed. Try again in a '
+                                         'few minutes.', 409)
         others = SavedCard.objects.filter(user=user, removed_at__isnull=True).exclude(pk=card.pk)
         if not others.exists() and _open_card_trip(user):
             return None, ('CARD_IN_USE', 'This card pays for a ride that is not settled yet. Add another card '

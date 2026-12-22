@@ -332,7 +332,10 @@ def capture_overdue_holds(now=None, limit=100):
     # trip charged to the saved card, whose trip-end task was lost.
     with_hold = Q(card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED, CardHold.CAPTURED,
                                          CardHold.RELEASED))
-    saved_card = Q(card_hold__isnull=True, currency='USD', payment_method__iexact='card')
+    # Only recent ones: a trip older than the automatic retry window is left to the unpaid flow.
+    saved_card = (Q(card_hold__isnull=True, currency='USD', payment_method__iexact='card',
+                    completed_at__gte=timezone.now() - timedelta(days=1))
+                  & ~Q(end_rule='platform_funded'))
     trip_ids = (Trip.objects.filter(with_hold | saved_card, status_id__status_code='completed',
                                     completed_at__lte=cutoff, payment_status__in=('pending', 'processing'))
                 .order_by('completed_at', 'id').values_list('id', flat=True)[:limit])  # oldest due first
@@ -384,12 +387,12 @@ def _count_stuck_capture(trip_id, result):
 
 def _no_hold(trip):
     """A US card trip that ended with no hold: the accepted fare is charged to the rider's saved card
-    now (22 Dec, owner: card saved once, charged at trip end). Only a decline or no answer puts the
+    now (22 Dec, owner: card saved once, charged at trip end). Only a decline (or no card) puts the
     trip in the unpaid flow (driver paid, one automatic retry by the 5-minute beat, then the rider
-    pays it). Trip 226 (16 Nov) and payments.unpaid (18 Dec) are the history."""
+    pays it). No answer from Stripe is not a decline: the trip stays pending and the overdue sweep
+    sends the same charge again with the same key. Trip 226 (16 Nov) and payments.unpaid (18 Dec)
+    are the history."""
     from servers.ride.models import Trip
-
-    from .models import Payment
 
     if trip.currency != 'USD' or (trip.payment_method or '').lower() != 'card':
         return 'nothing to do'
@@ -397,15 +400,14 @@ def _no_hold(trip):
         trip = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
         if trip.payment_status in ('completed', 'failed') or trip.status_id.status_code != 'completed':
             return 'nothing to do'
-        # The completion's placeholder row is superseded by the charge's own Payment row.
-        (Payment.objects.filter(trip_id=trip, status='pending').exclude(method='cash')
-         .exclude(gateway_metadata__kind='unpaid_card_charge').update(status='failed'))
     result = _charge_saved_card(trip)
-    if result == 'charged':
+    if result == 'in_progress':
+        logger.info('card charge at trip end not answered yet trip=%s', trip.id)
         return result
     with transaction.atomic():
         trip = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
-        if trip.payment_status == 'completed':
+        _supersede_placeholder(trip)
+        if result == 'charged' or trip.payment_status == 'completed':
             return 'charged'
         if trip.payment_status != 'failed':
             trip.payment_status = 'failed'
@@ -414,6 +416,19 @@ def _no_hold(trip):
             transaction.on_commit(lambda: on_payment_failed(trip))
     logger.warning('card trip not charged at trip end trip=%s result=%s', trip.id, result)
     return result
+
+
+def _supersede_placeholder(trip):
+    """The completion's pending online row (no gateway order) is replaced by the charge's own row:
+    closed as a system switch, so it is never read as a failed payment (fraud pair) nor as open."""
+    from .models import Payment
+    from .unpaid import CHARGE_KIND
+
+    rows = (Payment.objects.filter(trip_id=trip, status='pending').exclude(method='cash')
+            .values_list('pk', 'gateway_metadata'))
+    # In Python: excluding a JSON key also drops rows without the key on some databases.
+    ids = [pk for pk, meta in rows if (meta or {}).get('kind') != CHARGE_KIND]
+    Payment.objects.filter(pk__in=ids).update(status='failed', switch_reason='system_error')
 
 
 def release_for_trip(trip):

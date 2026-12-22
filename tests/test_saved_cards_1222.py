@@ -161,3 +161,52 @@ def test_the_sweep_charges_a_no_hold_trip_whose_task_was_lost(world):  # noqa: F
     with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as charge:
         out = capture_overdue_holds()
     assert out.get('charged') == 1 and charge.call_count == 1
+
+
+@FAKE
+def test_no_answer_at_trip_end_leaves_the_trip_pending_and_unflagged(world):  # noqa: F811
+    _card(world['rider'], 'pm_1111', default=True)
+    trip = _ended_trip(world)
+    unknown = {'error': 'api_error', 'unknown': True}
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=unknown), \
+            mock.patch.object(FakeCardGateway, 'find_charge', return_value=None, create=True), \
+            mock.patch('servers.payments.unpaid.on_payment_failed') as failed:
+        assert capture_for_trip(trip.id) == 'in_progress'
+    failed.assert_not_called()
+    trip.refresh_from_db()
+    assert trip.payment_status == 'pending'
+    # The card a pending charge names cannot be removed, even with another card saved.
+    _card(world['rider'], 'pm_2222')
+    card = SavedCard.objects.get(payment_method_id='pm_1111')
+    res = _client(world['rider']).delete(f'/api/v1/payments/card/methods/{card.id}/')
+    assert res.status_code == 409 and res.json()['error']['code'] == 'CARD_IN_USE'
+    # The sweep sends the same charge again; paid now, the placeholder is closed as a switch.
+    Trip.objects.filter(pk=trip.pk).update(completed_at=timezone.now() - timezone.timedelta(hours=1))
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as again:
+        capture_overdue_holds()
+    assert again.call_args.kwargs['reference'] == f'trip_charge_{trip.id}_1'
+    trip.refresh_from_db()
+    assert trip.payment_status == 'completed'
+    rows = sorted(Payment.objects.filter(trip_id=trip).values_list('status', 'switch_reason'))
+    assert rows == [('completed', None), ('failed', 'system_error')]
+
+
+@FAKE
+def test_the_sweep_leaves_old_and_platform_funded_no_hold_trips_alone(world):  # noqa: F811
+    _card(world['rider'], 'pm_1111', default=True)
+    old = _ended_trip(world)
+    Trip.objects.filter(pk=old.pk).update(completed_at=timezone.now() - timezone.timedelta(days=3))
+    funded = _ended_trip(world)
+    Trip.objects.filter(pk=funded.pk).update(completed_at=timezone.now() - timezone.timedelta(hours=1),
+                                             end_rule='platform_funded')
+    with mock.patch.object(FakeCardGateway, 'charge_saved', return_value=_paid()) as charge:
+        capture_overdue_holds()
+    charge.assert_not_called()
+
+
+@FAKE
+def test_a_forged_fake_setup_for_another_customer_is_refused(world):  # noqa: F811
+    res = _client(world['rider']).post('/api/v1/payments/card/setup/confirm/',
+                                       {'setup_intent_id': f'seti_fake_cus_victim__{world["rider"].id}__x'},
+                                       format='json')
+    assert res.status_code == 404

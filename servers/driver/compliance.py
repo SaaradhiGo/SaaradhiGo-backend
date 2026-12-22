@@ -261,3 +261,32 @@ def unrecordable_documents(driver):
         key for key in required_vehicle_documents(driver)
         if VEHICLE_DOCUMENT_COLUMNS.get(key) is None
     )
+
+
+def registrable_vehicle_types(driver):
+    """The classes a driver may register a car as: those with a fare in force in their country.
+
+    Round 5 (22 Dec): the add-vehicle form listed every class the platform knows, so a Hyderabad
+    driver was offered `standard`/`xl` (Boise classes) and `bike`/`mini` (no fare anywhere), and a
+    car registered as one of those could never be booked. A driver whose country is unknown, or a
+    country with no fare yet, still gets the whole catalogue so registration is never blocked.
+    Ordered by id, the same order the catalogue always used.
+    """
+    from django.db.models import Q
+    from django.utils import timezone
+
+    from servers.pricing.models import RateCard
+    from .models import VehicleType
+
+    catalogue = VehicleType.objects.order_by('id')
+    country = driver_country_code(driver)
+    if not country:
+        return list(catalogue)
+    now = timezone.now()
+    priced = (RateCard.objects
+              .filter(is_active=True, zone__is_active=True, zone__country=country,
+                      effective_from__lte=now)
+              .filter(Q(effective_to__isnull=True) | Q(effective_to__gt=now))
+              .values_list('vehicle_type_id', flat=True))
+    in_market = list(catalogue.filter(id__in=priced))
+    return in_market or list(catalogue)

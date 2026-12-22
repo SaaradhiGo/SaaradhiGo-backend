@@ -31,10 +31,10 @@ from base.media import resolve_file_input
 from base.regions import is_state, postal_problem, states
 from base.utils import error_response, success_response
 
-from . import payout_setup
+from . import compliance, payout_setup
 from . import requirements as req
 from .models import (
-    DriverAddress, DriverBankAccount, DriverEmergencyContact, VehicleCatalogueEntry, VehicleType,
+    DriverAddress, DriverBankAccount, DriverEmergencyContact, VehicleCatalogueEntry,
 )
 from .permissions import IsDriver
 from servers.payments.payout_destination import payout_hold_until
@@ -128,7 +128,7 @@ def driver_requirements(request):
         'payout_method': payout_method_dict(driver, country),
         'states': states(country),
         'relationships': [{'code': c, 'label': l} for c, l in DriverEmergencyContact.RELATIONSHIPS],
-        'vehicle_types': [vt.type for vt in VehicleType.objects.order_by('id')],
+        'vehicle_types': [vt.type for vt in compliance.registrable_vehicle_types(driver)],
         'vehicle_years': list(range(newest, oldest - 1, -1)),
         'upload_kinds': UPLOAD_KIND,
         # 14 Nov (owner): a paused driver is told so, why, and how to reach support.

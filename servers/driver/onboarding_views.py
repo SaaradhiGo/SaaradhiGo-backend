@@ -48,7 +48,7 @@ from .permissions import IsDriver
 from base.utils import success_response
 
 from . import compliance
-from .models import Vehicle, VehicleType
+from .models import Vehicle
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +197,7 @@ def driver_onboarding(request):
     # you drive". A driver registering a vehicle has no pickup point.
     categories = [
         {'type': vt.type, 'description': getattr(vt, 'description', '') or ''}
-        for vt in VehicleType.objects.all().order_by('id')
+        for vt in compliance.registrable_vehicle_types(driver)
     ]
 
     return success_response(

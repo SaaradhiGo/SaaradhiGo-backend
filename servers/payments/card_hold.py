@@ -332,9 +332,10 @@ def capture_overdue_holds(now=None, limit=100):
     # trip charged to the saved card, whose trip-end task was lost.
     with_hold = Q(card_hold__status__in=(CardHold.CREATED, CardHold.AUTHORISED, CardHold.CAPTURED,
                                          CardHold.RELEASED))
-    # Only recent ones: a trip older than the automatic retry window is left to the unpaid flow.
+    # Only recent ones (never a backlog from before saved cards). Two days: a charge still unanswered
+    # after 23 hours is looked up at Stripe (unpaid._settle_stale_charge) inside this window.
     saved_card = (Q(card_hold__isnull=True, currency='USD', payment_method__iexact='card',
-                    completed_at__gte=timezone.now() - timedelta(days=1))
+                    completed_at__gte=(now or timezone.now()) - timedelta(days=2))
                   & ~Q(end_rule='platform_funded'))
     trip_ids = (Trip.objects.filter(with_hold | saved_card, status_id__status_code='completed',
                                     completed_at__lte=cutoff, payment_status__in=('pending', 'processing'))

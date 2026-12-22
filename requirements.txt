@@ -23,7 +23,7 @@ python-dateutil==2.9.0.post0
 redis==6.4.0
 s3transfer==0.16.0
 six==1.17.0
-sqlparse==0.6.0
+sqlparse==0.6.1
 tzdata==2025.2
 tzlocal==5.3.1
 urllib3==2.8.0

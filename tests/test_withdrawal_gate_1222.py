@@ -89,3 +89,11 @@ def test_nothing_in_the_way_means_no_block_code_and_the_request_goes_through(dri
     body, r = _both(driver)
     assert 'block_code' not in body and 'withdrawals_available' not in body
     assert r.status_code == 201, r.content
+
+
+def test_an_open_payout_conflict_holds_too(driver, monkeypatch):
+    from servers.payments import payout_conflict
+
+    activate_payouts(driver)
+    monkeypatch.setattr(payout_conflict, 'has_open_conflict', lambda driver_id: True)
+    _refused_alike(driver, 'PAYOUT_ON_HOLD')

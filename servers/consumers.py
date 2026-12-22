@@ -2484,75 +2484,10 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _confirm_cash_payment(self):
-        from servers.payments.models import Payment, TransactionHistory
-        from servers.ride.models import Trip
-        from django.db import transaction
-        
-        try:
-            with transaction.atomic():
-                trip = (
-                    Trip.objects.select_for_update(of=('self',))
-                    .select_related('status_id')
-                    .get(id=self.trip_id)
-                )
+        # One rule for the socket and the REST fallback (servers/ride/cash_confirm.py, 22 Dec).
+        from servers.ride.cash_confirm import confirm_cash_payment
+        return confirm_cash_payment(self.trip_id)
 
-                # Cash can only be collected on a finished trip. Without this
-                # gate the assigned driver could mark the fare collected while
-                # the rider was still in the car (or before pickup).
-                current = trip.status_id.status_code if trip.status_id else None
-                if current != 'completed':
-                    return {
-                        'success': False,
-                        'error': f'Cash can only be confirmed on a completed trip (currently {current}).',
-                    }
-                # 14 Nov: never where the market forbids cash (Idaho 49-3712).
-                from servers.ride.rider_booking import cash_allowed_in
-                if not cash_allowed_in(getattr(trip, 'zone', None)):
-                    return {'success': False, 'error': 'Cash is not accepted in this market.'}
-
-                # Paid another way (the rider paid from the wallet, AUDIT 27.71): there is no cash
-                # to collect, and confirming would charge the rider twice.
-                if trip.payment_method != 'cash' and trip.payment_status == 'completed':
-                    return {'success': False, 'error': 'This trip has already been paid'}
-
-                payment = trip.payments.filter(method='cash').order_by('-created_at', '-id').first()
-                if not payment:
-                    return {'success': False, 'error': 'No cash payment found for this trip'}
-                if payment.status == 'failed':
-                    return {'success': False, 'error': 'This trip is no longer a cash trip'}
-
-                # Idempotent: a retried WS frame must not double-count GMV.
-                if payment.status == 'completed':
-                    return {
-                        'success': True,
-                        'message': 'Cash payment already confirmed',
-                        'rider_id': trip.user_id_id,
-                    }
-
-                payment.status = 'completed'
-                payment.save(update_fields=['status'])
-
-                trip.payment_status = 'completed'
-                trip.save(update_fields=['payment_status'])
-
-                # NOTE: no TransactionHistory row is written here. The cash
-                # branch of _create_payment_on_complete already wrote one at
-                # completion time; writing a second one here double-counted
-                # every cash trip in GMV and commission reporting.
-                #
-                # credit_driver_wallet is idempotent on
-                # WalletTransaction.idempotency_key, so calling it again is a
-                # no-op if the trip was already settled.
-                from servers.driver.utils import settle_or_defer
-                settle_or_defer(trip)
-
-            return {'success': True, 'message': 'Cash payment confirmed', 'rider_id': trip.user_id_id}
-        except Trip.DoesNotExist:
-            return {'success': False, 'error': 'Trip not found'}
-        except Exception as e:
-            logger.error(f"Error confirming cash payment: {str(e)}", exc_info=True)
-            return {'success': False, 'error': str(e)}
-            
     @database_sync_to_async
     def _update_trip_status(self, status_code, otp_input=None,
                             cancelled_by='', cancellation_reason=''):

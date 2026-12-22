@@ -4,7 +4,7 @@ from .views import (
     trip_driver_details, get_active_trip, proxy_geocode, proxy_directions,
     proxy_place_details, proxy_reverse_geocode, maps_client_meter,
     driver_cancel_trip, rider_cancel_trip, rider_cancel_preview, resend_receipt, receipt_pdf,
-    apply_promo_endpoint, trip_chat_history, trip_eta, booking_options,
+    apply_promo_endpoint, trip_chat_history, trip_chat_unread, trip_confirm_cash, trip_eta, booking_options,
 )
 from .admin_views import admin_list_trips, admin_dashboard, admin_trip_detail
 from .admin_stale import (
@@ -35,6 +35,8 @@ urlpatterns = [
     path('trip/<int:trip_id>/receipt/resend/', resend_receipt),
     path('trip/<int:trip_id>/receipt/pdf/', receipt_pdf),
     path('trip/<int:trip_id>/chat/', trip_chat_history),
+    path('trip/<int:trip_id>/chat/unread/', trip_chat_unread),
+    path('trip/<int:trip_id>/confirm-cash/', trip_confirm_cash),
     path('promo/apply/', apply_promo_endpoint),
     path('rate-trip/', rate_trip),
 

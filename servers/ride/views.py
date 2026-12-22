@@ -1065,6 +1065,64 @@ def apply_promo_endpoint(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+def trip_chat_unread(request, trip_id):
+    """How many of the other side's chat messages the caller has not read yet (22 Dec: the badge
+    on the in-trip chat button). Read-only: unlike the history, it marks nothing read."""
+    from servers.ride.models import ChatMessage
+    try:
+        trip = Trip.objects.select_related('driver_id').get(id=trip_id)
+    except Trip.DoesNotExist:
+        return trip_not_found(trip_id)
+    if trip.user_id_id == request.user.id:
+        role = 'rider'
+    elif trip.driver_id and trip.driver_id.user_id_id == request.user.id:
+        role = 'driver'
+    else:
+        return trip_not_found(trip_id)
+    unread = ChatMessage.objects.filter(trip=trip, read_at__isnull=True).exclude(sender_role=role).count()
+    return success_response({'unread': unread}, status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def trip_confirm_cash(request, trip_id):
+    """REST fallback for the driver's "Cash collected" (22 Dec). The trip socket's `confirm_cash`
+    stays the first way in; after completion that socket may be closed, and the button then did
+    nothing. Same rule for both (servers/ride/cash_confirm.py), idempotent, assigned driver only.
+    On success the rider and the trip group hear it exactly as from the socket."""
+    from servers.ride.cash_confirm import confirm_cash_payment
+    try:
+        trip = Trip.objects.select_related('driver_id').get(id=trip_id)
+    except Trip.DoesNotExist:
+        return trip_not_found(trip_id)
+    if not (trip.driver_id and trip.driver_id.user_id_id == request.user.id):
+        # Someone else's trip is answered exactly like a trip that does not exist.
+        return trip_not_found(trip_id)
+    result = confirm_cash_payment(trip_id)
+    if not result.get('success'):
+        return error_response(
+            code='CASH_NOT_CONFIRMED', message=result.get('error') or 'Could not confirm the cash.',
+            field='trip_id', issue='confirm_cash refused',
+            status=(status.HTTP_503_SERVICE_UNAVAILABLE if result.get('retryable') else status.HTTP_409_CONFLICT),
+        )
+    if not result.get('already'):
+        try:
+            from asgiref.sync import async_to_sync
+            from channels.layers import get_channel_layer
+            layer = get_channel_layer()
+            event = {'type': 'trip_status_update', 'trip_id': trip_id, 'status': 'confirm_cash',
+                     'message': result.get('message', ''), 'driver_id': trip.driver_id_id}
+            async_to_sync(layer.group_send)(f'trip_{trip_id}', event)
+            if result.get('rider_id'):
+                async_to_sync(layer.group_send)(f"rider_{result['rider_id']}", {
+                    **event, 'type': 'trip_update', 'driver_name': ''})
+        except Exception:  # noqa: BLE001 -- the money is committed; a missed live event is not an error
+            logger.warning('confirm_cash_rest broadcast failed trip=%s', trip_id, exc_info=True)
+    return success_response({'confirmed': True, 'message': result.get('message', '')}, status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
 def trip_chat_history(request, trip_id):
     """Paginated chat history for a trip.
 

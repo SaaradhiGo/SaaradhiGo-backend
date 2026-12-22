@@ -9,12 +9,16 @@ same stream with `is_system=True`.
 Connect: ws://host/ws/ride/trip/<trip_id>/chat/?token=<jwt>
 
 Send:
-    {"action": "send", "body": "Where are you?"}
+    {"action": "send", "body": "Where are you?", "client_id": "r-1734-7"}
     {"action": "read_all"}     -- mark all peer messages read
 
 Receive:
     {"type": "message", "id": int, "sender_role": "driver|rider|system",
-     "body": "...", "created_at": iso, "is_system": bool}
+     "body": "...", "created_at": iso, "is_system": bool, "client_id": str|null}
+    {"type": "error", "reason": "CHAT_CLOSED", "client_id": str|null}   -- send refused (trip ended)
+
+`client_id` (22 Dec, device feedback): the sender's own id for its optimistic bubble, echoed on
+the broadcast so the sender replaces that bubble instead of adding the message a second time.
     {"type": "connection_established"}
 """
 from __future__ import annotations
@@ -67,12 +71,16 @@ class TripChatConsumer(AsyncWebsocketConsumer):
         action = data.get('action', 'send')
         if action == 'send':
             body = (data.get('body') or '').strip()
+            client_id = data.get('client_id')
+            client_id = str(client_id)[:64] if client_id not in (None, '') else None
             if not body:
                 return
             if len(body) > 2000:
                 body = body[:2000]
             msg = await self._persist(body)
             if msg is None:
+                await self.send(text_data=json.dumps(
+                    {'type': 'error', 'reason': 'CHAT_CLOSED', 'client_id': client_id}))
                 return
             await self.channel_layer.group_send(
                 self.chat_group,
@@ -85,6 +93,7 @@ class TripChatConsumer(AsyncWebsocketConsumer):
                         'body': msg['body'],
                         'created_at': msg['created_at'],
                         'is_system': msg['is_system'],
+                        'client_id': client_id,
                     },
                 },
             )

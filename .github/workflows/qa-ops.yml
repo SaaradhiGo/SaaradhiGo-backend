@@ -19,6 +19,8 @@ name: QA ops
 #   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
 #   qa_signup_numbers      fresh phone:code pairs (secret QA_SIGNUP_NUMBERS) into TEST_PHONE_NUMBERS and redeploy; creates NO account,
 #                          so the apps' Create account path can be walked on a real phone (one number per sign-up)
+#   msg91_otp_test         ONE real India OTP through MSG91 to the first +91 number of QA_SMS_ALLOWLIST (never printed);
+#                          prints the request status, MSG91's request id and its delivery status
 #   qa_tester_accounts     the Play testers' phone:code pairs (secret QA_TESTER_LOGINS) into TEST_PHONE_NUMBERS, redeploy,
 #                          then create their rider/driver accounts (create-only; ids, roles and countries printed)
 # Every task first copies the secret QA_AUTH_EMAIL_ALLOWLIST into QA's SSM (never committed or printed).
@@ -27,7 +29,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -124,8 +126,14 @@ jobs:
           TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
           TWILIO_BLOCKED_FROM_NUMBERS: ${{ secrets.TWILIO_BLOCKED_FROM_NUMBERS }}
         run: infra/scripts/secrets-to-ssm.sh /saaradhigo/qa
+      - name: One real QA OTP through MSG91 (number and code never printed)
+        if: inputs.task == 'msg91_otp_test'
+        env:
+          ALLOWLIST: ${{ secrets.QA_SMS_ALLOWLIST }}
+          MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
+        run: infra/scripts/qa-msg91-otp-test.sh "$AWS_REGION"
       - name: SES status
-        if: inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts'
+        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'

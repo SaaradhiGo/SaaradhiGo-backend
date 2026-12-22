@@ -63,6 +63,10 @@ resource "aws_ssm_parameter" "backend" {
     # MSG91 only, never SNS (owner ruling, 14 Dec). Without MSG91 keys QA texts no India number.
     # Real US texts start only when the owner approves, by setting {"US":"twilio"}.
     SMS_DIRECT_PROVIDERS = jsonencode({ IN = "msg91" })
+
+    # 22 Dec: ride offers as data-only pushes that the driver app (v7+) rings full-screen. On for QA
+    # with the v7 test builds; production keeps the plain notification until v7 is the minimum build.
+    RINGING_OFFER_PUSH = "true"
   })
   name  = "${local.ssm_prefix}/backend/${each.key}"
   type  = "String"

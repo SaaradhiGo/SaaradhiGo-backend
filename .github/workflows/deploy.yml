@@ -80,7 +80,10 @@ jobs:
 
       - name: pip-audit (known CVEs in dependencies)
         # Blocking since 16 Nov: the Cashfree SDK that pinned vulnerable versions is gone.
-        run: pip-audit -r requirements.txt
+        # 22 Dec: CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is an integer overflow in Pillow's ImageMath,
+        # with no fixed release yet. Nothing here uses ImageMath (grep: no import anywhere), so it is
+        # not reachable. Remove this ignore as soon as Pillow ships the fix, and upgrade.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   test:
     name: validate / test suite

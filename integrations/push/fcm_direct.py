@@ -42,6 +42,34 @@ def android_config(kind):
         notification=messaging.AndroidNotification(channel_id=android_channel(kind)))
 
 
+# 22 Dec (device feedback): a ride offer must ring like a call on a locked or backgrounded phone.
+# A push with a `notification` block is drawn by Android itself (one quiet line, no full-screen
+# alert), so an offer goes as a high-priority DATA-ONLY message: the driver app's background
+# handler shows its own full-screen, ringing notification on the `ride_requests` channel. The
+# title and body ride in the data for that handler. It expires with the offer: a phone that was
+# off must not ring for a ride that is gone.
+RINGING_TYPES = {'ride_request'}
+
+
+def ringing_message(token, title, body, payload):
+    ttl = 90
+    expires = payload.get('expires_at')
+    if expires:
+        from django.utils import timezone
+        from django.utils.dateparse import parse_datetime
+        at = parse_datetime(expires)
+        if at is not None:
+            left = int((at - timezone.now()).total_seconds())
+            if left <= 0:
+                return None
+            ttl = min(300, left)
+    return messaging.Message(
+        data={**payload, 'title': str(title or ''), 'body': str(body or '')},
+        android=messaging.AndroidConfig(priority='high', ttl=ttl),
+        token=token,
+    )
+
+
 class InvalidTokenError(Exception):
     """The device token is permanently invalid (unregistered, or from another sender)."""
 
@@ -105,12 +133,18 @@ def send(token, title, body, data):
     Raises InvalidTokenError (clear the token), QuotaExceededError (retry later) or the
     provider's own exception for anything else (the caller treats that as transient).
     """
-    message = messaging.Message(
-        notification=messaging.Notification(title=title, body=body),
-        data={str(k): str(v) for k, v in (data or {}).items()},
-        android=android_config((data or {}).get('type')),
-        token=token,
-    )
+    payload = {str(k): str(v) for k, v in (data or {}).items()}
+    if payload.get('type') in RINGING_TYPES and getattr(settings, 'RINGING_OFFER_PUSH', False):
+        message = ringing_message(token, title, body, payload)
+        if message is None:
+            return None  # the offer has already expired: never ring for a ride that is gone
+    else:
+        message = messaging.Message(
+            notification=messaging.Notification(title=title, body=body),
+            data=payload,
+            android=android_config(payload.get('type')),
+            token=token,
+        )
     try:
         return messaging.send(message)
     except (messaging.UnregisteredError, messaging.SenderIdMismatchError) as exc:

@@ -31,7 +31,7 @@ from base.media import resolve_file_input
 from base.regions import is_state, postal_problem, states
 from base.utils import error_response, success_response
 
-from . import compliance, payout_setup
+from . import compliance, payout_setup, vehicle_rules
 from . import requirements as req
 from .models import (
     DriverAddress, DriverBankAccount, DriverEmergencyContact, VehicleCatalogueEntry,
@@ -559,11 +559,19 @@ def vehicle_catalogue(request):
     """`{makes: [{make, models: [{id, model}]}]}` for the driver's country and ?type=."""
     driver = request.user.driver
     vt = str(request.query_params.get('type') or '')
-    rows = (VehicleCatalogueEntry.objects.filter(country=_country(driver), vehicle_type=vt, is_active=True)
-            .order_by('make', 'model').values('id', 'make', 'model'))
-    makes = {}
+    country = _country(driver)
+    rows = (VehicleCatalogueEntry.objects
+            .filter(country=country, vehicle_type__in=vehicle_rules.catalogue_types(country, vt), is_active=True)
+            .order_by('make', 'model', 'vehicle_type').values('id', 'make', 'model'))
+    if country == 'US':
+        rows = rows.filter(make__in=vehicle_rules.US_MAKES)
+    makes, seen = {}, set()
     for r in rows:
-        makes.setdefault(r['make'], []).append({'id': r['id'], 'model': r['model']})
+        if (r['make'], r['model']) not in seen:  # one row per model across body styles
+            seen.add((r['make'], r['model']))
+            makes.setdefault(r['make'], []).append({'id': r['id'], 'model': r['model']})
+    if country == 'US':
+        makes = {m: makes[m] for m in vehicle_rules.US_MAKES if m in makes}
     return success_response({'type': vt, 'makes': [{'make': m, 'models': v} for m, v in makes.items()],
                              'colours': COLOURS}, status.HTTP_200_OK)
 

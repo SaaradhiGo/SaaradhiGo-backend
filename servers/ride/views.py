@@ -1348,14 +1348,15 @@ def driver_cancel_trip(request, trip_id):
         except Exception:  # noqa: BLE001
             logger.exception('offer dismissal failed for trip=%s', trip.id)
 
+        from servers.notifications.ride_copy import ride_copy
         try:
+            dc_title, dc_message = ride_copy(
+                'driver_canceled_rider', trip.user_id,
+                ref=refs.trip_ref(trip), reason=reason.replace('_', ' '))
             Notification.objects.create(
                 user_id=trip.user_id,
-                title='Driver cancelled your trip',
-                message=(
-                    f"Your assigned driver cancelled {refs.trip_ref(trip)}. "
-                    f"We're finding another driver. Reason: {reason.replace('_', ' ')}."
-                ),
+                title=dc_title,
+                message=dc_message,
                 notif_type='ride_event',
                 trip=trip,
             )
@@ -1363,7 +1364,8 @@ def driver_cancel_trip(request, trip_id):
             logger.warning('Rider cancel notification failed: %s', exc)
 
         transaction.on_commit(lambda t=trip: _broadcast_cancel(
-            t.id, t.user_id_id, 'driver', 'Your driver cancelled the trip.'))
+            t.id, t.user_id_id, 'driver',
+            ride_copy('driver_canceled_frame', t.user_id)[1]))
 
         return success_response(
             {
@@ -1484,15 +1486,17 @@ def rider_cancel_trip(request, trip_id):
 
             # 4. Process refund if applicable
             refund_result = process_refund_on_cancel(trip)
+            from servers.notifications.ride_copy import ride_copy
+            cancel_title, cancel_message = ride_copy('rider_canceled', trip.user_id)
             transaction.on_commit(lambda t=trip: _broadcast_cancel(
-                t.id, t.user_id_id, 'rider', 'Your ride has been cancelled.'))
+                t.id, t.user_id_id, 'rider', cancel_message))
 
             # 5. Notification for the rider
             try:
                 Notification.objects.create(
                     user_id=trip.user_id,
-                    title='Ride Cancelled',
-                    message='Your ride has been cancelled.',
+                    title=cancel_title,
+                    message=cancel_message,
                     notif_type='ride_event',
                     trip=trip,
                 )
@@ -1503,8 +1507,8 @@ def rider_cancel_trip(request, trip_id):
             try:
                 send_push_notification(
                     trip.user_id,
-                    'Ride Cancelled',
-                    'Your ride has been cancelled.',
+                    cancel_title,
+                    cancel_message,
                     {'trip_id': str(trip.id), 'type': 'ride_cancelled'},
                 )
             except Exception as exc:
@@ -1541,11 +1545,16 @@ def rider_cancel_trip(request, trip_id):
         # 9. Notify driver if assigned (push + in-app notification)
         if driver_id:
             try:
+                driver_user = trip.driver_id.user_id
+                in_app_title, in_app_msg = ride_copy(
+                    'driver_notified_in_app', driver_user, ref=refs.trip_ref(trip))
+                push_title, push_msg = ride_copy(
+                    'driver_notified_push', driver_user, ref=refs.trip_ref(trip))
                 Notification.objects.create(
-                    user_id=trip.driver_id.user_id,
-                    title='Ride Cancelled by Rider',
+                    user_id=driver_user,
+                    title=in_app_title,
                     message=(
-                        f'Rider cancelled {refs.trip_ref(trip)}.'
+                        in_app_msg
                         + (f' Reason: {reason.replace("_", " ")}.' if reason else '')
                     ),
                     notif_type='ride_event',
@@ -1556,9 +1565,9 @@ def rider_cancel_trip(request, trip_id):
 
             try:
                 send_push_notification(
-                    trip.driver_id.user_id,
-                    'Ride Cancelled',
-                    f'Rider cancelled {refs.trip_ref(trip)}.',
+                    driver_user,
+                    push_title,
+                    push_msg,
                     {'trip_id': str(trip.id), 'type': 'ride_cancelled'},
                 )
             except Exception as exc:

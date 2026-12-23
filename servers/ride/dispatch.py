@@ -512,6 +512,7 @@ def _enqueue_offer_pushes(driver_ids, trip_id, rider_name, offer=None):
     dispatch state machine.
     """
     from servers.notifications.direct.push import send_push_notification_task
+    from servers.notifications.ride_copy import ride_copy
     from servers.driver.models import Driver
 
     if not driver_ids:
@@ -537,8 +538,7 @@ def _enqueue_offer_pushes(driver_ids, trip_id, rider_name, offer=None):
         try:
             send_push_notification_task.delay(
                 user_id,
-                'New Ride Request',
-                'You have a new ride request.',
+                *ride_copy('new_request', None),
                 _offer_push_data(trip_id, offer),
             )
             queued += 1

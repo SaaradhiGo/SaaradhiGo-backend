@@ -311,17 +311,10 @@ def auto_cancel_trip(self, trip_id):
             logger.warning('auto-cancel cleanup failed for %s: %s', trip_id, exc)
 
         try:
-            Notification.objects.create(
-                user_id=rider,
-                title='Ride Cancelled',
-                message=(
-                    'Your ride request was cancelled: no drivers were nearby. '
-                    'Please try again.'
-                    if nobody_nearby else
-                    'Your ride request was automatically cancelled because no '
-                    'driver accepted in time. Please try again.'
-                ),
-            )
+            from servers.notifications.ride_copy import ride_copy
+            title, message = ride_copy(
+                'no_drivers_nearby' if nobody_nearby else 'auto_canceled', rider)
+            Notification.objects.create(user_id=rider, title=title, message=message)
         except Exception as exc:  # noqa: BLE001
             logger.warning('auto-cancel notification failed for %s: %s', trip_id, exc)
 

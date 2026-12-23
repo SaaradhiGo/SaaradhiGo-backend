@@ -80,8 +80,17 @@ def test_refresh_rotates_and_blacklists_old(api_client, fresh_user):
     assert new_access and new_refresh
     assert new_refresh != refresh
 
-    # Second refresh with the SAME old refresh token: must be rejected
-    # because rotation blacklisted it.
+    # The app saved the new pair and used it. (Until then the old token is
+    # accepted once more: a refresh whose answer was lost, see
+    # test_refresh_replay_r9.py.)
+    assert api_client.post(
+        '/api/v1/auth/refresh/',
+        {'refresh_token': new_refresh},
+        format='json',
+    ).status_code == 200
+
+    # Now the SAME old refresh token must be rejected: rotation blacklisted it
+    # and its replacement has been redeemed.
     resp2 = api_client.post(
         '/api/v1/auth/refresh/',
         {'refresh_token': refresh},

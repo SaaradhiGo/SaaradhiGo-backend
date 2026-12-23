@@ -17,6 +17,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from .serializers import UserModelSerializer
 from django.db import transaction, IntegrityError
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from .refresh_replay import redeem_unanswered, remember_successor
 from servers.rider.models import Rider
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -680,6 +681,12 @@ def verify_phone(request):
     )
 
 
+def _unverified_jti(token):
+    """The jti of a token whose signature redeem_unanswered already checked."""
+    from rest_framework_simplejwt.state import token_backend
+    return token_backend.decode(token, verify=False)['jti']
+
+
 @api_view(['POST'])
 def refresh(request):
     """
@@ -704,17 +711,29 @@ def refresh(request):
             )
         
         try:
-            old_refresh = RefreshToken(refresh_token)
-            # Capture the user id BEFORE blacklisting (the blacklist call
-            # may invalidate the in-memory object).
-            user_id = old_refresh['user_id']
+            try:
+                old_refresh = RefreshToken(refresh_token)
+            except TokenError:
+                # Blacklisted by an earlier rotation whose answer the app never
+                # saved (killed or timed out mid-refresh)? See refresh_replay.
+                user_id = redeem_unanswered(refresh_token)
+                if user_id is None:
+                    raise
+                old_refresh = None
+                old_jti = _unverified_jti(refresh_token)
+            else:
+                # Capture the user id BEFORE blacklisting (the blacklist call
+                # may invalidate the in-memory object).
+                user_id = old_refresh['user_id']
+                old_jti = old_refresh['jti']
 
             # Rotation: blacklist the just-used refresh token so it cannot
             # be redeemed twice. Combined with ROTATE_REFRESH_TOKENS +
             # BLACKLIST_AFTER_ROTATION in settings, this makes a stolen
             # refresh token single-use.
             try:
-                old_refresh.blacklist()
+                if old_refresh is not None:
+                    old_refresh.blacklist()
             except AttributeError:
                 # token_blacklist app not installed — log loudly so we
                 # notice the rotation isn't actually in effect.
@@ -743,6 +762,7 @@ def refresh(request):
             new_refresh_obj = RefreshToken.for_user(user)
             new_refresh_token = str(new_refresh_obj)
             new_access_token = str(new_refresh_obj.access_token)
+            remember_successor(old_jti, new_refresh_obj['jti'])
 
             logger.info(f"Token refreshed and rotated for user {user_id}")
             return success_response(

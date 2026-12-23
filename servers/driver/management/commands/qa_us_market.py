@@ -11,7 +11,10 @@ Ids, codes, classes and labels only: never a name, phone or email.
     labelled "not a real policy" values `seed_us_idaho_qa` writes);
   * a QA TEST driver fee plan for the Treasure Valley city (US-ID-TV) when no plan resolves there:
     per trip, $0 -- the owner has not approved a US rate (15 Nov ruling), so QA charges nothing
-    rather than inventing one. Production never runs this.
+    rather than inventing one. Production never runs this;
+  * a tester driver (QA tester account, home US-ID-TV) whose active vehicle's class has no fare in the
+    Treasure Valley is moved to 'standard': matching searches exactly the class the rider booked, so
+    a 'sedan' there is never offered a ride (22 Dec: the cause of "no drivers" in Meridian).
 """
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -105,7 +108,35 @@ class Command(BaseCommand):
                     version=(last.version + 1) if last else 1, effective_from=day,
                     note=PLAN_NOTE, reason=reason, created_by_label=COMMAND, activated_at=timezone.now())
                 done.append(f'fee_plan {plan.id}')
+            done += self._tester_classes()
             if done:
                 record_admin_action(None, action='qa_us_market_apply', target_type='market',
                                     target_id='US-ID', before={}, after={'wrote': done}, reason=reason)
         self.stdout.write(f'qa_us_market: applied {", ".join(done) or "nothing (already set)"}')
+
+    def _tester_classes(self):
+        """Tester drivers' vehicles moved to 'standard' when their class has no Treasure Valley fare."""
+        from servers.auth_user.management.commands.qa_tester_accounts import EMAIL_PREFIX
+        from servers.driver.models import Driver, VehicleType
+        from servers.pricing.models import RateCard, ServiceZone
+        from servers.pricing.services import find_zone_for_point
+
+        zone = find_zone_for_point(*MERIDIAN) or ServiceZone.objects.filter(code=CITY).first()
+        classes = set(RateCard.objects.filter(zone=zone, is_active=True)
+                      .values_list('vehicle_type__type', flat=True)) if zone else set()
+        standard = VehicleType.objects.filter(type='standard').first()
+        if 'standard' not in classes or standard is None:
+            return []
+        done = []
+        drivers = (Driver.objects.filter(user_id__phone_number__startswith='+1', home_city__code=CITY,
+                                         user_id__email__startswith=EMAIL_PREFIX)
+                   .select_related('active_vehicle__vehicle_type_id'))
+        for d in drivers:
+            vehicle = d.active_vehicle
+            if vehicle is None or vehicle.vehicle_type_id.type in classes:
+                continue
+            old = vehicle.vehicle_type_id.type
+            vehicle.vehicle_type_id = standard
+            vehicle.save(update_fields=['vehicle_type_id'])
+            done.append(f'driver {d.id} vehicle {old}->standard')
+        return done

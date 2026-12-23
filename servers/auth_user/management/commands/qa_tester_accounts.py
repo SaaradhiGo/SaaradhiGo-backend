@@ -33,7 +33,7 @@ NAMES = {
 }
 #: (vehicle type, brand, model, colour, seats, plate prefix): India Mini is priced as 'hatchback'.
 VEHICLE = {'IN': ('hatchback', 'Maruti Suzuki', 'Celerio', 'White', 4, 'TS09ET'),
-           'US': ('sedan', 'Toyota', 'Camry', 'Silver', 4, '2T')}
+           'US': ('standard', 'Toyota', 'Camry', 'Silver', 4, '2T')}  # Treasure Valley fares: standard, xl
 ADDRESS = {'IN': ('Flat 302, Sai Residency, Road No. 12, Banjara Hills', 'Hyderabad', 'TG', '500034'),
            'US': ('418 Blue Lakes Blvd N', 'Twin Falls', 'ID', '83301')}
 EMERGENCY = {'IN': ('Sunitha Yadav', 'spouse'), 'US': ('Laura Brooks', 'spouse')}

@@ -1,5 +1,6 @@
 """QA only: swap placeholder names for realistic ones so store screenshots look real. Labels and
-display names only; never coordinates, fares or money. Prints counts only.
+display names only; never coordinates, fares or money. Prints counts only. Vehicle make, model and
+colour typed all in lower case get proper case (23 Dec: "bajaj Ape" on the rider's screen).
 
 Refuses unless ENVIRONMENT is exactly 'qa' and IS_PRODUCTION is false. Touches only rider and
 driver accounts whose email ends in the QA test domain (never staff), and the fleet owner
@@ -52,7 +53,8 @@ class Command(BaseCommand):
         reason = 'QA testing'
         with attributed(actor, COMMAND, reason=reason):
             counts = {'fleet_owner': self._fleet(), 'trips': self._trips(),
-                      'saved_places': self._places(), 'people': self._people()}
+                      'saved_places': self._places(), 'people': self._people(),
+                      'vehicles': self._vehicles()}
             record_admin_action(None, action='qa_tidy_data', target_type='qa_data', target_id=0,
                                 after=counts, reason=reason)
         self.stdout.write('qa_tidy_data: ' + ', '.join(f'{k}={v}' for k, v in counts.items()))
@@ -104,6 +106,35 @@ class Command(BaseCommand):
                 fields['name'] = _place(place.pk)[:40]
             if fields:
                 FavoritePlace.objects.filter(pk=place.pk).update(**fields)
+                n += 1
+        return n
+
+    def _vehicles(self):
+        """Proper case for hand-typed QA vehicle labels ("bajaj" -> "Bajaj"). Only values typed all
+        in lower case change; the catalogue's spelling wins where it knows the make or model."""
+        from servers.driver.models import Vehicle, VehicleCatalogueEntry
+        from servers.fleet.models import FleetOwner
+
+        known = {}
+        for make, model in VehicleCatalogueEntry.objects.values_list('make', 'model'):
+            known.setdefault(make.lower(), make)
+            known.setdefault(model.lower(), model)
+
+        def proper(value):
+            if not value or value != value.lower() or not any(c.isalpha() for c in value):
+                return value
+            return known.get(value.strip().lower()) or ' '.join(w[:1].upper() + w[1:] for w in value.split(' '))
+
+        fleets = FleetOwner.objects.filter(legal_name__in=(OLD_FLEET, NEW_FLEET))
+        vehicles = Vehicle.objects.filter(
+            Q(driver_id__user_id__in=self._users()) | Q(fleet_owner__in=fleets))
+        n = 0
+        for vehicle in vehicles.order_by('pk'):
+            fields = {f: proper(getattr(vehicle, f)) for f in ('brand', 'model', 'color')}
+            fields = {f: v for f, v in fields.items() if v != getattr(vehicle, f)}
+            if fields:
+                # update(): labels only, no save() hooks (approval, documents and plates stay as they are).
+                Vehicle.objects.filter(pk=vehicle.pk).update(**fields)
                 n += 1
         return n
 

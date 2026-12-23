@@ -264,7 +264,9 @@ def unrecordable_documents(driver):
 
 
 def registrable_vehicle_types(driver):
-    """The classes a driver may register a car as: those with a fare in force in their country.
+    """The classes a driver may register a car as: those with a fare in force in their home city
+    (22 Dec, owner: a Boise driver must not be offered 'sedan', priced only in another US city),
+    else in their country when the city has no fare or is unknown.
 
     Round 5 (22 Dec): the add-vehicle form listed every class the platform knows, so a Hyderabad
     driver was offered `standard`/`xl` (Boise classes) and `bike`/`mini` (no fare anywhere), and a
@@ -286,7 +288,12 @@ def registrable_vehicle_types(driver):
     priced = (RateCard.objects
               .filter(is_active=True, zone__is_active=True, zone__country=country,
                       effective_from__lte=now)
-              .filter(Q(effective_to__isnull=True) | Q(effective_to__gt=now))
-              .values_list('vehicle_type_id', flat=True))
-    in_market = list(catalogue.filter(id__in=priced))
+              .filter(Q(effective_to__isnull=True) | Q(effective_to__gt=now)))
+    city = getattr(driver, 'home_city', None)
+    if city is not None:
+        in_city = list(catalogue.filter(id__in=priced.filter(
+            Q(zone__geo_node=city) | Q(zone__code=city.code)).values_list('vehicle_type_id', flat=True)))
+        if in_city:
+            return in_city
+    in_market = list(catalogue.filter(id__in=priced.values_list('vehicle_type_id', flat=True)))
     return in_market or list(catalogue)

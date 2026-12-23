@@ -85,3 +85,25 @@ def test_requirements_and_onboarding_both_use_it(market):
     onb = api.get('/api/v1/driver/driver/onboarding/')
     assert onb.status_code == 200, onb.content
     assert {c['type'] for c in onb.json()['data']['vehicle_types']} == {'auto', 'sedan'}
+
+
+def test_a_driver_with_a_home_city_is_offered_only_that_citys_classes(market):
+    """22 Dec (owner): a Boise driver is never offered 'sedan', priced in another US city only."""
+    from conftest import seed_admin_access
+    from servers.admin_access.models import GeoNode
+
+    seed_admin_access()
+    vts, _ = market
+    boise = ServiceZone.objects.get(code='TEST-COVER-US')
+    austin = ServiceZone.objects.create(
+        code='TEST-AUSTIN', name='Test Austin', zone_type='city', country='US', is_active=True, priority=1,
+        polygon_geojson={'type': 'Polygon', 'coordinates': [[[-97.8, 30.2], [-97.6, 30.2], [-97.6, 30.4],
+                                                             [-97.8, 30.4], [-97.8, 30.2]]]})
+    _card(austin, vts['sedan'])
+    node = GeoNode.objects.get(code='US-ID-TV')
+    ServiceZone.objects.filter(pk=boise.pk).update(geo_node=node)
+    driver = _driver('+12085550905')
+    assert {vt.type for vt in registrable_vehicle_types(driver)} == {'standard', 'xl', 'sedan'}  # no city yet
+    driver.home_city = node
+    driver.save(update_fields=['home_city'])
+    assert {vt.type for vt in registrable_vehicle_types(driver)} == {'standard', 'xl'}

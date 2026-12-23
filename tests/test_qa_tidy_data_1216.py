@@ -74,3 +74,31 @@ def test_renames_labels_and_names_only_for_test_accounts(qa, world):  # noqa: F8
     assert 'QA' not in place.address_text
     real.refresh_from_db(), staff.refresh_from_db()
     assert real.full_name == 'QA Someone' and staff.full_name == 'QA Staff'
+
+
+def test_vehicle_labels_get_proper_case_for_test_drivers_only(qa, world):  # noqa: F811
+    from servers.driver.models import Driver, Vehicle, VehicleCatalogueEntry, VehicleType
+
+    VehicleCatalogueEntry.objects.get_or_create(country='IN', vehicle_type='auto', make='Bajaj', model='RE')
+    test_vehicle = world['vehicle']
+    test_vehicle.driver_id.user_id.email = 'qa.driver1@saaradhigo.test'
+    test_vehicle.driver_id.user_id.save()
+    Vehicle.objects.filter(pk=test_vehicle.pk).update(brand='bajaj', model='ape city', color='yellow')
+    real_user = User.objects.create_user(phone_number='+919000000090', role='driver', email='real@example.com')
+    real = Vehicle.objects.create(driver_id=Driver.objects.create(user_id=real_user),
+                                  vehicle_type_id=VehicleType.objects.get(type='standard'),
+                                  brand='bajaj', model='re', color='yellow', vehicle_number='TS09ZZ0001')
+    mixed_user = User.objects.create_user(phone_number='+919000000091', role='driver',
+                                          email='qa.driver2@saaradhigo.test')
+    mixed = Vehicle.objects.create(driver_id=Driver.objects.create(user_id=mixed_user),
+                                   vehicle_type_id=VehicleType.objects.get(type='standard'),
+                                   brand='BMW', model='iX1', color='Black', vehicle_number='TS09ZZ0002')
+
+    out = _run()
+
+    assert 'vehicles=1' in out
+    test_vehicle.refresh_from_db(), real.refresh_from_db(), mixed.refresh_from_db()
+    assert (test_vehicle.brand, test_vehicle.model, test_vehicle.color) == ('Bajaj', 'Ape City', 'Yellow')
+    assert (real.brand, real.model, real.color) == ('bajaj', 're', 'yellow')  # not a test account
+    assert (mixed.brand, mixed.model, mixed.color) == ('BMW', 'iX1', 'Black')  # typed with care: kept
+    assert 'vehicles=0' in _run()  # idempotent

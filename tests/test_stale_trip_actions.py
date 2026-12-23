@@ -315,7 +315,7 @@ class TestCaseB:
         assert set(sent.values_list('channel', flat=True)) == {'in_app', 'push'}
         assert all(str(trip.id) in m.body for m in sent if m.body)
         assert Notification.objects.filter(user_id=world['driver'].user_id, trip_id=trip.id,
-                                           title='Ride Cancelled').exists()
+                                           title='Ride cancelled').exists()
         # One notice per channel, even if the release is repeated.
         post(client, trip, 'release-driver')
         assert NotificationMessage.objects.filter(

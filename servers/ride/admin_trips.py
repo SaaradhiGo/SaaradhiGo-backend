@@ -973,17 +973,18 @@ def _after_cancel(trip_id, rider_id, driver_id, stale_release=False):
             users.append(driver_user)
     from servers.ride.models import Trip as _Trip
     ref = _Trip.objects.filter(pk=trip_id).values_list('public_ref', flat=True).first() or 'Your trip'
-    message = f'{ref} was cancelled by support.'
+    from servers.notifications.ride_copy import ride_copy
     for user in get_user_model().objects.filter(pk__in=users):
+        title, message = ride_copy('operator_canceled', user, ref=ref)
         try:
-            Notification.objects.create(user_id=user, title='Ride Cancelled', message=message,
+            Notification.objects.create(user_id=user, title=title, message=message,
                                         notif_type='ride_event', trip_id=trip_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning('operator cancel notification failed: %s', exc)
         try:
             from servers.auth_user.services import send_push_notification
 
-            send_push_notification(user, 'Ride Cancelled', message,
+            send_push_notification(user, title, message,
                                    {'trip_id': str(trip_id), 'type': 'ride_cancelled'})
         except Exception as exc:  # noqa: BLE001
             logger.warning('operator cancel push failed: %s', exc)

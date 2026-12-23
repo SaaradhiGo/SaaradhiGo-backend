@@ -2427,17 +2427,17 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
 
             # Create notification for rider
             from servers.rider.models import Notification
+            from servers.notifications.ride_copy import ride_copy
             Notification.objects.create(
                 user_id=trip.user_id,
-                title='Ride Accepted',
+                title=ride_copy('accepted', trip.user_id)[0],
                 message=f'Driver {driver.user_id.full_name} has accepted your ride.',
             )
             
             from servers.auth_user.services import send_push_notification
             send_push_notification(
-                trip.user_id, 
-                "Ride Accepted", 
-                "Your driver has accepted your ride.",
+                trip.user_id,
+                *ride_copy('driver_accepted_push', trip.user_id),
                 {"trip_id": str(trip.id), "type": "ride_accepted"}
             )
 
@@ -2568,6 +2568,7 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 trip.status_id = status_obj
 
                 from servers.auth_user.services import send_push_notification
+                from servers.notifications.ride_copy import ride_copy
                 from servers.rider.models import Notification
 
                 push = None  # (title, body, data) queued for after commit
@@ -2576,15 +2577,13 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 if status_code == 'reached':
                     trip.reached_at = timezone.now()
                     push = (
-                        "Driver Arrived",
-                        "Your driver has arrived at the pickup location.",
+                        *ride_copy('driver_arrived', trip.user_id),
                         {"trip_id": str(trip.id), "type": "driver_arrived"},
                     )
                 elif status_code == 'in_progress':
                     trip.started_at = timezone.now()
                     push = (
-                        "Ride Started",
-                        "Your ride is now in progress.",
+                        *ride_copy('started', trip.user_id),
                         {"trip_id": str(trip.id), "type": "ride_started"},
                     )
                 elif status_code == 'completed':
@@ -2629,14 +2628,12 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     # notification AND in the push, which is the copy they
                     # see on a lock screen and cannot correct.
                     fare_text = format_money(fare, currency_for_trip(trip))
-                    message = f'Your ride has been completed. Final fare: {fare_text}'
+                    title, message = ride_copy('completed', trip.user_id, fare=fare_text)
                     Notification.objects.create(
-                        user_id=trip.user_id,
-                        title='Ride Completed',
-                        message=message,
+                        user_id=trip.user_id, title=title, message=message,
                     )
                     push = (
-                        "Ride Completed",
+                        title,
                         message,
                         {"trip_id": str(trip.id), "type": "ride_completed"},
                     )
@@ -2686,14 +2683,13 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     from servers.promotions.rider_promos import release_for_trip as _release_promo
                     transaction.on_commit(lambda t=trip: _release_promo(t))
 
+                    title, message = ride_copy('rider_canceled', trip.user_id)
                     Notification.objects.create(
-                        user_id=trip.user_id,
-                        title='Ride Cancelled',
-                        message='Your ride has been cancelled.',
+                        user_id=trip.user_id, title=title, message=message,
                     )
                     push = (
-                        "Ride Cancelled",
-                        "Your ride has been cancelled.",
+                        title,
+                        message,
                         {"trip_id": str(trip.id), "type": "ride_cancelled"},
                     )
 

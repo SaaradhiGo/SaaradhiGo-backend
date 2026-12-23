@@ -909,6 +909,29 @@ class CardHold(models.Model):
         return f'CardHold {self.intent_id} {self.status}'
 
 
+class SavedCard(models.Model):
+    """A rider's card saved once with a Stripe SetupIntent (22 Dec, owner: no payment before a driver
+    accepts; the accepted fare is charged to the saved card at trip end). Only Stripe's ids and the
+    card's brand, last four digits and expiry are kept; the number never reaches SaaradhiGo."""
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name='saved_cards')
+    provider = models.CharField(max_length=16, default='stripe')
+    customer_id = models.CharField(max_length=128)
+    payment_method_id = models.CharField(max_length=128)
+    brand = models.CharField(max_length=32, blank=True, default='')
+    last4 = models.CharField(max_length=4, blank=True, default='')
+    exp_month = models.PositiveSmallIntegerField(null=True, blank=True)
+    exp_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    is_default = models.BooleanField(default=False)
+    removed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'payment_method_id'], name='saved_card_once')]
+
+    def __str__(self):
+        return f'SavedCard {self.id} user={self.user_id} {self.brand} {self.last4}'
+
+
 class Tip(models.Model):
     """A rider's tip after a trip (14 Nov, USA): charged to the trip's card, 100% to the driver."""
     PENDING, SUCCEEDED, FAILED = 'pending', 'succeeded', 'failed'

@@ -343,14 +343,11 @@ def settle_driver(trip):
 
 
 def _hold_with_card(trip):
-    from .models import CardHold
+    """The card to charge: the trip's hold, else the rider's default saved card (22 Dec), else the
+    card saved by their latest hold."""
+    from .saved_cards import card_for_trip
 
-    hold = CardHold.objects.filter(trip=trip).first()
-    if hold is not None and hold.customer_id:
-        return hold
-    # No hold on the trip (16 Nov, trip 226): the rider's card saved by their latest hold.
-    return (CardHold.objects.filter(user=trip.user_id).exclude(customer_id='').exclude(payment_method_id='')
-            .order_by('-created_at').first())
+    return card_for_trip(trip)
 
 
 #: Each off-session charge of an unpaid trip is one Payment row of this kind: failed when declined,

@@ -79,7 +79,7 @@ def test_creates_four_then_a_second_run_changes_nothing(qa):
     assert snapshot() == before
 
 
-@pytest.mark.parametrize('country,vtype,city', [('IN', 'hatchback', 'IN-TG-HYD'), ('US', 'sedan', 'US-ID-TV')])
+@pytest.mark.parametrize('country,vtype,city', [('IN', 'hatchback', 'IN-TG-HYD'), ('US', 'standard', 'US-ID-TV')])
 def test_drivers_have_no_blocking_requirements(qa, country, vtype, city):
     out = run()
     phone = next(p for r, c, p, _ in ROWS if r == 'driver' and c == country)

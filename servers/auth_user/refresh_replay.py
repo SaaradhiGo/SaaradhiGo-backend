@@ -86,3 +86,37 @@ def redeem_unanswered(token: str):
     user_id = payload.get(settings.SIMPLE_JWT.get('USER_ID_CLAIM', 'user_id'))
     logger.info('refresh_replayed user_id=%s', user_id)
     return user_id
+
+
+def revoke_unanswered(token: str, user_id) -> bool:
+    """Logout with a rotated token: blacklist the replacement chain it led to.
+
+    A phone that never saved its new pair logs out with the old token, which is
+    already blacklisted; without this its unused replacement stayed live and a
+    copy of the old token could be replayed after logout (review, round 9).
+    True when the token is `user_id`'s own validly signed refresh token whose
+    chain is now fully blacklisted.
+    """
+    try:
+        from rest_framework_simplejwt.state import token_backend
+        from rest_framework_simplejwt.token_blacklist.models import (
+            BlacklistedToken, OutstandingToken,
+        )
+        payload = token_backend.decode(token, verify=True)
+    except Exception:  # noqa: BLE001
+        return False
+    claim = settings.SIMPLE_JWT.get('USER_ID_CLAIM', 'user_id')
+    if payload.get('token_type') != 'refresh' or str(payload.get(claim)) != str(user_id):
+        return False
+    jti = payload.get('jti')
+    for _ in range(20):  # a chain is a handful of links; never loop forever
+        try:
+            jti = cache.get(_KEY.format(jti))
+        except Exception:  # noqa: BLE001
+            return False
+        if not jti:
+            return True
+        successor = OutstandingToken.objects.filter(jti=jti).first()
+        if successor is not None:
+            BlacklistedToken.objects.get_or_create(token=successor)
+    return True

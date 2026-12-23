@@ -17,7 +17,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from .serializers import UserModelSerializer
 from django.db import transaction, IntegrityError
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
-from .refresh_replay import redeem_unanswered, remember_successor
+from .refresh_replay import redeem_unanswered, remember_successor, revoke_unanswered
 from servers.rider.models import Rider
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -733,7 +733,11 @@ def refresh(request):
             # refresh token single-use.
             try:
                 if old_refresh is not None:
-                    old_refresh.blacklist()
+                    _, created = old_refresh.blacklist()
+                    if not created:
+                        # A parallel refresh (or a replay) used it first:
+                        # never mint a second live chain (review, round 9).
+                        raise TokenError('Token is blacklisted')
             except AttributeError:
                 # token_blacklist app not installed — log loudly so we
                 # notice the rotation isn't actually in effect.
@@ -892,6 +896,21 @@ def logout(request):
             status_code=status.HTTP_200_OK,
         )
     except (InvalidToken, TokenError) as e:
+        if revoke_unanswered(refresh_token, request.user.id):
+            # Already rotated, but its replacement never reached the phone:
+            # that replacement is now revoked too, so the logout stands.
+            try:
+                type(request.user).objects.filter(pk=request.user.id).update(
+                    fcm_token=None,
+                )
+            except Exception:  # noqa: BLE001
+                logger.error('could not clear the push token at logout for user %s',
+                             request.user.id)
+            logger.info(f"User {request.user.id} logged out (rotated token, chain revoked)")
+            return success_response(
+                data={'message': 'Logged out'},
+                status_code=status.HTTP_200_OK,
+            )
         logger.warning(f"Invalid refresh token at logout: {e}")
         return error_response(
             code='AUTH_INVALID_REFRESH_TOKEN',

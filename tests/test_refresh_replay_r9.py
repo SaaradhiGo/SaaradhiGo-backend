@@ -115,3 +115,43 @@ def test_an_access_token_is_not_a_refresh_token():
     token = RefreshToken.for_user(_user())
     _pair(_refresh(str(token)))
     assert _refresh(str(token.access_token)).status_code == 400
+
+
+def test_logout_with_the_stale_token_revokes_the_unsaved_replacement():
+    """Review, round 9: the phone never saved B and logs out holding A."""
+    user = _user()
+    old_token = RefreshToken.for_user(user)
+    old = str(old_token)
+    lost = _pair(_refresh(old))
+    c = APIClient()
+    c.credentials(HTTP_AUTHORIZATION=f'Bearer {old_token.access_token}')
+    assert c.post('/api/v1/auth/logout/', {'refresh_token': old},
+                  format='json').status_code == 200
+    assert _refresh(old).status_code == 400
+    assert _refresh(lost['refresh_token']).status_code == 400
+
+
+def test_someone_elses_stale_token_does_not_log_them_out():
+    victim, caller = _user(), _user('+919000000902')
+    old = str(RefreshToken.for_user(victim))
+    _pair(_refresh(old))
+    c = APIClient()
+    c.credentials(HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(caller).access_token}')
+    assert c.post('/api/v1/auth/logout/', {'refresh_token': old},
+                  format='json').status_code == 400
+    assert _pair(_refresh(old))['token']  # the victim's replay still works
+
+
+def test_a_used_token_cannot_mint_a_second_chain(monkeypatch):
+    """Two refreshes with the same token: the one that loses the blacklist race is refused."""
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+    token = RefreshToken.for_user(_user())
+    # Simulate the other request winning between verify() and blacklist().
+    real = RefreshToken.blacklist
+
+    def raced(self):
+        BlacklistedToken.objects.get_or_create(
+            token=OutstandingToken.objects.get(jti=self['jti']))
+        return real(self)
+    monkeypatch.setattr(RefreshToken, 'blacklist', raced)
+    assert _refresh(str(token)).status_code == 400

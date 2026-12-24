@@ -237,7 +237,9 @@ def admin_trip_detail(request, trip_id):
             'sent_to_email': rcpt.sent_to_email,
             'last_sent_at': rcpt.last_sent_at.isoformat() if rcpt.last_sent_at else None,
             'send_failure_reason': rcpt.send_failure_reason or None,
-            'pdf_url': rcpt.pdf_file.url if rcpt.pdf_file else None,
+            # 24 Dec (owner): never a storage (S3) link; the console fetches the file from the API.
+            'pdf_available': bool(rcpt.pdf_file),
+            'pdf_path': f'/ride/trip/{trip.id}/receipt/file/' if rcpt.pdf_file else None,
         })
 
     # ---- chat ----

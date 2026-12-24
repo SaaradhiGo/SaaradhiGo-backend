@@ -343,6 +343,7 @@ def test_a_rider_cannot_open_a_ticket_against_someone_elses_trip(
 @pytest.mark.parametrize('path', [
     '/api/v1/ride/trip/{id}/',
     '/api/v1/ride/trip/{id}/receipt/pdf/',
+    '/api/v1/ride/trip/{id}/receipt/file/',
     '/api/v1/support/tickets/{id}/',
 ])
 def test_a_nonexistent_id_is_refused_cleanly(attacker, path):

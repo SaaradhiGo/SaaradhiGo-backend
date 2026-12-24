@@ -301,9 +301,9 @@ def _receipt_day(trip, when):
 
 
 def _rider_name(rider):
-    from servers.auth_user.phone_identity import is_placeholder_phone
-    phone = getattr(rider, 'phone_number', '')
-    return (getattr(rider, 'full_name', '') or ('' if is_placeholder_phone(phone) else phone)) or 'Rider'
+    """The name the receipt is issued to. Never the phone number (24 Dec review): the trip's driver
+    can open the PDF too, and no driver screen or file ever shows a rider's number."""
+    return getattr(rider, 'full_name', '') or 'Rider'
 
 
 def _total_fare(trip):

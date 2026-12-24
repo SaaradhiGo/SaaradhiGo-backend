@@ -105,7 +105,7 @@ def test_receipt_email_attaches_pdf_when_storage_available(
 
 
 @pytest.mark.django_db
-def test_receipt_pdf_endpoint_returns_url(
+def test_receipt_pdf_endpoint_returns_the_file_path(
     auth_client_rider, auth_client_driver, settings, tmp_path,
 ):
     from django.core.files.storage import FileSystemStorage
@@ -123,7 +123,7 @@ def test_receipt_pdf_endpoint_returns_url(
     assert resp.status_code == 200, resp.content
     body = resp.json()['data']
     assert body['trip_id'] == trip.id
-    assert body['pdf_url']
+    assert 'pdf_url' not in body and body['file_path'].endswith('/receipt/file/')
     assert '/' in body['receipt_number'] and body['receipt_number'].split('/')[-1].isdigit()  # 24 Nov series
 
 

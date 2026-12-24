@@ -413,6 +413,9 @@ STEPS = (
     ('payouts', ('payout_method',)),
 )
 STEP_OF = {key: step for step, keys in STEPS for key in keys}
+#: Round 14: the setup's step titles, for the console's "Step n of 6 · <step>".
+STEP_LABELS = {'personal': 'Personal details', 'contact': 'Emergency contact', 'identity': 'Identity',
+               'vehicle': 'Vehicle', 'vehicle_docs': 'Vehicle documents', 'payouts': 'Payouts'}
 #: Rough minutes each item takes, for "About 10 minutes left".
 MINUTES = {'profile_photo': 1, 'legal_name': 1, 'date_of_birth': 1, 'address': 2, 'permanent_address': 1,
            'address_proof': 1, 'emergency_contact': 1, 'driving_licence': 2, 'aadhaar': 1, 'pan': 1,
@@ -521,6 +524,18 @@ def summary(driver, data=None):
             'blocking': [ITEMS[k][1] for k in data['blocking']],
             'outstanding': [r['label'] for r in required if r['status'] not in DONE_STATES],
             'expiring': [r['label'] for r in required if r['status'] == 'expiring']}
+
+
+def step_progress(driver, data=None):
+    """Round 14: where an application stands in the six-step setup, for the console's queue.
+    `{done, total, current: {key, number, label} or None}`; current is the step Continue opens."""
+    data = data or checklist(driver)
+    steps = data['steps']
+    key = data['next_step']
+    current = next((st for st in steps if st['key'] == key), None)
+    return {'done': data['steps_done'], 'total': len(steps),
+            'current': ({'key': current['key'], 'number': current['number'],
+                         'label': STEP_LABELS.get(current['key'], current['key'])} if current else None)}
 
 
 def blocking_unmet(driver, *, online=False):

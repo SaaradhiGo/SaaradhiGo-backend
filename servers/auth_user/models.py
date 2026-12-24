@@ -5,7 +5,7 @@ from django.db.models.functions import Lower
 from .usermanager import customUserManager
 from django.contrib.auth.models import AbstractUser
 from base.media import PrefixedUUIDPath, validate_file_size, validate_image_file
-from base.storage_backends import public_media_storage
+from base.storage_backends import private_document_storage
 from base.db_indexes import PatternPrefixIndex, phone_tail
 
 
@@ -42,7 +42,8 @@ class customUser(AbstractUser):
         blank=True,
         max_length=512,
         null=True,
-        storage=public_media_storage,
+        # Round 14: private, served only through the signed-in API (auth_user/avatars.py).
+        storage=private_document_storage,
         upload_to=PrefixedUUIDPath('avatars'),
         validators=[validate_image_file, validate_file_size],
     )

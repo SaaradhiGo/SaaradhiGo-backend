@@ -235,7 +235,8 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                              self.driver_id)
 
         await self._add_driver_location(lng, lat)
-        
+        await self._learn_home_city(lat, lng)
+
         # Join driver's personal group (for receiving ride requests)
         await self.channel_layer.group_add(self.driver_group, self.channel_name)
         # Join global online drivers group
@@ -600,6 +601,14 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
     def _remove_driver_location(self):
         from servers.redis_client import remove_driver
         return remove_driver(self.driver_id)
+    @database_sync_to_async
+    def _learn_home_city(self, lat, lng):
+        """Round 14: a driver with no home city gets the city they connect from (never overwritten)."""
+        if self.driver.home_city_id:
+            return False
+        from servers.driver.home_city import learn_from_point
+        return learn_from_point(self.driver, lat, lng)
+
     @database_sync_to_async
     def _add_driver_location(self, lng, lat, heading=None):
         from servers.driver.models import Driver

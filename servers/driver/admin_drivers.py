@@ -576,8 +576,19 @@ def admin_document_view(request, driver_id, key):
     return response
 
 
+QUEUE_STAGES = ('review', 'signing_up')
+
+
 def queue_response(request):
-    """GET /driver/admin/kyc-queue/: drivers awaiting a review, oldest first."""
+    """GET /driver/admin/kyc-queue/: drivers awaiting a review, oldest first.
+
+    Round 14: `?stage=signing_up` lists the applications still in the app's setup (no licence yet,
+    not rejected), same scope, each row with `steps` (n of 6 and the current step). The default
+    `stage=review` is the work list it always was.
+    """
+    stage = (request.query_params.get('stage') or 'review').strip().lower()
+    if stage not in QUEUE_STAGES:
+        return BadInput('INVALID_FILTER', f'stage must be one of {", ".join(QUEUE_STAGES)}.', 'stage').response()
     try:
         queryset = for_kyc_view(request.user, scoped_to_request(
             request, Driver.objects.select_related(
@@ -587,7 +598,7 @@ def queue_response(request):
         return error_response(code='SCOPE_NOT_HELD', message=str(exc), field='scope',
                               issue='Requested scope is outside your assignments',
                               status=status.HTTP_403_FORBIDDEN)
-    queryset = (annotate(queryset).filter(kyc_state_q('in_review'))
+    queryset = (annotate(queryset).filter(kyc_state_q('pending' if stage == 'signing_up' else 'in_review'))
                 .exclude(active_suspension_q()).order_by('waiting_since', 'id'))
     # 25 Nov (owner): reviewers. ?reviewer=me | none | <id>
     who = (request.query_params.get('reviewer') or '').strip().lower()
@@ -617,7 +628,10 @@ def queue_response(request):
             row['checklist'] = _compliance_payload(driver)
             # 12 Nov: the shared checklist (requirements.py), as the driver and the approval see it.
             from . import requirements as _req
-            row['requirements'] = _req.summary(driver)
+            data = _req.checklist(driver)
+            row['requirements'] = _req.summary(driver, data)
+            row['steps'] = _req.step_progress(driver, data)
+            row['stage'] = stage
             row['documents'] = documents_payload(request.user, driver)
             rv = driver.kyc_reviewer
             row['reviewer'] = ({'id': rv.pk, 'name': rv.full_name or rv.email or 'Reviewer', 'me': rv.pk == request.user.pk}

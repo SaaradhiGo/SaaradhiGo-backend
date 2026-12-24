@@ -269,6 +269,11 @@ def driver_personal(request):
             if contacts and not user.emergency_contact:
                 user.emergency_contact = contacts[0]['phone_number']
                 user.save(update_fields=['emergency_contact'])
+    if 'current' in addresses:
+        # Round 14: a self-registered driver's city, so the city's own team sees the application.
+        from .home_city import learn_from_address
+
+        learn_from_address(driver, addresses['current'])
     return success_response({'personal': personal_dict(driver, request), 'checklist': req.checklist(driver)},
                             status.HTTP_200_OK)
 

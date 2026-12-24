@@ -590,8 +590,11 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     }).html
 
 
-def _build_receipt_pdf(receipt) -> Optional[bytes]:
+def _build_receipt_pdf(receipt, reader='rider') -> Optional[bytes]:
     """Render a PDF blob for a Receipt using ReportLab.
+
+    `reader='driver'` (24 Dec) is the driver's copy: it greets the driver, never the rider. It is made
+    on demand and not stored; the stored PDF is the rider's.
 
     Pure-Python (no Cairo / Pango / wkhtmltopdf on the deploy host).
     Returns the PDF as bytes, or None if ReportLab is unavailable
@@ -648,9 +651,15 @@ def _build_receipt_pdf(receipt) -> Optional[bytes]:
             story.append(Paragraph(escape(line), small))
     story.append(Spacer(1, 10))
     # The web receipt's opening lines.
-    greet = _email_name(rider)
-    story.append(Paragraph(f'Hi {escape(greet)},' if greet else 'Hi there,', text))
-    story.append(Paragraph(f"Thanks for riding with {escape(_brand())}. Here's your receipt.", text))
+    if reader == 'driver':
+        driver_user = trip.driver_id.user_id if trip.driver_id_id else None
+        greet = _email_name(driver_user)
+        story.append(Paragraph(f'Hi {escape(greet)},' if greet else 'Trip receipt', text))
+        story.append(Paragraph('Here is the receipt for this trip, as your rider received it.', text))
+    else:
+        greet = _email_name(rider)
+        story.append(Paragraph(f'Hi {escape(greet)},' if greet else 'Hi there,', text))
+        story.append(Paragraph(f"Thanks for riding with {escape(_brand())}. Here's your receipt.", text))
     story.append(Spacer(1, 10))
 
     meta_rows = [

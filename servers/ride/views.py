@@ -1044,11 +1044,21 @@ def receipt_file(request, trip_id):
     receipt, problem = _latest_receipt_with_pdf(request, trip_id, file=True)
     if problem:
         return problem
-    receipt.pdf_file.open('rb')
-    try:
-        data = receipt.pdf_file.read()
-    finally:
-        receipt.pdf_file.close()
+    trip = receipt.trip_id
+    if trip.user_id_id != request.user.id and trip.driver_id_id \
+            and trip.driver_id.user_id_id == request.user.id:
+        # 24 Dec: the driver's copy greets the driver, never "Hi <rider>".
+        from servers.ride.receipts import _build_receipt_pdf
+        data = _build_receipt_pdf(receipt, reader='driver')
+        if not data:
+            return error_response(code='PDF_UNAVAILABLE', message='The receipt is not ready yet.', field='trip_id',
+                                  issue='driver copy could not be made', status=status.HTTP_404_NOT_FOUND)
+    else:
+        receipt.pdf_file.open('rb')
+        try:
+            data = receipt.pdf_file.read()
+        finally:
+            receipt.pdf_file.close()
     import re
     # Server-made today; kept to safe characters anyway, since it goes into a header.
     name = re.sub(r'[^A-Za-z0-9._-]', '-', receipt.receipt_number or '') or f'receipt-{receipt.trip_id_id}'

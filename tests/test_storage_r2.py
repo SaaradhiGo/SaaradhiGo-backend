@@ -60,7 +60,7 @@ class TestCredentials:
         with mock.patch.object(s3mod.boto3, 'client') as client:
             s3mod.build_s3_client('license_doc')
             assert client.call_args.kwargs['aws_access_key_id'] == 'kyc-key'
-            s3mod.build_s3_client('avatar')
+            s3mod.build_s3_client('vehicle_pic')  # avatars are private since round 14
             assert client.call_args.kwargs['aws_access_key_id'] == 'main-key'
 
 

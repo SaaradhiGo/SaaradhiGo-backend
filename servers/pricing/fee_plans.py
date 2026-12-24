@@ -195,19 +195,26 @@ def raises_fee(plan, day=None):
     day = day or local_day(plan.country)
     node = GeoNode.objects.filter(code=plan.scope_code).first() if plan.scope_code else None
     scopes = scope_codes_of_node(node) if node is not None else []
-    for vt in (plan.amounts or {}):
-        if vt == '*':
-            continue
+    from servers.driver.models import VehicleType
+
+    # Every class, not only the rows the plan names (review, 24 Dec): a "*" row raises every class
+    # it covers, and a class the new version no longer names falls to the plan above it.
+    named = {k for k in (plan.amounts or {}) if k != '*'}
+    above = scopes[1:] if scopes and scopes[0] == plan.scope_code else scopes
+    for vt in sorted(named | set(VehicleType.objects.values_list('type', flat=True))):
         current = resolve(plan.country, scopes, day, vt)
         if not _charged_now(current, vt):
             # Round 14 (24 Dec): a class riders are not offered yet (no plan, or a plan that leaves
             # its fee "to be decided") has no driver paying anything, so its first fee is not an
             # increase. The editor's preview already judged it so; the approval now agrees.
             continue
+        after = plan if covers(plan, vt) else resolve(plan.country, above, day, vt)
+        if after is None:
+            continue
         fare = normal_trip_fare_minor(plan.country, vt) or 15000
         for n in PRESETS.values():
-            new = simulate(plan, vt, n, fare)['driver_pays_day_minor']
-            old = simulate(current, vt, n, fare)['driver_pays_day_minor'] if current is not None else 0
+            new = simulate(after, vt, n, fare)['driver_pays_day_minor']
+            old = simulate(current, vt, n, fare)['driver_pays_day_minor']
             if new > old:
                 return True
     return False

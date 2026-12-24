@@ -47,6 +47,9 @@ class TripListSerializer(serializers.ModelSerializer):
     #: 15 Nov: what the rider was charged for a completed trip, the receipt's "Total charged":
     #: the trip's total plus a tip that succeeded. None until the trip is completed.
     total_charged = serializers.SerializerMethodField()
+    #: 24 Dec (round 13): the cancellation fee the RIDER was charged on a rider-cancelled trip
+    #: (`Trip.cancellation_fee`, existing stored data), as a decimal string; None when no fee.
+    cancellation_fee = serializers.SerializerMethodField()
     #: 1 Dec review: the one distance and time every screen shows: recorded GPS when plausible,
     #: else the planned route (`distance_estimated` true). Never 0; None when unknown.
     distance_km = serializers.SerializerMethodField()
@@ -57,6 +60,7 @@ class TripListSerializer(serializers.ModelSerializer):
         model = Trip
         fields = [
             'id', 'public_ref', 'pickup_address', 'destination_address', 'total_charged',
+            'cancellation_fee',
             # 13 Nov: "Charminar, Ghansi Bazaar" for lists and cards; the full address above.
             'pickup_label', 'destination_label',
             'pickup_lat', 'pickup_long', 'destination_lat', 'destination_long',
@@ -117,6 +121,11 @@ class TripListSerializer(serializers.ModelSerializer):
         if tip is not None:
             total += from_minor(tip.amount_minor, tip.currency)
         return str(total)
+
+    def get_cancellation_fee(self, obj):
+        if obj.cancelled_by != 'rider' or not obj.cancellation_fee_minor:
+            return None
+        return str(obj.cancellation_fee)
 
     def get_timezone(self, obj):
         from base.market_time import trip_timezone

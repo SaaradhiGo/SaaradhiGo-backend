@@ -130,3 +130,20 @@ def test_the_two_vehicle_fields_answer_different_questions():
     data = TripListSerializer(trip).data
     assert data['requested_vehicle_type'] == 'sedan'
     assert data['vehicle_info']['vehicle_number'] == 'AP16QA0090'
+
+
+def test_list_serializer_exposes_rider_cancellation_fee_only_when_charged():
+    """Round 13: "Your rides" shows a fee only when one was charged to the rider."""
+    cancelled = _status('cancelled')
+    free = _trip(status='cancelled', cancelled_by='rider')
+    assert TripListSerializer(free).data['cancellation_fee'] is None
+
+    charged = Trip.objects.get(pk=free.pk)
+    charged.cancellation_fee_minor = 5000
+    charged.save(update_fields=['cancellation_fee_minor'])
+    charged = Trip.objects.get(pk=free.pk)
+    assert charged.status_id == cancelled
+    assert Decimal(TripListSerializer(charged).data['cancellation_fee']) == Decimal('50')
+
+    charged.cancelled_by = 'driver'
+    assert TripListSerializer(charged).data['cancellation_fee'] is None

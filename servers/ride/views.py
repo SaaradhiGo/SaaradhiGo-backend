@@ -955,32 +955,30 @@ def rate_trip(request):
     }, status.HTTP_201_CREATED)
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def receipt_pdf(request, trip_id):
-    """Return a signed URL to the latest Receipt's PDF for this trip.
+def _latest_receipt_with_pdf(request, trip_id, *, driver_may=False):
+    """(receipt, None) for the trip's latest receipt with its PDF ready, else (None, error response).
 
-    Rider-only (or admin). Returns 404 if no receipt exists yet, or if
-    the receipt has no PDF (very early trips, or PDF generation
-    failed). Use /receipt/resend/ to force re-issue, which retries the
-    PDF render too.
+    The trip's rider, console staff with the trip in scope and, when driver_may, the trip's driver.
+    Anyone else gets the same answer as for a trip that does not exist.
     """
     from servers.ride.models import Receipt, Trip
     try:
-        trip = Trip.objects.get(id=trip_id)
+        trip = Trip.objects.select_related('driver_id').get(id=trip_id)
     except Trip.DoesNotExist:
-        return error_response(
+        return None, error_response(
             code='NOT_FOUND', message='Trip not found.',
             field='trip_id', issue=f'No trip {trip_id}',
             status=status.HTTP_404_NOT_FOUND,
         )
-    if not (trip.user_id_id == request.user.id or _ops_may(request.user, trip)):
+    is_rider = trip.user_id_id == request.user.id
+    is_driver = bool(driver_may and trip.driver_id_id and trip.driver_id.user_id_id == request.user.id)
+    if not (is_rider or is_driver or _ops_may(request.user, trip)):
         # 13 Nov: someone else's trip is answered exactly like a trip that does not exist.
-        return trip_not_found(trip_id)
+        return None, trip_not_found(trip_id)
     from servers.ride.receipts import _licence_block
     if _licence_block(trip):
         # 13 Dec (owner): production holds the PDF too while the licence number is blank.
-        return error_response(
+        return None, error_response(
             code='RECEIPT_HELD', message='Your receipt will be available soon. The fare is shown in the app.',
             field='trip_id', issue='receipt held: licence not configured',
             status=status.HTTP_409_CONFLICT,
@@ -991,21 +989,60 @@ def receipt_pdf(request, trip_id):
         from servers.ride.receipts import refresh_receipt_pdf
         refresh_receipt_pdf(receipt)
     if not receipt or not receipt.pdf_file:
-        return error_response(
+        return None, error_response(
             code='PDF_UNAVAILABLE',
             message='No PDF available for this trip yet. Try resending the receipt.',
             field='trip_id', issue='no pdf_file on latest Receipt',
             status=status.HTTP_404_NOT_FOUND,
         )
+    return receipt, None
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def receipt_pdf(request, trip_id):
+    """Facts about the latest receipt's PDF; the file itself comes from /receipt/file/.
+
+    24 Dec (owner): no storage (S3) link is ever sent to an app or shown to a person, so this no
+    longer returns pdf_url. Rider (or console staff) only, as before.
+    """
+    receipt, problem = _latest_receipt_with_pdf(request, trip_id)
+    if problem:
+        return problem
     return success_response(
         {
-            'trip_id': trip.id,
+            'trip_id': receipt.trip_id_id,
             'receipt_number': receipt.receipt_number,
-            'pdf_url': receipt.pdf_file.url,
             'version': receipt.version,
+            'file_path': f'/ride/trip/{receipt.trip_id_id}/receipt/file/',
         },
         status.HTTP_200_OK,
     )
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def receipt_file(request, trip_id):
+    """The latest receipt's PDF bytes, for the in-app viewer (24 Dec, owner).
+
+    The trip's rider or driver, or console staff with the trip in scope. The bytes are read from
+    storage here, so the storage location never leaves the server.
+    """
+    from django.http import HttpResponse
+    receipt, problem = _latest_receipt_with_pdf(request, trip_id, driver_may=True)
+    if problem:
+        return problem
+    receipt.pdf_file.open('rb')
+    try:
+        data = receipt.pdf_file.read()
+    finally:
+        receipt.pdf_file.close()
+    name = receipt.receipt_number.replace('/', '-') or f'receipt-{receipt.trip_id_id}'
+    response = HttpResponse(data, content_type='application/pdf')
+    response['Content-Disposition'] = f'inline; filename="{name}.pdf"'
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 @api_view(['POST'])

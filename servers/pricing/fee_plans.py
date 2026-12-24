@@ -199,6 +199,11 @@ def raises_fee(plan, day=None):
         if vt == '*':
             continue
         current = resolve(plan.country, scopes, day, vt)
+        if not _charged_now(current, vt):
+            # Round 14 (24 Dec): a class riders are not offered yet (no plan, or a plan that leaves
+            # its fee "to be decided") has no driver paying anything, so its first fee is not an
+            # increase. The editor's preview already judged it so; the approval now agrees.
+            continue
         fare = normal_trip_fare_minor(plan.country, vt) or 15000
         for n in PRESETS.values():
             new = simulate(plan, vt, n, fare)['driver_pays_day_minor']
@@ -206,6 +211,16 @@ def raises_fee(plan, day=None):
             if new > old:
                 return True
     return False
+
+
+def _charged_now(plan, vehicle_type):
+    """Does `plan` (the one in force) charge drivers of this class today? The same test as
+    `class_offered`: no plan, or a plan with no amount set for the class, charges nobody."""
+    if plan is None:
+        return False
+    if plan.plan_type == PERCENT_COMMISSION:
+        return True
+    return any(v is not None for v in plan.amounts_for(vehicle_type).values())
 
 
 def legal_cap_percent(country, state_code=''):

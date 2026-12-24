@@ -540,7 +540,8 @@ def admin_document_view(request, driver_id, key):
     the queue say what is on file and whether this operator may open it, and
     nothing more. Out of scope is 404, like every scoped read; in scope without
     `pii.view` AT THE DRIVER'S CITY is 403. The audit row is written first and
-    carries no URL; if it cannot be written the document is not opened.
+    carries no URL; if it cannot be written the document is not opened. The answer is the
+    file's bytes (`document_access.file_response`), never a URL.
     """
     from . import document_access
 
@@ -565,16 +566,14 @@ def admin_document_view(request, driver_id, key):
                               message='The document cannot be opened right now.',
                               field='general', issue='audit write failed',
                               status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    # Photos (the profile photo, vehicle photos) are public files riders see: their plain URL.
-    public = key == 'profile_photo' or key in EXTRA_VEHICLE_FILES
-    url = field.url if public else document_access.signed_url(field)
-    if url is None:
+    # The file itself, streamed (24 Dec, owner): the console never receives a storage link.
+    response = document_access.file_response(field)
+    if response is None:
         return error_response(code='DOCUMENT_UNAVAILABLE',
                               message='The document could not be opened.',
-                              field='key', issue='no signed link',
+                              field='key', issue='file unreadable',
                               status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    return success_response({'url': url, 'expires_in': document_access.url_ttl()},
-                            status.HTTP_200_OK)
+    return response
 
 
 def queue_response(request):

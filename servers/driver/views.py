@@ -1463,12 +1463,12 @@ def driver_document_view(request, ticket):
     ticket in it is signed, names this driver and this document, and expires
     in `document_access.url_ttl()` seconds, so it is the credential (an image
     widget cannot send a bearer token). It writes the audit row, then
-    redirects to a bucket URL signed for the same short time. A ticket for a
+    streams the file; no bucket URL is ever sent (24 Dec). A ticket for a
     deactivated account, another driver's file or a replaced file opens
     nothing.
     """
     from django.contrib.auth import get_user_model
-    from django.http import HttpResponseRedirect, JsonResponse
+    from django.http import JsonResponse
 
     from . import document_access
     from .models import Driver
@@ -1490,14 +1490,9 @@ def driver_document_view(request, ticket):
     if document_access.record_view(request, actor=user, driver=driver, key=column,
                                    vehicle=vehicle, via='driver_self') is None:
         return refuse(503, 'AUDIT_UNAVAILABLE')
-    url = document_access.signed_url(field)
-    if url is None:
+    response = document_access.file_response(field)
+    if response is None:
         return refuse(503, 'DOCUMENT_UNAVAILABLE')
-    response = HttpResponseRedirect(url)
-    # The redirect target is a credential for five minutes: no caching, no
-    # referrer to wherever the image is shown.
-    response['Cache-Control'] = 'no-store'
-    response['Referrer-Policy'] = 'no-referrer'
     return response
 
 

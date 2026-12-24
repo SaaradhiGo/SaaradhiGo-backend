@@ -20,8 +20,10 @@ THE RULES NOW
   * Responses carry no bucket URL. Operator responses say whether a document
     is on file and whether this operator may open it; the driver's own
     responses carry a `view link` instead of a bucket URL (below).
-  * A bucket URL is minted only when somebody opens a document, and lives
-    `url_ttl()` seconds: at most 300, whatever the environment says.
+  * Since 24 Dec 2026 (owner) no bucket URL leaves the server for a driver
+    document: the console and the driver's view link get the file's bytes,
+    streamed by the API (`file_response`), like receipts and toll photos.
+    `signed_url` remains only for the rider-facing avatar and fleet photos.
   * An operator opens a document through
     `GET /driver/admin/<id>/documents/<key>/view/`: `driver.read` in scope
     (else 404, like every scoped read) and `pii.view` AT THE DRIVER'S CITY
@@ -36,12 +38,14 @@ The shipped driver app shows its documents by loading the string in
 `license_doc` / `active_vehicle_details.rc_doc` as an image URL. A view link
 keeps that contract with no app release: it is a backend URL carrying a
 signed ticket (this driver, this document, five minutes), and opening it
-writes the audit row and redirects to a freshly signed bucket URL. Nothing in
+writes the audit row and streams the file (it used to redirect to a signed
+bucket URL). Nothing in
 the profile response can be used to fetch a file after five minutes, and
 nothing in it names the bucket.
 """
 
 import logging
+import mimetypes
 from types import SimpleNamespace
 
 from django.conf import settings
@@ -95,6 +99,38 @@ def signed_url(field):
     except Exception:  # noqa: BLE001 - a missing link beats a failed page
         logger.exception('document_url_failed')
         return None
+
+
+#: What a document is served as; anything else goes out as application/octet-stream.
+DOCUMENT_TYPES = frozenset({'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'})
+
+
+def file_response(field):
+    """The stored file's bytes as an inline, uncached response, or None if it cannot be read.
+
+    The caller has already checked who may see it and written the audit row. The bucket is
+    never named: no URL, no redirect. Shown inline, not exported as a download.
+    """
+    from django.http import HttpResponse
+
+    name = getattr(field, 'name', '') if field else ''
+    if not name:
+        return None
+    try:
+        with field.storage.open(name, 'rb') as handle:
+            body = handle.read()
+    except Exception:  # noqa: BLE001 - a missing file is a 503, never a stack trace
+        logger.exception('document_read_failed')
+        return None
+    from base.media import EXTENSION_CONTENT_TYPES
+
+    # The upload path stores a sniffed extension (base/media.py); mimetypes alone misses .webp on slim images.
+    kind = EXTENSION_CONTENT_TYPES.get(name.rsplit('.', 1)[-1].lower()) or mimetypes.guess_type(name)[0]
+    response = HttpResponse(body, content_type=kind if kind in DOCUMENT_TYPES else 'application/octet-stream')
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Referrer-Policy'] = 'no-referrer'
+    return response
 
 
 def column_for(key):

@@ -6,6 +6,7 @@ let `pii.view` held in ANY city unmask documents of another city, and no
 document view was recorded. These tests fail on that code and pass now.
 """
 
+import io
 import json
 import logging
 import time
@@ -22,6 +23,7 @@ from test_sos_support_zones_matrix import geo, operator  # noqa: F401 - fixtures
 pytestmark = pytest.mark.django_db
 
 SIGNED_HOST = 'https://private-docs.test/'
+FILE_BYTES = b'\xff\xd8\xff\xe0 a stored licence photo'
 
 
 class SigningStorage:
@@ -32,6 +34,14 @@ class SigningStorage:
 
     def __init__(self):
         self.expiries = []
+        self.opened = []
+        self.broken = False
+
+    def open(self, name, mode='rb'):
+        if self.broken:
+            raise OSError('gone')
+        self.opened.append(name)
+        return io.BytesIO(FILE_BYTES)
 
     def url(self, name, expire=None):
         self.expiries.append(expire)
@@ -65,12 +75,45 @@ class TestTtl:
         document_access.signed_url(world['review'].license_doc)
         assert storage.expiries == [300]
 
-    def test_the_operator_endpoint_says_so(self, geo, world, storage):
+    def test_the_operator_endpoint_streams_the_file_and_signs_nothing(self, geo, world, storage):
+        # 24 Dec (owner): the console gets the bytes through the API, never a storage link.
         client, _ = operator('city_ops_manager', geo)
         r = _view(client, world['review'], 'license_front')
         assert r.status_code == 200, r.content
-        assert r.json()['data']['expires_in'] <= 300
-        assert storage.expiries and all(e <= 300 for e in storage.expiries)
+        assert r.content == FILE_BYTES
+        assert r['Content-Type'] in document_access.DOCUMENT_TYPES | {'application/octet-stream'}
+        assert r['Cache-Control'] == 'private, no-store'
+        assert r['X-Content-Type-Options'] == 'nosniff'
+        assert not r.has_header('Location')
+        assert storage.expiries == []  # no URL was signed
+        assert SIGNED_HOST.encode() not in r.content
+
+    def test_a_jpeg_goes_out_as_a_jpeg_and_anything_else_as_octet_stream(self, world, storage):
+        class Field:
+            def __init__(self, name):
+                self.name, self.storage = name, storage
+        assert document_access.file_response(Field('license_docs/a.jpg'))['Content-Type'] == 'image/jpeg'
+        assert document_access.file_response(Field('license_docs/a.pdf'))['Content-Type'] == 'application/pdf'
+        assert document_access.file_response(Field('license_docs/a.webp'))['Content-Type'] == 'image/webp'
+        assert document_access.file_response(Field('license_docs/a.html'))['Content-Type'] == 'application/octet-stream'
+        assert document_access.file_response(Field('license_docs/a'))['Content-Type'] == 'application/octet-stream'
+        assert document_access.file_response(None) is None
+
+    def test_an_unreadable_file_is_503_and_names_nothing(self, geo, world, storage):
+        storage.broken = True
+        client, _ = operator('city_ops_manager', geo)
+        r = _view(client, world['review'], 'license_front')
+        assert r.status_code == 503
+        assert r.json()['error']['code'] == 'DOCUMENT_UNAVAILABLE'
+        assert SIGNED_HOST not in r.content.decode() and 'license_docs' not in r.content.decode()
+
+    def test_the_reveal_gives_the_console_path_not_a_storage_link(self, world):
+        from servers.admin_access.reveal import _document_path
+
+        driver = Driver.objects.get(pk=world['review'].pk)
+        assert _document_path(driver, 'license_doc') == f'/driver/admin/{driver.pk}/documents/license_doc/view/'
+        Driver.objects.filter(pk=driver.pk).update(license_doc_back='')
+        assert _document_path(Driver.objects.get(pk=driver.pk), 'license_doc_back') is None
 
     def test_an_unsigned_storage_gives_no_url(self, world, monkeypatch):
         class Public(SigningStorage):
@@ -175,14 +218,16 @@ class TestTheDriversOwnViewLink:
         link = client.get('/api/v1/driver/driver/profile/').json()['data']['license_doc']
         return link[link.index('/api/v1/'):]
 
-    def test_opening_it_audits_and_redirects_to_a_five_minute_url(self, world, storage):
+    def test_opening_it_audits_and_streams_the_file(self, world, storage):
         from rest_framework.test import APIClient
 
         driver = world['review']
         r = APIClient().get(self._link(driver))
-        assert r.status_code == 302
-        assert r['Location'].startswith(SIGNED_HOST)
-        assert storage.expiries == [300]
+        assert r.status_code == 200
+        assert r.content == FILE_BYTES
+        assert not r.has_header('Location')
+        assert r['Cache-Control'] == 'private, no-store'
+        assert storage.expiries == []
         row = _views(driver).get()
         assert row.actor_id == driver.user_id_id
         assert row.after['via'] == 'driver_self'

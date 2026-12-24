@@ -247,7 +247,8 @@ def test_admin_driver_detail_offers_a_link_for_every_document(
 
 
 class TestTheDocumentLinkHelper:
-    """`_document_url` decides whether an operator can open a document.
+    """`document_access.signed_url`, still used for the avatar and fleet photos (never for a
+    driver document since 24 Dec), decides whether a link can be made.
 
     It must never raise: one unbuildable link costing the whole driver page
     is a worse outcome than a missing link, and storage misconfiguration is
@@ -255,13 +256,13 @@ class TestTheDocumentLinkHelper:
     """
 
     def test_an_empty_field_has_no_link(self):
-        from servers.driver.admin_views import _document_url
+        from servers.driver.document_access import signed_url as _document_url
 
         assert _document_url(None) is None
         assert _document_url('') is None
 
     def test_a_usable_field_returns_its_url(self):
-        from servers.driver.admin_views import _document_url
+        from servers.driver.document_access import signed_url as _document_url
 
         class Storage:
             querystring_auth = True
@@ -282,7 +283,7 @@ class TestTheDocumentLinkHelper:
         assert _document_url(Field()).startswith('https://bucket.example/')
 
     def test_a_storage_failure_becomes_no_link_not_an_exception(self):
-        from servers.driver.admin_views import _document_url
+        from servers.driver.document_access import signed_url as _document_url
 
         class Storage:
             querystring_auth = True

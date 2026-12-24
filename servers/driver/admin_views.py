@@ -164,18 +164,6 @@ def _compliance_payload(driver):
     }
 
 
-def _document_url(field):
-    """A presigned link to a private document, at most 300 s, or None.
-
-    Kept for the reveal path; responses no longer embed links (AUDIT 27.78).
-    See `document_access.signed_url`.
-    """
-    from servers.driver.document_access import signed_url
-
-    return signed_url(field)
-
-
-
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, ScopedPermission('driver.read')])
 def driver_full_detail_admin(request, driver_id):

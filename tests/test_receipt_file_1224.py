@@ -111,8 +111,15 @@ def test_console_trip_detail_sends_no_storage_link(issued, auth_client_admin):
     assert receipts[0]['pdf_path'] == f'/ride/trip/{trip.id}/receipt/file/'
     assert 'pdf_url' not in receipts[0]
     _no_storage_link(r.content.decode())
-    file = admin_client.get(f'/api/v1/ride/trip/{trip.id}/receipt/file/')
+    # The PDF carries the rider's name and addresses unmasked: staff must ask to reveal it, and
+    # each opening leaves one audit row (the console export rule).
+    from servers.admin_audit.models import AdminAuditLog
+    plain = admin_client.get(f'/api/v1/ride/trip/{trip.id}/receipt/file/')
+    assert plain.status_code == 403 and plain.json()['error']['code'] == 'REVEAL_REQUIRED'
+    before = AdminAuditLog.objects.filter(action='pii_export_revealed').count()
+    file = admin_client.get(f'/api/v1/ride/trip/{trip.id}/receipt/file/?reveal=1')
     assert file.status_code == 200 and file.content.startswith(b'%PDF')
+    assert AdminAuditLog.objects.filter(action='pii_export_revealed').count() == before + 1
 
 
 @pytest.mark.django_db

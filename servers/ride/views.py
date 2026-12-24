@@ -955,11 +955,13 @@ def rate_trip(request):
     }, status.HTTP_201_CREATED)
 
 
-def _latest_receipt_with_pdf(request, trip_id, *, driver_may=False):
+def _latest_receipt_with_pdf(request, trip_id, *, file=False):
     """(receipt, None) for the trip's latest receipt with its PDF ready, else (None, error response).
 
-    The trip's rider, console staff with the trip in scope and, when driver_may, the trip's driver.
-    Anyone else gets the same answer as for a trip that does not exist.
+    The trip's rider and console staff with the trip in scope. For the file itself (file=True) also
+    the trip's driver; staff then need pii.view and ?reveal=1, with one audit row, because the PDF
+    carries the rider's name and addresses unmasked (the console export rule). Anyone else gets the
+    same answer as for a trip that does not exist.
     """
     from servers.ride.models import Receipt, Trip
     try:
@@ -971,10 +973,20 @@ def _latest_receipt_with_pdf(request, trip_id, *, driver_may=False):
             status=status.HTTP_404_NOT_FOUND,
         )
     is_rider = trip.user_id_id == request.user.id
-    is_driver = bool(driver_may and trip.driver_id_id and trip.driver_id.user_id_id == request.user.id)
+    is_driver = bool(file and trip.driver_id_id and trip.driver_id.user_id_id == request.user.id)
     if not (is_rider or is_driver or _ops_may(request.user, trip)):
         # 13 Nov: someone else's trip is answered exactly like a trip that does not exist.
         return None, trip_not_found(trip_id)
+    if file and not (is_rider or is_driver):
+        from servers.admin_access.bridge import node_of
+        from servers.admin_access.masking import exports_unmasked
+        if not exports_unmasked(request, target_type='trip', row_count=1, reason='receipt pdf',
+                                node=node_of(trip)):
+            return None, error_response(
+                code='REVEAL_REQUIRED', message='Opening a receipt shows personal data. Ask to reveal it.',
+                field='reveal', issue='staff need pii.view and ?reveal=1 for the receipt file',
+                status=status.HTTP_403_FORBIDDEN,
+            )
     from servers.ride.receipts import _licence_block
     if _licence_block(trip):
         # 13 Dec (owner): production holds the PDF too while the licence number is blank.
@@ -1025,11 +1037,11 @@ def receipt_pdf(request, trip_id):
 def receipt_file(request, trip_id):
     """The latest receipt's PDF bytes, for the in-app viewer (24 Dec, owner).
 
-    The trip's rider or driver, or console staff with the trip in scope. The bytes are read from
-    storage here, so the storage location never leaves the server.
+    The trip's rider or driver, or console staff with the trip in scope who asked to reveal it. The
+    bytes are read from storage here, so the storage location never leaves the server.
     """
     from django.http import HttpResponse
-    receipt, problem = _latest_receipt_with_pdf(request, trip_id, driver_may=True)
+    receipt, problem = _latest_receipt_with_pdf(request, trip_id, file=True)
     if problem:
         return problem
     receipt.pdf_file.open('rb')

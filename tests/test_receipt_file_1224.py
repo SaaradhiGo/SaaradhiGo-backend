@@ -123,3 +123,28 @@ def test_the_receipt_email_attaches_the_pdf_and_links_nowhere_near_storage(issue
     for content, _mime in getattr(msg, 'alternatives', []):
         _no_storage_link(content)
     assert any(a[2] == 'application/pdf' for a in msg.attachments)
+
+
+@pytest.mark.django_db
+def test_the_receipt_is_never_issued_to_the_riders_phone_number(auth_client_rider):
+    """24 Dec review: a rider with no name was "issued to" their phone number, and the trip's
+    driver can now open the PDF. The name the PDF and the invoice use falls back to "Rider"."""
+    from servers.ride.receipts import _rider_name
+    _, rider_user = auth_client_rider
+    rider_user.full_name = ''
+    rider_user.save(update_fields=['full_name'])
+    assert _rider_name(rider_user) == 'Rider'
+    rider_user.full_name = 'Ananya Reddy'
+    assert _rider_name(rider_user) == 'Ananya Reddy'
+
+
+@pytest.mark.django_db
+def test_a_driver_moved_off_the_trip_or_a_trip_without_driver_gets_404(issued):
+    trip, _, driver_client = issued
+    from servers.ride.models import Trip
+    other = get_user_model().objects.create_user(phone_number='+919000000003', role='driver')
+    Driver.objects.create(user_id=other)
+    Trip.objects.filter(pk=trip.pk).update(driver_id=other.driver)
+    assert driver_client.get(f'/api/v1/ride/trip/{trip.id}/receipt/file/').status_code == 404
+    Trip.objects.filter(pk=trip.pk).update(driver_id=None)
+    assert driver_client.get(f'/api/v1/ride/trip/{trip.id}/receipt/file/').status_code == 404

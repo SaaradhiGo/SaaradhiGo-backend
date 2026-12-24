@@ -1037,7 +1037,9 @@ def receipt_file(request, trip_id):
         data = receipt.pdf_file.read()
     finally:
         receipt.pdf_file.close()
-    name = receipt.receipt_number.replace('/', '-') or f'receipt-{receipt.trip_id_id}'
+    import re
+    # Server-made today; kept to safe characters anyway, since it goes into a header.
+    name = re.sub(r'[^A-Za-z0-9._-]', '-', receipt.receipt_number or '') or f'receipt-{receipt.trip_id_id}'
     response = HttpResponse(data, content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="{name}.pdf"'
     response['Cache-Control'] = 'private, no-store'

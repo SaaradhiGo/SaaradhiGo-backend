@@ -120,6 +120,41 @@ class TestNoticeBeforeAnIncrease:
         assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=1)
 
 
+    def test_a_first_fee_for_a_class_not_offered_yet_starts_the_next_day(self, india):
+        # Round 14 (24 Dec): the city plan leaves bike undecided and nothing above covers it, so no
+        # driver pays for bike today; its first fee is not an increase (the preview said so too).
+        DriverFeePlan.objects.all().delete()
+        daily('IN-TG-HYD', {'sedan': {'daily_pass_minor': 4900}, 'bike': {}})
+        new = self._activate(india, {'sedan': {'daily_pass_minor': 4900}, 'bike': {'daily_pass_minor': 1500}})
+        assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=1)
+
+    def test_a_first_fee_still_waits_when_another_class_goes_up(self, india):
+        DriverFeePlan.objects.all().delete()
+        daily('IN-TG-HYD', {'sedan': {'daily_pass_minor': 4900}})
+        new = self._activate(india, {'sedan': {'daily_pass_minor': 5900}, 'bike': {'daily_pass_minor': 1500}})
+        assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=7)
+
+    def test_raising_a_fee_drivers_already_pay_still_waits(self, india):
+        DriverFeePlan.objects.all().delete()
+        daily('IN-TG-HYD', {'bike': {'daily_pass_minor': 1000}})
+        new = self._activate(india, {'bike': {'daily_pass_minor': 1500}})
+        assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=7)
+
+
+    def test_raising_every_class_with_a_star_row_still_waits(self, india):
+        DriverFeePlan.objects.all().delete()
+        daily('IN-TG-HYD', {'*': {'daily_pass_minor': 4900}})
+        new = self._activate(india, {'*': {'daily_pass_minor': 5900}})
+        assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=7)
+
+    def test_dropping_a_city_row_onto_a_dearer_state_plan_still_waits(self, india):
+        DriverFeePlan.objects.all().delete()
+        daily('IN-TG', {'auto': {'daily_pass_minor': 5000}})
+        daily('IN-TG-HYD', {'auto': {'daily_pass_minor': 2000}, 'sedan': {'daily_pass_minor': 4900}}, version=1)
+        new = self._activate(india, {'sedan': {'daily_pass_minor': 4900}})
+        assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=7)
+
+
 class TestWords:
     def test_the_driver_line_for_a_daily_fee(self):
         p = DriverFeePlan(country='IN', currency='INR', plan_type='daily_pass',

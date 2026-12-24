@@ -412,7 +412,8 @@ def drivers(request):
         seen.add(key)
         d, user = e.driver, e.driver.user_id
         out.append({'id': d.id, 'ref': d.public_ref, 'name': (user.full_name or '').strip(),
-                    'photo_url': avatar_path(user), 'fleet_owner_id': e.fleet_owner_id,
+                    # An ended engagement keeps the row (history) but not the photo.
+                    'photo_url': avatar_path(user) if e.status == 'active' else None, 'fleet_owner_id': e.fleet_owner_id,
                     'engagement_id': e.id, 'engagement_type': e.type, 'engagement_status': e.status,
                     'documents': {'status': d.doc_status,
                                   'licence_expiry': d.license_expiry.isoformat() if d.license_expiry else None}})

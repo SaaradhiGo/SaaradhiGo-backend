@@ -186,7 +186,7 @@ UPLOAD_KINDS = {
     },
     "photo_pending": {
         "prefix": "driver_photos",
-        "visibility": "public",
+        "visibility": "private",  # round 14: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },
@@ -242,7 +242,7 @@ UPLOAD_KINDS = {
     },
     "avatar": {
         "prefix": "avatars",
-        "visibility": "public",
+        "visibility": "private",  # round 14: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },

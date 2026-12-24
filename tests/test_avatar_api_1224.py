@@ -190,3 +190,25 @@ class TestFleetReaders:
         row = next(x for x in r.json()['data'] if x['id'] == d.id)
         assert row['photo_url'].startswith(f'/api/v1/auth/users/{d.user_id_id}/avatar/?v=')
         _no_storage_link(r)
+
+
+class TestEndedEngagement:
+    """Review of #448: an ended engagement keeps no photo access (endpoint and fleet driver list)."""
+
+    def test_the_partner_loses_the_photo_when_the_engagement_ends(self, world, fleet, store):  # noqa: F811
+        d, e = engaged(world, fleet, 'FE')
+        _give_photo(d.user_id, store)
+        partner = _partner(world, fleet, 3)[0]
+        assert partner.get(_url(d.user_id)).status_code == 200
+        e.status = 'ended'
+        e.save(update_fields=['status'])
+        assert partner.get(_url(d.user_id)).status_code == 404
+
+    def test_the_driver_list_keeps_the_row_without_the_photo(self, world, fleet, store):  # noqa: F811
+        d, e = engaged(world, fleet, 'FF')
+        _give_photo(d.user_id, store)
+        e.status = 'ended'
+        e.save(update_fields=['status'])
+        sa, _ = operator('super_admin', world.geo)
+        row = next(x for x in sa.get('/api/v1/fleet/admin/drivers/').json()['data'] if x['id'] == d.id)
+        assert row['engagement_status'] == 'ended' and row['photo_url'] is None

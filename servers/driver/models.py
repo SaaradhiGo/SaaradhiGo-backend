@@ -121,7 +121,7 @@ class Driver(models.Model):
     # (servers.driver.requirements). Each item is reviewed in the console.
     # ------------------------------------------------------------------
     #: A new profile photo waits here until approved; riders keep seeing User.avatar meanwhile.
-    photo_pending=models.FileField(blank=True, max_length=512, null=True, storage=public_media_storage,
+    photo_pending=models.FileField(blank=True, max_length=512, null=True, storage=private_document_storage,
         upload_to=PrefixedUUIDPath('driver_photos'), validators=[validate_image_file, validate_file_size])
     #: A changed legal name waits here until approved (it must match the licence).
     name_pending=models.CharField(max_length=256,blank=True,default='')

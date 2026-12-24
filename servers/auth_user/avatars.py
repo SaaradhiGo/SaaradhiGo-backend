@@ -11,7 +11,7 @@ WHO MAY OPEN WHOSE PHOTO
   * a rider: the driver of one of their trips that is still active or was requested in the
     last RECENT_TRIP_DAYS days;
   * whoever may read a fleet (`fleet.read`: its staff at that place, its partner users): the
-    drivers that fleet engages.
+    drivers that fleet engages now (an ended engagement keeps no access).
 Anyone else gets 404, the same as "no photo", so the endpoint confirms nothing. Operators
 review a new photo through the driver documents view (`profile_photo`), which is audited.
 
@@ -75,8 +75,9 @@ def _fleet_reader(viewer, owner):
     from servers.fleet.access import may
     from servers.fleet.models import DriverEngagement
 
+    # Only a live engagement: an ended (or superseded) one keeps no access to the photo.
     engagements = (DriverEngagement.objects.select_related('fleet_owner')
-                   .filter(driver__user_id=owner).exclude(status='superseded'))
+                   .filter(driver__user_id=owner, status='active'))
     return any(may(viewer, 'fleet.read', e.fleet_owner) for e in engagements)
 
 

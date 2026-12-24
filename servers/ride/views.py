@@ -1800,6 +1800,21 @@ def _country_centre(country):
     return None
 
 
+def _search_city(location):
+    """The active city zone containing `location` ("lat,lng"), else its state zone, else None."""
+    from servers.pricing.services import zones_containing_point
+    try:
+        lat, lng = (float(x) for x in str(location).split(','))
+    except ValueError:
+        return None
+    zones = list(zones_containing_point(lat, lng))
+    for kind in ('city', 'state'):
+        for zone in zones:
+            if zone.zone_type == kind:
+                return zone
+    return None
+
+
 def _search_bias(request, countries):
     """Where to rank suggestions from, with no location (14 Nov, owner): the country chosen in
     the header (`market`), else the signed-in account's market (its phone number's country)."""
@@ -1850,6 +1865,19 @@ def proxy_geocode(request):
         if zone is not None:
             bounds = zone_bounds(zone.polygon_geojson)
             country = zone.country
+
+    # The rider's own city (owner, 24 Dec, round 14): when the caller's location sits inside an
+    # active city (else state) zone, suggestions are RESTRICTED to it, so "Inorbit Mall" typed in
+    # Hyderabad cannot offer Malad, Mumbai and Boise cannot offer other states. This replaces
+    # the 14 Nov "every country from anywhere" rule for searches that carry a location; with no
+    # location, or outside every zone, the multi-country search below still applies.
+    if not bounds and location:
+        zone = _search_city(location)
+        if zone is not None:
+            from servers.ride.maps_utils import zone_bounds
+            bounds = zone_bounds(zone.polygon_geojson)
+            if bounds:
+                country, zone_code = zone.country, zone.code
 
     if not search_text:
         return error_response(

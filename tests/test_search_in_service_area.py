@@ -59,10 +59,11 @@ def test_the_legacy_api_uses_strict_bounds():
 
 @override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='new')
 def test_an_unknown_zone_falls_back_to_the_bias():
+    # Outside every zone (mid-ocean); inside a city the rider's city restricts instead (round 14).
     with mock.patch.object(maps_utils.requests, 'post',
                            return_value=FakeResponse(NEW_AUTOCOMPLETE_OK)) as post:
         APIClient().post('/api/v1/ride/maps/geocode',
-                         {'input': 'for', 'zone': 'NOPE', 'location': '17.385,78.4867'},
+                         {'input': 'for', 'zone': 'NOPE', 'location': '10.0,65.0'},
                          format='json')
     body = post.call_args.kwargs['json']
     assert 'locationRestriction' not in body and 'locationBias' in body

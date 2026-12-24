@@ -122,7 +122,10 @@ def file_response(field):
     except Exception:  # noqa: BLE001 - a missing file is a 503, never a stack trace
         logger.exception('document_read_failed')
         return None
-    kind = mimetypes.guess_type(name)[0]
+    from base.media import EXTENSION_CONTENT_TYPES
+
+    # The upload path stores a sniffed extension (base/media.py); mimetypes alone misses .webp on slim images.
+    kind = EXTENSION_CONTENT_TYPES.get(name.rsplit('.', 1)[-1].lower()) or mimetypes.guess_type(name)[0]
     response = HttpResponse(body, content_type=kind if kind in DOCUMENT_TYPES else 'application/octet-stream')
     response['Cache-Control'] = 'private, no-store'
     response['X-Content-Type-Options'] = 'nosniff'

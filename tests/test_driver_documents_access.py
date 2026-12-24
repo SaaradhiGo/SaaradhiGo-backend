@@ -94,6 +94,7 @@ class TestTtl:
                 self.name, self.storage = name, storage
         assert document_access.file_response(Field('license_docs/a.jpg'))['Content-Type'] == 'image/jpeg'
         assert document_access.file_response(Field('license_docs/a.pdf'))['Content-Type'] == 'application/pdf'
+        assert document_access.file_response(Field('license_docs/a.webp'))['Content-Type'] == 'image/webp'
         assert document_access.file_response(Field('license_docs/a.html'))['Content-Type'] == 'application/octet-stream'
         assert document_access.file_response(Field('license_docs/a'))['Content-Type'] == 'application/octet-stream'
         assert document_access.file_response(None) is None

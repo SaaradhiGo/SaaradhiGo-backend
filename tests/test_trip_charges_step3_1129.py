@@ -271,6 +271,21 @@ class TestTollClaims:
         assert mine[0]['status_words'] == 'Not paid' and mine[0]['decision_reason'] == 'This toll was in the fare'
         assert not WalletTransaction.objects.filter(purpose='toll_claim_paid_back').exists()
 
+    def test_the_console_gets_the_receipt_photo_itself_never_a_storage_link(self, world, local_receipts):
+        """24 Dec (round 12): the photo's bytes come through the signed-in API, like trip receipts."""
+        from finance_world import operator
+
+        trip = _trip(world, 'tc5', method='online', extras=[])
+        claim_id = self._file(trip).json()['data']['id']
+        maker, _ = operator('finance', world.geo)
+        r = maker.get(f'/api/v1/driver/admin/toll-claims/{claim_id}/receipt/')
+        assert r.status_code == 200 and r['Content-Type'] == 'image/png' and r.content == PNG
+        assert 'no-store' in r['Cache-Control'] and r['X-Content-Type-Options'] == 'nosniff'
+        assert b'http' not in r.content and 'url' not in r.headers.get('Content-Type', '')
+        listed = maker.get('/api/v1/driver/admin/toll-claims/').content
+        assert b'amazonaws' not in listed and b'toll_receipts' not in listed
+        assert maker.get(f'/api/v1/driver/admin/toll-claims/{claim_id + 999}/receipt/').status_code == 404
+
     def _list(self, trip):
         from finance_world import client_for
 

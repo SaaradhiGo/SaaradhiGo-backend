@@ -11,7 +11,7 @@ paid back at settlement (`driver.utils.trip_extras_split`) and cannot be claimed
     ops     GET  /driver/admin/toll-claims/?status=
     ops     POST /driver/admin/toll-claims/<id>/send/     {reason}       maker
     ops     POST /driver/admin/toll-claims/<id>/reject/   {reason}
-    ops     GET  /driver/admin/toll-claims/<id>/receipt/  a short-lived link to the receipt
+    ops     GET  /driver/admin/toll-claims/<id>/receipt/  the receipt photo's bytes (never a storage link)
 """
 import logging
 from datetime import timedelta
@@ -176,14 +176,36 @@ def ops_toll_claims(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, ScopedPermission('finance.adjust')])
 def ops_toll_claim_receipt(request, claim_id):
+    """The receipt photo itself, streamed by the API (24 Dec): a storage link is never sent to the
+    console. The same people as before see it (`finance.adjust` in the driver's city). It is shown
+    inline, not exported as a download, so there is no reveal step."""
+    import mimetypes
+
+    from django.http import HttpResponse
+
     c, refusal = _scoped(request, claim_id)
     if refusal:
         return refusal
+    if not c.receipt:
+        return _bad('RECEIPT_UNAVAILABLE', 'The receipt could not be opened.', 'claim_id', status.HTTP_404_NOT_FOUND)
     try:
-        url = c.receipt.storage.url(c.receipt.name)
-    except Exception:  # noqa: BLE001
-        url = None
-    return success_response({'url': url}, status.HTTP_200_OK)
+        with c.receipt.open('rb') as fh:
+            body = fh.read()
+    except Exception:  # noqa: BLE001 - a missing blob is a missing receipt
+        logger.warning('toll_receipt_unreadable claim=%s', c.id, exc_info=True)
+        return _bad('RECEIPT_UNAVAILABLE', 'The receipt could not be opened.', 'claim_id', status.HTTP_404_NOT_FOUND)
+    kind = mimetypes.guess_type(c.receipt.name)[0]
+    if kind not in RECEIPT_TYPES:
+        kind = 'application/octet-stream'
+    response = HttpResponse(body, content_type=kind)
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+#: What the receipt validator accepts (base.media.validate_document_file); anything else is sent
+#: as plain bytes so a browser never runs it.
+RECEIPT_TYPES = {'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'}
 
 
 @api_view(['POST'])

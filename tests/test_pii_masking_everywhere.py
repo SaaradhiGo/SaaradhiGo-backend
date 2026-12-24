@@ -514,7 +514,7 @@ INVENTORY = {
     'api/v1/driver/admin/kyc-queue/': False,
     # The vehicle catalogue (10 Nov): makes and models, no person.
     'api/v1/driver/admin/vehicle-catalogue/': False,
-    # Toll claims (step 3, 29 Nov): the driver's name (masked by key); the receipt is a signed link.
+    # Toll claims (step 3, 29 Nov): the driver's name (masked by key); the receipt is the photo's bytes (24 Dec).
     # Counts and column names only. The download is the Board's full file by design (privacy.manage,
     # India, audited: tests/test_gig_worker_export_1214.py); swept here against a missing export.
     'api/v1/driver/admin/gig-worker-exports/': False,

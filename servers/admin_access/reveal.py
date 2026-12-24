@@ -142,12 +142,12 @@ def _account_fields(user):
     }
 
 
-def _document_url(field):
-    # The one document signer: at most 300 s, signed storage only, never
-    # logged (AUDIT 27.78). The reveal's own audit row records the open.
-    from servers.driver.document_access import signed_url
-
-    return signed_url(field)
+def _document_path(driver, column):
+    # The console API path that streams the file (24 Dec, owner): never a storage link. Opening it
+    # checks pii.view at the driver's city and writes its own audit row.
+    if not getattr(driver, column, None):
+        return None
+    return f'/driver/admin/{driver.pk}/documents/{column}/view/'
 
 
 def _bank_account(driver):
@@ -166,8 +166,8 @@ def _driver_fields(driver):
     fields.update({
         'upi_id': lambda: driver.upi_id,
         'bank_account': lambda: _bank_account(driver),
-        'license_doc_url': lambda: _document_url(driver.license_doc),
-        'license_doc_back_url': lambda: _document_url(driver.license_doc_back),
+        'license_doc_url': lambda: _document_path(driver, 'license_doc'),
+        'license_doc_back_url': lambda: _document_path(driver, 'license_doc_back'),
     })
     return fields
 

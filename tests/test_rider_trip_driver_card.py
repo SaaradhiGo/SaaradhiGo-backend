@@ -2,13 +2,12 @@
 
 Both already exist (the user's avatar, Driver.total_trips, incremented when a
 trip completes). The trip payload now carries them to the trip's own rider
-only; anyone else gets None. The photo is a short-lived signed URL or None,
-never a permanent link.
+only; anyone else gets None. The photo is the signed-in API path or None
+(24 Dec), never a storage link.
 """
 
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest import mock
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -53,11 +52,13 @@ def test_the_trips_rider_sees_the_driver_card():
     assert data['driver_photo_url'] is None
 
 
-def test_a_photo_is_a_signed_url():
-    trip, rider, _ = _trip()
-    with mock.patch('servers.driver.document_access.signed_url', return_value='https://signed.example/x?sig=1'):
-        data = TripDetailSerializer(trip, context=_as(rider)).data
-    assert data['driver_photo_url'] == 'https://signed.example/x?sig=1'
+def test_a_photo_is_the_signed_in_api_path():
+    trip, rider, du = _trip()
+    User.objects.filter(pk=du.pk).update(avatar='avatars/' + 'a' * 32 + '.png')
+    trip.refresh_from_db()
+    data = TripDetailSerializer(trip, context=_as(rider)).data
+    assert data['driver_photo_url'].startswith(f'/api/v1/auth/users/{du.pk}/avatar/?v=')
+    assert 'avatars/' not in data['driver_photo_url']
 
 
 def test_anyone_else_gets_nothing():

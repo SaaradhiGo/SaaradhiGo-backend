@@ -28,6 +28,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from base.countries import normalize_phone
 from base.encrypted import mask
 from base.media import resolve_file_input
+from servers.auth_user.avatars import avatar_path
 from base.regions import is_state, postal_problem, states
 from base.utils import error_response, success_response
 
@@ -70,24 +71,14 @@ def _address_dict(a):
             'postal_code': a.postal_code} if a else None
 
 
-def _url(field):
-    """A public photo's URL, or None: a storage hiccup never breaks the page."""
-    if not getattr(field, 'name', ''):
-        return None
-    try:
-        return field.url
-    except Exception:  # noqa: BLE001
-        logger.warning('photo url unavailable')
-        return None
-
-
-def personal_dict(driver):
+def personal_dict(driver, request=None):
     user = driver.user_id
     addresses = {a.kind: a for a in DriverAddress.objects.filter(driver=driver)}
     return {
         'full_name': user.full_name or '', 'name_pending': driver.name_pending or None,
-        'photo': _url(user.avatar),
-        'photo_pending': _url(driver.photo_pending),
+        # 24 Dec (owner): signed-in API paths, never storage links (auth_user/avatars.py).
+        'photo': avatar_path(user, request),
+        'photo_pending': avatar_path(user, request, pending=True),
         'dob': user.dob.isoformat() if getattr(user, 'dob', None) else None,
         'address': _address_dict(addresses.get('current')),
         'permanent_address': _address_dict(addresses.get('permanent')),
@@ -123,7 +114,7 @@ def driver_requirements(request):
         # 12 Nov: "We usually review within N working days" reads the city's KYC review target.
         'review_target_working_days': __import__('servers.driver.review_target', fromlist=['x']).target_days(
             driver.home_city),
-        'personal': personal_dict(driver),
+        'personal': personal_dict(driver, request),
         'identity': identity_dict(driver),
         'payout_method': payout_method_dict(driver, country),
         'states': states(country),
@@ -278,7 +269,7 @@ def driver_personal(request):
             if contacts and not user.emergency_contact:
                 user.emergency_contact = contacts[0]['phone_number']
                 user.save(update_fields=['emergency_contact'])
-    return success_response({'personal': personal_dict(driver), 'checklist': req.checklist(driver)},
+    return success_response({'personal': personal_dict(driver, request), 'checklist': req.checklist(driver)},
                             status.HTTP_200_OK)
 
 

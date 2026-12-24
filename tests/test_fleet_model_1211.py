@@ -524,21 +524,21 @@ class TestSwitchAccessAndPhotos:
 
     def test_photo_links_only_for_fleet_staff_and_that_owner(self, world, fleet, tmp_path, monkeypatch):  # noqa: F811
         photo = self._photo(world, fleet, tmp_path, monkeypatch)
-        url = f'{API}photos/{photo.id}/url/'
-        with mock.patch('servers.driver.document_access.signed_url', return_value='https://signed.example/x'):
-            sa, _ = operator('super_admin', world.geo)
-            r = sa.get(url)
-            assert r.status_code == 200 and r.json()['data']['url'] == 'https://signed.example/x'
-            assert operator('city_ops_manager', world.geo)[0].get(url).status_code == 404
-            from test_fleet_partner_cash_1212 import _partner
+        url = f'{API}photos/{photo.id}/file/'
+        sa, _ = operator('super_admin', world.geo)
+        r = sa.get(url)
+        # 24 Dec: the bytes through the API, never a storage link.
+        assert r.status_code == 200 and r.content == PNG and r['Cache-Control'] == 'private, no-store'
+        assert not r.has_header('Location')
+        assert operator('city_ops_manager', world.geo)[0].get(url).status_code == 404
+        from test_fleet_partner_cash_1212 import _partner
 
-            assert _partner(world, fleet, 1)[0].get(url).status_code == 200            # its own partner user
-            assert _partner(world, owner(name='Rival'), 2)[0].get(url).status_code == 404
-            member = make_rider('MB', '91')                           # a bare member row grants nothing now
-            FleetOwnerMember.objects.create(fleet_owner=fleet, user=member)
-            assert client_for(member).get(url).status_code in (403, 404)
+        assert _partner(world, fleet, 1)[0].get(url).status_code == 200            # its own partner user
+        assert _partner(world, owner(name='Rival'), 2)[0].get(url).status_code == 404
+        member = make_rider('MB', '91')                           # a bare member row grants nothing now
+        FleetOwnerMember.objects.create(fleet_owner=fleet, user=member)
+        assert client_for(member).get(url).status_code in (403, 404)
         assert AdminAuditLog.objects.filter(action='fleet_photo_viewed').count() == 2
-        assert not AdminAuditLog.objects.filter(after__icontains='signed.example').exists()
 
     def test_retention_deletes_old_photos_keeps_held_ones_and_the_numbers(self, world, fleet, tmp_path,
                                                                            monkeypatch):  # noqa: F811

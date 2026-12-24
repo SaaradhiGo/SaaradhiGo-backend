@@ -23,7 +23,9 @@ THE RULES NOW
   * Since 24 Dec 2026 (owner) no bucket URL leaves the server for a driver
     document: the console and the driver's view link get the file's bytes,
     streamed by the API (`file_response`), like receipts and toll photos.
-    `signed_url` remains only for the rider-facing avatar and fleet photos.
+    The same day profile photos and fleet handover photos moved to the API
+    too (servers/auth_user/avatars.py, fleet `photo_file`): nothing signs a
+    storage link for a person's file any more.
   * An operator opens a document through
     `GET /driver/admin/<id>/documents/<key>/view/`: `driver.read` in scope
     (else 404, like every scoped read) and `pii.view` AT THE DRIVER'S CITY
@@ -74,31 +76,6 @@ def url_ttl():
     except (TypeError, ValueError):
         configured = MAX_URL_TTL
     return max(30, min(configured, MAX_URL_TTL))
-
-
-def signed_url(field):
-    """A presigned GET for one stored document, valid `url_ttl()` seconds, or None.
-
-    Only a storage that can sign with an explicit expiry is used: a storage
-    without one (a public or custom-domain store) would hand out a permanent
-    URL, and None is the safer answer. Never logs the URL.
-    """
-    name = getattr(field, 'name', '') if field else ''
-    if not name:
-        return None
-    storage = getattr(field, 'storage', None)
-    if storage is None or getattr(storage, 'querystring_auth', True) is False \
-            or getattr(storage, 'custom_domain', None):
-        logger.error('document_url_refused reason=unsigned_storage')
-        return None
-    try:
-        return storage.url(name, expire=url_ttl())
-    except TypeError:
-        logger.error('document_url_refused reason=storage_cannot_expire')
-        return None
-    except Exception:  # noqa: BLE001 - a missing link beats a failed page
-        logger.exception('document_url_failed')
-        return None
 
 
 #: What a document is served as; anything else goes out as application/octet-stream.

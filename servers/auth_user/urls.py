@@ -2,6 +2,7 @@ from django.conf import settings
 from .console_prefs import console_preferences, my_theme
 from django.urls import path
 from .ws_ticket import ws_ticket
+from .avatars import avatar_view
 from .views import (
     request_otp,
     verify_phone,
@@ -43,6 +44,7 @@ urlpatterns = [
     path('ws-ticket/', ws_ticket, name='ride_ws_ticket'),
     path('update/', update_user),
     path('profile/', get_user_profile),
+    path('users/<int:user_id>/avatar/', avatar_view),
     # The sign-in number changes only with a proof from otp/verify/ for the new one.
     path('phone/change/', change_phone),
     path('bank-details/', update_bank_details),

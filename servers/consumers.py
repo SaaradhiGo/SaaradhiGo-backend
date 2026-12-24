@@ -1543,10 +1543,10 @@ def _arrival_fields(source):
 
 
 def _driver_photo_url(driver):
-    """A short-lived signed URL to the driver's photo for the rider's card, or None."""
+    """The signed-in API path to the driver's photo for the rider's card, or None."""
     try:
-        from servers.driver.document_access import signed_url
-        return signed_url(driver.user_id.avatar)
+        from servers.auth_user.avatars import avatar_path
+        return avatar_path(driver.user_id)
     except Exception:  # noqa: BLE001 - a missing photo must never break an accept
         logger.exception('driver_photo_url_failed')
         return None

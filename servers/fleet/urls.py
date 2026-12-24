@@ -6,7 +6,7 @@ urlpatterns = [
     path('shift/', views.my_shift),
     path('shift/check-out/', views.check_out),
     path('shift/check-in/', views.check_in),
-    path('photos/<int:photo_id>/url/', views.photo_url),
+    path('photos/<int:photo_id>/file/', views.photo_file),
     path('admin/owners/', views.owners),
     path('admin/vehicles/', views.vehicles),
     path('admin/vehicles/<int:vehicle_id>/approval/', views.vehicle_approval),

@@ -246,62 +246,6 @@ def test_admin_driver_detail_offers_a_link_for_every_document(
     assert not any(k.endswith('_url') for k in data['vehicles'][0])
 
 
-class TestTheDocumentLinkHelper:
-    """`document_access.signed_url`, still used for the avatar and fleet photos (never for a
-    driver document since 24 Dec), decides whether a link can be made.
-
-    It must never raise: one unbuildable link costing the whole driver page
-    is a worse outcome than a missing link, and storage misconfiguration is
-    not hypothetical here.
-    """
-
-    def test_an_empty_field_has_no_link(self):
-        from servers.driver.document_access import signed_url as _document_url
-
-        assert _document_url(None) is None
-        assert _document_url('') is None
-
-    def test_a_usable_field_returns_its_url(self):
-        from servers.driver.document_access import signed_url as _document_url
-
-        class Storage:
-            querystring_auth = True
-            custom_domain = None
-
-            def url(self, name, expire=None):
-                # Signed for five minutes at most (AUDIT 27.78).
-                assert expire is not None and expire <= 300
-                return f'https://bucket.example/{name}?X-Amz-Signature=abc'
-
-        class Field:
-            name = 'license_docs/x.jpg'
-            storage = Storage()
-
-            def __bool__(self):
-                return True
-
-        assert _document_url(Field()).startswith('https://bucket.example/')
-
-    def test_a_storage_failure_becomes_no_link_not_an_exception(self):
-        from servers.driver.document_access import signed_url as _document_url
-
-        class Storage:
-            querystring_auth = True
-            custom_domain = None
-
-            def url(self, name, expire=None):
-                raise ValueError('Invalid endpoint')
-
-        class Broken:
-            name = 'license_docs/x.jpg'
-            storage = Storage()
-
-            def __bool__(self):
-                return True
-
-        assert _document_url(Broken()) is None
-
-
 @pytest.mark.django_db
 def test_admin_detail_carries_the_same_checklist_the_driver_sees(
     auth_client_admin, auth_client_driver,

@@ -1,8 +1,8 @@
 """The pickup point decides the market (owner, 14 Nov).
 
-1. Place suggestions come from EVERY operating country (IN, US), ranked nearest the visitor:
-   their location, else the country chosen in the header (`market`), else their account's
-   market. "Boise State University" typed in Hyderabad must reach Google with both countries.
+1. With no location (or one outside every zone), place suggestions come from EVERY operating
+   country (IN, US), ranked from the country chosen in the header (`market`), else the account's
+   market. A location inside a city zone restricts to that city (round 14, owner, 24 Dec).
 2. An India account booking from Boise gets USD, miles, card only and DeepTrics LLC: the
    market, currency, units, company, payment methods and regulation all come from the pickup.
 """
@@ -62,11 +62,32 @@ def _centre(body):
 
 
 @override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='new')
-def test_a_visitor_in_hyderabad_searches_india_and_the_usa_ranked_from_where_they_are(two_markets):
-    body = _search({'location': HYDERABAD, 'market': 'IN'})
+def test_a_rider_in_hyderabad_searches_only_hyderabad(two_markets):
+    """Round 14 (owner, 24 Dec) replaces rule 1 for searches with a location: "Inorbit Mall"
+    typed in Hyderabad must not offer Inorbit Mall Malad, Mumbai."""
+    body = _search({'input': 'Inorbit Mall', 'location': HYDERABAD, 'market': 'IN'})
+    assert body['includedRegionCodes'] == ['IN']
+    box = body['locationRestriction']['rectangle']
+    assert box['low']['latitude'] == pytest.approx(17.085)
+    assert box['high']['longitude'] == pytest.approx(78.7867)
+    assert 'locationBias' not in body
+
+
+@override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='new')
+def test_a_rider_in_boise_searches_only_their_city(two_markets):
+    body = _search({'input': 'Walmart', 'location': f'{BOISE[0]},{BOISE[1]}'})
+    assert body['includedRegionCodes'] == ['US']
+    box = body['locationRestriction']['rectangle']
+    assert 42 < box['low']['latitude'] < box['high']['latitude'] < 45
+    assert -118 < box['low']['longitude'] < box['high']['longitude'] < -115
+
+
+@override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='new')
+def test_a_location_outside_every_zone_still_searches_both_countries(two_markets):
+    body = _search({'location': '19.0760,72.8777'})        # Mumbai: no zone
     assert body['includedRegionCodes'] == ['IN', 'US']
     assert 'locationRestriction' not in body
-    assert _centre(body) == (pytest.approx(17.385), pytest.approx(78.4867))
+    assert _centre(body) == (pytest.approx(19.076), pytest.approx(72.8777))
 
 
 @override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='new')
@@ -98,8 +119,17 @@ def test_an_india_account_with_india_trips_still_finds_boise(two_markets):
 def test_the_legacy_api_also_searches_both_countries(two_markets):
     with mock.patch.object(maps_utils.requests, 'get',
                            return_value=FakeResponse(LEGACY_AUTOCOMPLETE_OK)) as get:
-        APIClient().post(URL, {'input': 'Boise State', 'location': HYDERABAD}, format='json')
+        APIClient().post(URL, {'input': 'Boise State'}, format='json')
     assert get.call_args.kwargs['params']['components'] == 'country:in|country:us'
+
+
+@override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='legacy')
+def test_the_legacy_api_restricts_to_the_riders_city(two_markets):
+    with mock.patch.object(maps_utils.requests, 'get',
+                           return_value=FakeResponse(LEGACY_AUTOCOMPLETE_OK)) as get:
+        APIClient().post(URL, {'input': 'Inorbit Mall', 'location': HYDERABAD}, format='json')
+    params = get.call_args.kwargs['params']
+    assert params['components'] == 'country:in' and params['strictbounds'] == 'true'
 
 
 @override_settings(GOOGLE_MAPS_API_KEY=KEY, GOOGLE_PLACES_API_VERSION='new')

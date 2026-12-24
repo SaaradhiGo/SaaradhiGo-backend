@@ -314,12 +314,11 @@ class TripDetailSerializer(TripListSerializer):
         return {'amount': to_major_string(tip.amount_minor, tip.currency), 'currency': tip.currency} if tip else None
 
     def get_driver_photo_url(self, obj):
-        # A short-lived signed URL to the driver's own photo, or None (no photo, or the store
-        # cannot sign). Never a permanent link.
+        # The signed-in API path to the driver's photo, or None (24 Dec: never a storage link).
         if not self._party(obj):
             return None
-        from servers.driver.document_access import signed_url
-        return signed_url(obj.driver_id.user_id.avatar)
+        from servers.auth_user.avatars import avatar_path
+        return avatar_path(obj.driver_id.user_id, self.context.get('request'))
 
     def get_driver_earning(self, obj):
         request = self.context.get('request') if hasattr(self, 'context') else None

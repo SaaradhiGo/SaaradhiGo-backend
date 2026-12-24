@@ -257,10 +257,11 @@ def test_the_rider_sees_the_driver_photo_and_plate_before_pickup(idaho):
     zone, node = idaho
     d = _driver(node)
     trip = _trip(zone, d, status='accepted')
-    with mock.patch('servers.driver.document_access.signed_url', return_value='https://files.test/driver.jpg'):
-        res = _client(trip.user_id).get(f'/api/v1/ride/trip/{trip.id}/')
+    type(d.user_id).objects.filter(pk=d.user_id_id).update(avatar='avatars/' + 'd' * 32 + '.jpg')
+    res = _client(trip.user_id).get(f'/api/v1/ride/trip/{trip.id}/')
     data = res.json()['data']
-    assert data['driver_photo_url'] == 'https://files.test/driver.jpg'
+    # 24 Dec: the signed-in API path to the photo, never a storage link.
+    assert f'/api/v1/auth/users/{d.user_id_id}/avatar/?v=' in data['driver_photo_url']
     assert '7ID1234' in json.dumps(data)
 
 

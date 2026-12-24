@@ -78,8 +78,9 @@ def test_update_user_avatar_upload_replaces_old_file(auth_client_rider, storage_
     assert user.full_name == "Avatar User"
     assert user.avatar.name.startswith("avatars/")
     assert user.avatar.name != "avatars/old.png"
-    assert response.data["data"]["avatar"].startswith(f"https://public-media.test/{user.avatar.name}")
-    assert response.data["data"]["avatar"].endswith("?signature=fake")
+    # 24 Dec: the signed-in API path, never a storage link.
+    assert f"/api/v1/auth/users/{user.pk}/avatar/?v=" in response.data["data"]["avatar"]
+    assert "public-media.test" not in response.data["data"]["avatar"]
     assert "avatars/old.png" in storage_fields["public"].deleted
 
 

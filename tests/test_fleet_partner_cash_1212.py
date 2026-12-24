@@ -294,7 +294,7 @@ def test_partner_details_of_another_fleet_are_not_found(two_fleets):
     s_theirs = two_fleets['theirs'][3]
     photo = HandoverPhoto.objects.get(handover__shift=s_theirs)
     assert client.get(f'/api/v1/fleet/admin/shifts/{s_theirs.id}/').status_code == 404
-    assert client.get(f'/api/v1/fleet/photos/{photo.id}/url/').status_code == 404
+    assert client.get(f'/api/v1/fleet/photos/{photo.id}/file/').status_code == 404
     assert client.post(f'/api/v1/fleet/admin/shifts/{s_theirs.id}/cash/', {'received_minor': 1},
                        format='json').status_code == 404
 

@@ -157,7 +157,7 @@ class HandoverRecord(models.Model):
 
 
 class HandoverPhoto(models.Model):
-    """A handover or damage photo in the deployment's private bucket. Opened only by signed URL."""
+    """A handover or damage photo in the deployment's private bucket. Opened only through the API (`photo_file`)."""
     handover = models.ForeignKey(HandoverRecord, on_delete=models.CASCADE, related_name='photos')
     kind = models.CharField(max_length=10, choices=PHOTO_KINDS)
     damage_ref = models.CharField(max_length=16, blank=True, default='')

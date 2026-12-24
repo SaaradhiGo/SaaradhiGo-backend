@@ -15,6 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from base.countries import currency_for
 from base.utils import error_response, success_response
 from servers.admin_audit.services import record_admin_action
+from servers.auth_user.avatars import avatar_path
 from servers.approvals.models import REQUESTED
 from servers.approvals.service import ApprovalError
 from servers.driver.models import Driver, Vehicle, VehicleType
@@ -410,9 +411,8 @@ def drivers(request):
             continue
         seen.add(key)
         d, user = e.driver, e.driver.user_id
-        avatar = getattr(user, 'avatar', None)
         out.append({'id': d.id, 'ref': d.public_ref, 'name': (user.full_name or '').strip(),
-                    'photo_url': avatar.url if avatar else None, 'fleet_owner_id': e.fleet_owner_id,
+                    'photo_url': avatar_path(user), 'fleet_owner_id': e.fleet_owner_id,
                     'engagement_id': e.id, 'engagement_type': e.type, 'engagement_status': e.status,
                     'documents': {'status': d.doc_status,
                                   'licence_expiry': d.license_expiry.isoformat() if d.license_expiry else None}})
@@ -488,19 +488,25 @@ def fleet_toggle(request, country):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-def photo_url(request, photo_id):
-    """A short-lived signed link to one handover photo, for whoever may read that fleet (staff at its
-    place, or its partner users); anyone else gets 404. The view is audited; the URL is never logged."""
-    from .photos import may_view, signed_url
+def photo_file(request, photo_id):
+    """One handover photo's bytes, for whoever may read that fleet (staff at its place, or its partner
+    users); anyone else gets 404. 24 Dec (owner): streamed by the API like driver documents, never a
+    storage link. The view is audited first; if the row cannot be written the photo is not opened."""
+    from servers.driver.document_access import file_response
+
+    from .photos import may_view
 
     photo = get_object_or_404(HandoverPhoto.objects.select_related('handover__shift__vehicle__fleet_owner'),
                               pk=photo_id)
     if not may_view(request.user, photo):
         return _not_yours()
-    url, ttl = signed_url(photo)
-    if not url:
+    if record_admin_action(request, action='fleet_photo_viewed', target_type='fleet_photo', target_id=photo.id,
+                           after={'shift_id': photo.handover.shift_id, 'kind': photo.kind},
+                           reason='opened') is None:
+        return error_response(code='AUDIT_UNAVAILABLE', message='The photo cannot be opened right now.',
+                              field='photo', issue='audit write failed', status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    response = file_response(photo.file)
+    if response is None:
         return error_response(code='DOCUMENT_UNAVAILABLE', message='The photo cannot be opened right now.',
-                              field='photo', issue='no signed url', status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    record_admin_action(request, action='fleet_photo_viewed', target_type='fleet_photo', target_id=photo.id,
-                        after={'shift_id': photo.handover.shift_id, 'kind': photo.kind}, reason='opened')
-    return success_response({'url': url, 'expires_in': ttl}, status.HTTP_200_OK)
+                              field='photo', issue='file unreadable', status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    return response

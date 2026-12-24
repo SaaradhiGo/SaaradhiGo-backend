@@ -63,6 +63,10 @@ class UserModelSerializer(ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        if 'avatar' in data:
+            # 24 Dec (owner): the signed-in API path, never a storage link (auth_user/avatars.py).
+            from .avatars import avatar_path
+            data['avatar'] = avatar_path(instance, (self.context or {}).get('request'))
         # 12 Nov: whether a confirmation link can be emailed here at all, so the reminder never
         # says "we sent a link" where nothing can be sent (QA has no mail settings).
         if data.get('email_verified') is False and data.get('email'):

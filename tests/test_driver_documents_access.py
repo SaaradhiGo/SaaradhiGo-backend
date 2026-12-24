@@ -69,11 +69,13 @@ def _views(driver):
 
 
 class TestTtl:
-    def test_a_document_url_lives_at_most_five_minutes(self, settings, storage, world):
+    def test_a_view_ticket_lives_at_most_five_minutes(self, settings):
         settings.DOCUMENT_URL_TTL_SECONDS = 900
         assert document_access.url_ttl() == 300
-        document_access.signed_url(world['review'].license_doc)
-        assert storage.expiries == [300]
+
+    def test_nothing_signs_a_storage_link_any_more(self):
+        # 24 Dec (owner): documents, profile photos and fleet photos all stream through the API.
+        assert not hasattr(document_access, 'signed_url')
 
     def test_the_operator_endpoint_streams_the_file_and_signs_nothing(self, geo, world, storage):
         # 24 Dec (owner): the console gets the bytes through the API, never a storage link.
@@ -115,13 +117,6 @@ class TestTtl:
         Driver.objects.filter(pk=driver.pk).update(license_doc_back='')
         assert _document_path(Driver.objects.get(pk=driver.pk), 'license_doc_back') is None
 
-    def test_an_unsigned_storage_gives_no_url(self, world, monkeypatch):
-        class Public(SigningStorage):
-            querystring_auth = False
-        monkeypatch.setattr(Driver._meta.get_field('license_doc'), 'storage', Public(),
-                            raising=False)
-        assert document_access.signed_url(Driver.objects.get(pk=world['review'].pk)
-                                          .license_doc) is None
 
 
 class TestScope:

@@ -48,12 +48,6 @@ def may_view(user, photo):
     return may(user, 'fleet.read', photo.handover.shift.vehicle.fleet_owner)
 
 
-def signed_url(photo):
-    from servers.driver.document_access import signed_url as sign, url_ttl
-
-    return sign(photo.file), url_ttl()
-
-
 def retention_months(country):
     from .models import FleetPhotoRetention
 

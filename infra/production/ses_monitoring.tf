@@ -1,8 +1,8 @@
 # Email (12 Dec, Srini): both markets send through SES in Mumbai (ap-south-1); the domain identities
-# (saaradhigo.in, saaradhigo.com, DKIM, MAIL FROM) live in infra/email. This stack keeps its own
+# (saaradhigo.com, DKIM, MAIL FROM) live in infra/email. This stack keeps its own
 # configuration set; bounces and complaints go through SNS to the backend's verified webhook.
 locals {
-  email_from = { IN = "SaaradhiGo <no-reply@saaradhigo.in>", US = "SaaradhiGo <no-reply@saaradhigo.com>" }
+  email_from = { IN = "SaaradhiGo <no-reply@saaradhigo.com>", US = "SaaradhiGo <no-reply@saaradhigo.com>" }
 }
 
 resource "aws_sns_topic" "ses_events" {

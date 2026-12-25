@@ -24,7 +24,7 @@ locals {
     MSG91_FLOW_IDS          = jsonencode({ otp_in = "6b22f2f4aa64a2205f0b53a3", contact_added_in = "6b22f30c012d8998360188d2" })
     MSG91_DLT_TEMPLATE_IDS  = jsonencode({ otp_in = "1777179741890937377", contact_added_in = "1777179731725766103" })
     GRIEVANCE_OFFICER_NAME  = "Srinivas GO"
-    GRIEVANCE_OFFICER_EMAIL = "grievanceofficer@saaradhigo.in"
+    GRIEVANCE_OFFICER_EMAIL = "grievanceofficer@saaradhigo.com"
   }
   registry = "${data.aws_caller_identity.me.account_id}.dkr.ecr.${var.region}.amazonaws.com"
   log_root = "/saaradhigo/${var.market == "in" ? "production" : "production-${var.market}"}"
@@ -154,7 +154,7 @@ resource "aws_iam_role_policy" "instance" {
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
       Resource = [aws_s3_bucket.media.arn, "${aws_s3_bucket.media.arn}/*"] },
       { Effect = "Allow", Action = ["ses:SendEmail", "ses:SendRawEmail"], Resource = "*",
-      Condition = { StringLike = { "ses:FromAddress" = ["*@saaradhigo.in", "*@saaradhigo.com"] } } },
+      Condition = { StringLike = { "ses:FromAddress" = ["*@saaradhigo.com"] } } },
       { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], Resource = "*" },
     ]
   })

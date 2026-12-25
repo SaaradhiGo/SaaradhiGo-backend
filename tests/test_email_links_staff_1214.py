@@ -16,8 +16,8 @@ from base.emails.render import STAFF_KEYS, render
 from tests.notifications_support import geo  # noqa: F401 - fixture
 
 HOSTS = {
-    ('production', 'IN'): ('https://www.saaradhigo.in', 'https://admin.saaradhigo.in'),
-    ('production', 'US'): ('https://www.saaradhigo.com', 'https://admin.saaradhigo.com'),
+    ('production', 'IN'): ('https://www.saaradhigo.com', 'https://admin.saaradhigo.com'),
+    ('production', 'US'): ('https://www.us.saaradhigo.com', 'https://admin.us.saaradhigo.com'),
     ('qa', 'IN'): ('https://www.qa.saaradhigo.com', 'https://admin.qa.saaradhigo.com'),
     ('qa', 'US'): ('https://www.qa.saaradhigo.com', 'https://admin.qa.saaradhigo.com'),
 }
@@ -175,4 +175,4 @@ def test_approval_with_no_country_links_to_the_deployments_console(environment, 
                           requested_at=datetime.now(timezone.utc))
     with django_capture_on_commit_callbacks(execute=True):
         service._email_checkers(row)
-    assert sent[0]['link'] == 'https://admin.saaradhigo.com/ops/approvals'
+    assert sent[0]['link'] == 'https://admin.us.saaradhigo.com/ops/approvals'

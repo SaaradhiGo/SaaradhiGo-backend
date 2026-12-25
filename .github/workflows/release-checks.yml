@@ -1,0 +1,70 @@
+# Release checks (PROD readiness item 11): smoke, restore drill, alarms, rollback.
+# Run against QA today; production-in gets the same four once its stack exists (see
+# saaradhigo-internal-docs/docs/prod-release-checks.md). Every check prints statuses, counts,
+# commits and timings only: never row contents, subscriber addresses or secrets.
+#   smoke     read-only: health, version, markets, app-config, one fare quote, web and console pages
+#   alarms    read-only: expected alarms exist, notify a topic with a confirmed subscriber, none firing
+#   restore   the newest nightly dump restored into a scratch database beside live, compared, dropped
+#   rollback  previous backend image deployed and proven, then the current one again (QA only)
+name: release checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Environment to check (production-in is added with its stack)'
+        type: choice
+        options: [qa]
+        default: qa
+      checks:
+        description: 'all, or one of smoke, alarms, restore, rollback'
+        type: choice
+        options: [all, smoke, alarms, restore, rollback]
+        default: all
+
+permissions:
+  contents: read
+
+# shell: bash runs with pipefail, so `| tee` keeps a failing check red.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: release checks (${{ inputs.target }}, ${{ inputs.checks }})
+    if: github.ref == 'refs/heads/dev'
+    environment: qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      id-token: write
+      contents: read
+    # The rollback drill redeploys QA: never at the same time as a QA deploy.
+    concurrency:
+      group: aws-qa-backend
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      API: https://api.qa.saaradhigo.com
+      WEB: https://www.qa.saaradhigo.com
+      ADMIN: https://admin.qa.saaradhigo.com
+      CHECKS: ${{ inputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Smoke
+        if: env.CHECKS == 'all' || env.CHECKS == 'smoke'
+        run: bash infra/scripts/release-smoke.sh "$API" "$WEB" "$ADMIN" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Alarms
+        if: ${{ !cancelled() && (env.CHECKS == 'all' || env.CHECKS == 'alarms') }}
+        run: bash infra/scripts/release-alarms-check.sh "$AWS_REGION" saaradhigo-qa- instance-status,cpu,disk,memory,db-backup | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Restore drill
+        if: ${{ !cancelled() && (env.CHECKS == 'all' || env.CHECKS == 'restore') }}
+        run: bash infra/scripts/release-restore-drill.sh "$AWS_REGION" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rollback drill
+        if: ${{ !cancelled() && (env.CHECKS == 'all' || env.CHECKS == 'rollback') }}
+        run: bash infra/scripts/release-rollback-drill.sh "$AWS_REGION" "$API" | tee -a "$GITHUB_STEP_SUMMARY"

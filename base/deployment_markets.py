@@ -21,10 +21,10 @@ _QA = {'api_base': 'https://api.qa.saaradhigo.com/api/v1/', 'web': 'https://www.
 DIRECTORIES = {
     'qa': {'IN': _QA, 'US': _QA},
     'production': {
-        'IN': {'api_base': 'https://api.saaradhigo.in/api/v1/', 'web': 'https://www.saaradhigo.in',
-               'admin': 'https://admin.saaradhigo.in'},
-        'US': {'api_base': 'https://api.saaradhigo.com/api/v1/', 'web': 'https://www.saaradhigo.com',
+        'IN': {'api_base': 'https://api.saaradhigo.com/api/v1/', 'web': 'https://www.saaradhigo.com',
                'admin': 'https://admin.saaradhigo.com'},
+        'US': {'api_base': 'https://api.us.saaradhigo.com/api/v1/', 'web': 'https://www.us.saaradhigo.com',
+               'admin': 'https://admin.us.saaradhigo.com'},
     },
 }
 

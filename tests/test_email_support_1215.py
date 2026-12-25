@@ -25,7 +25,7 @@ def outbox(settings):
 @pytest.mark.django_db
 def test_rider_and_driver_emails_reply_to_the_markets_support_and_staff_emails_do_not(outbox):
     for key in CATALOG:
-        for market, expected in (('IN', 'support@saaradhigo.in'), ('US', 'support@saaradhigo.com')):
+        for market, expected in (('IN', 'support@saaradhigo.com'), ('US', 'support@saaradhigo.com')):
             send(key, to='person@example.com', country=market, facts=CATALOG[key].sample(market))
             msg = outbox[-1]
             assert msg.reply_to == ([] if key in STAFF_KEYS else [expected]), (key, market)
@@ -107,8 +107,8 @@ def test_analyst_template_has_no_phone_search():
 
 def test_round10_defaults_and_receipt_subject_in_hindi_and_telugu(settings):
     from django.conf import settings as live
-    assert live.GRIEVANCE_OFFICER_EMAIL == 'grievanceofficer@saaradhigo.in'
-    assert live.SUPPORT_EMAIL_BY_COUNTRY['IN'] == 'support@saaradhigo.in'
+    assert live.GRIEVANCE_OFFICER_EMAIL == 'grievanceofficer@saaradhigo.com'
+    assert live.SUPPORT_EMAIL_BY_COUNTRY['IN'] == 'support@saaradhigo.com'
     assert live.SUPPORT_EMAIL_BY_COUNTRY['US'] == 'support@saaradhigo.com'
     settings.GRIEVANCE_OFFICER_NAME = ''
     assert grievance_line('IN') == ''  # no name, no line

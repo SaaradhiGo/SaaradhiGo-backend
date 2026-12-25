@@ -3,7 +3,7 @@ The recipient is fixed in code, never an argument. Prints the SES message id onl
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.in'  # public
+GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.com'  # public
 SUBJECT = 'SaaradhiGo test: grievance officer mailbox'
 BODY = ('This is a delivery test of the SaaradhiGo grievance officer mailbox.\n'
         'No action is needed; it was sent once by our QA environment.\n')

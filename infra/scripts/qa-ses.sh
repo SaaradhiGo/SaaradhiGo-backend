@@ -4,7 +4,7 @@
 set -euo pipefail
 TASK="$1"
 REGION="$2"
-DOMAINS=(qa.saaradhigo.com saaradhigo.in saaradhigo.com)
+DOMAINS=(qa.saaradhigo.com saaradhigo.com)
 
 status() {
   aws sesv2 get-account --region "$REGION" --query \

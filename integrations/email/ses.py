@@ -134,7 +134,7 @@ class SesEmail(Provider):
         return []
 
 
-GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.in'  # public: the one address that may be logged in full
+GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.com'  # public: the one address that may be logged in full
 
 
 def _log_event(event, message_id, inner):

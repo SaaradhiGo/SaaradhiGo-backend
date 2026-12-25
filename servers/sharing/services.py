@@ -73,7 +73,7 @@ def share_base_url():
 
 
 #: The only link base registered on DLT; India texts carry it fixed, so only the India stack sends them.
-INDIA_LINK_BASE = 'https://www.saaradhigo.in'
+INDIA_LINK_BASE = 'https://www.saaradhigo.com'
 
 
 def share_url(share):

@@ -1,14 +1,15 @@
 # Everything Srini adds at GoDaddy comes from here (CI prints it in the run summary).
 output "dns_records_for_godaddy" {
-  description = "Records to add in the DNS of this market's domain (saaradhigo.in or saaradhigo.com)."
+  description = "Records to add in the DNS of this market's domain (saaradhigo.com for India, us.saaradhigo.com for the USA)."
   value = concat(
     [
-      { type = "CNAME", name = "www", value = aws_lb.main.dns_name, why = "the website" },
-      { type = "CNAME", name = "api", value = aws_lb.main.dns_name, why = "the API and the apps" },
-      { type = "CNAME", name = "admin", value = aws_lb.main.dns_name, why = "the operations console" },
+      # Names are relative to the GoDaddy zone saaradhigo.com ("www" for India, "www.us" for the USA).
+      { type = "CNAME", name = trimsuffix(local.www_host, ".saaradhigo.com"), value = aws_lb.main.dns_name, why = "the website" },
+      { type = "CNAME", name = trimsuffix(local.api_host, ".saaradhigo.com"), value = aws_lb.main.dns_name, why = "the API and the apps" },
+      { type = "CNAME", name = trimsuffix(local.admin_host, ".saaradhigo.com"), value = aws_lb.main.dns_name, why = "the operations console" },
     ],
     [for o in aws_acm_certificate.main.domain_validation_options : {
-      type  = o.resource_record_type, name = trimsuffix(o.resource_record_name, ".${local.domain}."),
+      type  = o.resource_record_type, name = trimsuffix(o.resource_record_name, ".saaradhigo.com."),
       value = o.resource_record_value, why = "TLS certificate validation (${o.domain_name})"
     }],
     # Email (DKIM, MAIL FROM, DMARC) records come from infra/email for every domain.

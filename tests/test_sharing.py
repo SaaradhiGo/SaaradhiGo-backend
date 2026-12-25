@@ -271,7 +271,7 @@ def test_auto_share_is_retired_but_old_apps_still_get_an_answer(rider):
 
 def test_sos_sends_every_contact_the_link(rider, auth_client_driver, settings):
     settings.PLATFORM_BRAND_NAME = 'SaaradhiGo'
-    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.in'
+    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.com'
     client, user = rider
     _add(client, 'Ravi', '9876543210')
     _add(client, 'Meena', '9876543211')
@@ -287,7 +287,7 @@ def test_sos_sends_every_contact_the_link(rider, auth_client_driver, settings):
         assert services.on_sos(trip, user) == 2
     token = TripShare.objects.get(trip=trip).token
     assert texts == [f'Asha pressed SOS during a SaaradhiGo trip. Track the trip: '
-                     f'https://www.saaradhigo.in/t/{token} . If you think they are in danger, call 112.'] * 2
+                     f'https://www.saaradhigo.com/t/{token} . If you think they are in danger, call 112.'] * 2
     assert ContactSms.objects.filter(kind='sos').count() == 2
 
 
@@ -323,7 +323,7 @@ def test_area_of():
 
 
 def test_an_india_contact_gets_the_dlt_text_with_the_fixed_link(rider, auth_client_driver, settings):
-    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.in'
+    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.com'
     client, user = rider
     _add(client)
     trip = _trip(user, auth_client_driver[1], 'accepted')
@@ -332,7 +332,7 @@ def test_an_india_contact_gets_the_dlt_text_with_the_fixed_link(rider, auth_clie
     kind, values = send.call_args.kwargs['template']
     token = TripShare.objects.get(trip=trip).token
     assert kind == 'sos_contact_in' and values == {'name': 'Asha', 'token': token}
-    assert f'https://www.saaradhigo.in/t/{token} ' in send.call_args.args[3]
+    assert f'https://www.saaradhigo.com/t/{token} ' in send.call_args.args[3]
 
 
 def test_every_dlt_template_keeps_to_two_short_variables():
@@ -365,7 +365,7 @@ def test_off_the_india_stack_every_contact_gets_the_full_link(rider, auth_client
 
 
 def test_india_stack_sends_each_contact_its_own_variant(rider, auth_client_driver, settings):
-    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.in'
+    settings.TRIP_SHARE_BASE_URL = 'https://www.saaradhigo.com'
     client, user = rider
     _add(client, 'Ravi', '9876543210')
     TrustedContact.objects.create(rider=user, name='Sam', phone='+12085550123')   # not via the API: market rule

@@ -1,5 +1,5 @@
 """Links in emails point at the recipient's market host (base/deployment_markets.py): India
-www/admin.saaradhigo.in, US www/admin.saaradhigo.com, QA www/admin.qa.saaradhigo.com for both.
+www/admin.saaradhigo.com, US www/admin.us.saaradhigo.com, QA www/admin.qa.saaradhigo.com for both.
 A single-market deployment (DEPLOY_MARKET, or one DEPLOYMENT_MARKETS) always links to its own host:
 its tokens exist only in its database. With no directory (local, tests) links use FRONTEND_URL."""
 

@@ -451,6 +451,11 @@ jobs:
           EMAIL_ENABLED="${{ vars.QA_EMAIL_ENABLED == 'true' }}"
           if [ "$EMAIL_ENABLED" = "true" ]; then
             terraform -chdir=infra/email init -input=false "${BACKEND[@]}" -backend-config=key=email/terraform.tfstate
+            # Round 17: saaradhigo.in was never ours. Forget its identity (prevent_destroy) instead of failing the
+            # apply; the unverified identity stays in SES until someone with SES delete rights removes it.
+            for a in 'aws_sesv2_email_identity_mail_from_attributes.domain["saaradhigo.in"]' 'aws_sesv2_email_identity.domain["saaradhigo.in"]'; do
+              if terraform -chdir=infra/email state list | grep -qxF "$a"; then terraform -chdir=infra/email state rm "$a"; fi
+            done
             terraform -chdir=infra/email apply -input=false -auto-approve
             {
               echo "### Email DNS records for GoDaddy (zone, type, host, value)"
@@ -673,7 +678,7 @@ jobs:
           }
           smoke() {
             [ "$SMOKE" != "true" ] && return 0
-            for _ in 1 2 3 4 5; do curl -fsS --max-time 10 https://api.saaradhigo.in/healthz && return 0; sleep 15; done
+            for _ in 1 2 3 4 5; do curl -fsS --max-time 10 https://api.saaradhigo.com/healthz && return 0; sleep 15; done
             return 1
           }
           if rollout "$IMAGE" && smoke; then

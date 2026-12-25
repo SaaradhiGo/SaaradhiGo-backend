@@ -5,7 +5,7 @@
 #   usage: qa-grievance-mail-test.sh <region>
 set -euo pipefail
 REGION="$1"
-ADDRESS="grievanceofficer@saaradhigo.in"  # public; the same constant as the command
+ADDRESS="grievanceofficer@saaradhigo.com"  # public; the same constant as the command
 id=$(aws ec2 describe-instances --region "$REGION" \
   --filters Name=tag:Name,Values=saaradhigo-qa-server Name=instance-state-name,Values=running \
   --query 'Reservations[0].Instances[0].InstanceId' --output text)

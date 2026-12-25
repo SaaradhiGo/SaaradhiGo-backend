@@ -5,10 +5,14 @@ variable "dmarc_report_address" {
 }
 
 locals {
-  # QA sends from qa.saaradhigo.com; production India from saaradhigo.in, the US from saaradhigo.com.
-  domains = toset(["qa.saaradhigo.com", "saaradhigo.in", "saaradhigo.com"])
-  # DMARC sits on each organisational domain; qa.saaradhigo.com inherits saaradhigo.com's.
-  dmarc_domains = toset(["saaradhigo.in", "saaradhigo.com"])
+  # QA sends from qa.saaradhigo.com; production (India and the US) from saaradhigo.com.
+  # Round 17: saaradhigo.in was never ours and is gone from here. If the next apply still holds its
+  # identity in state, run `terraform state rm 'aws_sesv2_email_identity.domain["saaradhigo.in"]'
+  # 'aws_sesv2_email_identity_mail_from_attributes.domain["saaradhigo.in"]'` first (prevent_destroy),
+  # then delete the unverified identity in the SES console.
+  domains = toset(["qa.saaradhigo.com", "saaradhigo.com"])
+  # DMARC sits on the organisational domain; qa.saaradhigo.com inherits saaradhigo.com's.
+  dmarc_domains = toset(["saaradhigo.com"])
   report_domain = split("@", var.dmarc_report_address)[1]
 }
 

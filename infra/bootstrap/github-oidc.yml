@@ -424,13 +424,12 @@ Resources:
                     aws:RequestedRegion: [ap-south-1]
               - Sid: EmailIdentitiesInMumbai
                 # 12 Dec (Srini): one SES account in ap-south-1 for QA, India and the US. The QA job
-                # creates the three domain identities (infra/email) but never deletes, re-keys or shares them.
+                # creates the two domain identities (infra/email) but never deletes, re-keys or shares them.
                 Effect: Allow
                 Action: [ses:CreateEmailIdentity, ses:GetEmailIdentity, ses:PutEmailIdentityMailFromAttributes,
                          ses:TagResource, ses:UntagResource, ses:ListTagsForResource]
                 Resource:
                   - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/qa.saaradhigo.com
-                  - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/saaradhigo.in
                   - !Sub arn:aws:ses:ap-south-1:${AWS::AccountId}:identity/saaradhigo.com
               - Sid: QaEmailConfigurationSetOnly
                 Effect: Allow

@@ -58,7 +58,7 @@ resource "aws_ssm_parameter" "backend" {
 
     # 16 Dec (owner): interim grievance officer, printed on India receipts and driver emails.
     GRIEVANCE_OFFICER_NAME  = "Srinivas GO"
-    GRIEVANCE_OFFICER_EMAIL = "grievanceofficer@saaradhigo.in"
+    GRIEVANCE_OFFICER_EMAIL = "grievanceofficer@saaradhigo.com"
 
     # MSG91 only, never SNS (owner ruling, 14 Dec). Without MSG91 keys QA texts no India number.
     # Real US texts start only when the owner approves, by setting {"US":"twilio"}.

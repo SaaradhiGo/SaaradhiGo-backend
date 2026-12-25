@@ -61,6 +61,25 @@ class TestFeePlanEdit:
         _, r = _edit(india, 1200, effective_from=tomorrow)
         assert r.status_code == 400 and error_code(r) == 'NOTICE_PERIOD'
 
+    def test_a_cut_asked_for_today_starts_today(self, india):
+        today = fee_plans.local_day('IN')
+        _, r = _edit(india, 800, effective_from=today.isoformat())
+        assert r.status_code == 202, r.content[:300]
+        chk, _ = checker()
+        req_id = body_of(r)['approval_request']['id']
+        assert approve_request(chk, req_id).status_code == 200
+        new = DriverFeePlan.objects.get(pk=ApprovalRequest.objects.get(pk=req_id).payload['plan_id'])
+        assert new.effective_from == today
+        assert fee_plans.resolve('IN', fee_plans.scope_codes_of_zone(india.hyd), today, 'sedan').pk == new.pk
+
+    def test_an_increase_asked_for_today_is_refused(self, india):
+        _, r = _edit(india, 1200, effective_from=fee_plans.local_day('IN').isoformat())
+        assert r.status_code == 400 and error_code(r) == 'NOTICE_PERIOD'
+
+    def test_yesterday_is_refused_even_for_a_cut(self, india):
+        _, r = _edit(india, 800, effective_from=(fee_plans.local_day('IN') - timedelta(days=1)).isoformat())
+        assert r.status_code == 400 and error_code(r) == 'NOTICE_PERIOD'
+
     def test_send_back_and_withdraw_return_it_to_a_draft_the_editor_can_resend(self, india):
         maker, r = _edit(india, 800)
         req_id = body_of(r)['approval_request']['id']

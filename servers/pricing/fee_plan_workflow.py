@@ -165,7 +165,8 @@ def execute(request_row):
             raise registry.ExecutionRefused('BREAKS_LEGAL_SHARE', f'Breaks the legal share for {", ".join(bad)}.')
         today = fee_plans.local_day(plan.country)
         start = today + timedelta(days=1)
-        if fee_plans.raises_fee(plan, today):
+        raises = fee_plans.raises_fee(plan, today)
+        if raises:
             # An increase: drivers get the notice period first (22 Nov, the existing 7-day rule).
             from servers.pricing.commission import notice_days
 
@@ -173,7 +174,9 @@ def execute(request_row):
         if p.get('requested_from'):
             from datetime import date
 
-            start = max(start, date.fromisoformat(p['requested_from']))
+            asked = date.fromisoformat(p['requested_from'])
+            # Asked for today and still raising nothing at approval: it starts today (owner, 24 Dec).
+            start = today if (asked == today and not raises) else max(start, asked)
         for old in DriverFeePlan.objects.select_for_update().filter(
                 country=plan.country, scope_code=plan.scope_code, status=ACTIVE):
             old.status, old.effective_to = ARCHIVED, start

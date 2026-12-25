@@ -128,6 +128,27 @@ class TestNoticeBeforeAnIncrease:
         new = self._activate(india, {'sedan': {'daily_pass_minor': 4900}, 'bike': {'daily_pass_minor': 1500}})
         assert new.effective_from == fee_plans.local_day('IN') + timedelta(days=1)
 
+    def test_a_first_fee_asked_for_today_starts_today_but_a_raise_never_does(self, india):
+        from servers.pricing import fee_plan_workflow
+        from servers.pricing.fee_plan_models import PENDING_APPROVAL
+
+        def pending(amounts, version):
+            p = daily('IN-TG-HYD', amounts, version=version)
+            DriverFeePlan.objects.filter(pk=p.pk).update(status=PENDING_APPROVAL, effective_from=None)
+            return p
+
+        DriverFeePlan.objects.all().delete()
+        daily('IN-TG-HYD', {'sedan': {'daily_pass_minor': 4900}, 'bike': {}})
+        today = fee_plans.local_day('IN')
+        first = pending({'sedan': {'daily_pass_minor': 4900}, 'bike': {'daily_pass_minor': 900}}, 2)
+        req = type('R', (), {'payload': {'plan_id': first.id, 'requested_from': today.isoformat()},
+                             'id': None, 'decision_reason': 'ok', 'request_reason': 'ok'})()
+        assert fee_plan_workflow.execute(req)['effective_from'] == today.isoformat()
+        # A raise asked for today (the preview refuses it; here the stored request is replayed) waits.
+        up = pending({'sedan': {'daily_pass_minor': 5900}, 'bike': {'daily_pass_minor': 900}}, 3)
+        req.payload = {'plan_id': up.id, 'requested_from': today.isoformat()}
+        assert fee_plan_workflow.execute(req)['effective_from'] == (today + timedelta(days=7)).isoformat()
+
     def test_a_first_fee_still_waits_when_another_class_goes_up(self, india):
         DriverFeePlan.objects.all().delete()
         daily('IN-TG-HYD', {'sedan': {'daily_pass_minor': 4900}})

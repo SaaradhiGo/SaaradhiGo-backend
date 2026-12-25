@@ -192,25 +192,25 @@ UPLOAD_KINDS = {
     },
     "photo_back": {
         "prefix": "vehicle_pics",
-        "visibility": "public",
+        "visibility": "private",  # round 15: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },
     "photo_left": {
         "prefix": "vehicle_pics",
-        "visibility": "public",
+        "visibility": "private",  # round 15: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },
     "photo_right": {
         "prefix": "vehicle_pics",
-        "visibility": "public",
+        "visibility": "private",  # round 15: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },
     "photo_interior": {
         "prefix": "vehicle_pics",
-        "visibility": "public",
+        "visibility": "private",  # round 15: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },
@@ -248,7 +248,7 @@ UPLOAD_KINDS = {
     },
     "vehicle_pic": {
         "prefix": "vehicle_pics",
-        "visibility": "public",
+        "visibility": "private",  # round 15: served only through the API
         "types": ALLOWED_IMAGE_TYPES,
         "file_validator": validate_image_file,
     },

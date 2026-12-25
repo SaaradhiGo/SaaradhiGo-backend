@@ -308,6 +308,9 @@ def anonymise_user(user, *, reason, reference, actor=None, actor_label='',
             if getattr(user, name, None) not in (None, ''):
                 cleared.append(name)
             setattr(user, name, None)
+        # Review of round 14: a public copy left by an unfinished move goes too (photo_storage.py).
+        from servers.auth_user.photo_storage import delete_public_leftover
+        delete_public_leftover(getattr(user.avatar, 'name', '') if user.avatar else '')
         if _clear_file(user, 'avatar', failures):
             cleared.append('avatar')
         user.set_unusable_password()

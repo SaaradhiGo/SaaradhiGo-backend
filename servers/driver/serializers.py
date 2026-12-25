@@ -7,6 +7,8 @@ from base.serializer_fields import MoneyField
 from base.serializer_fields import DocumentLinkField, DocumentOnFileField, S3UploadKeyField
 from django.utils import timezone
 
+from .vehicle_photos import VehiclePhotoField
+
 
 class VehicleTypeSerializer(serializers.ModelSerializer):
     class Meta:
@@ -20,14 +22,19 @@ class VehicleSerializer(serializers.ModelSerializer):
     )
     # KYC documents: a five-minute audited view link in the driver's own
     # detail responses, None everywhere else -- never a bucket URL, and
-    # never a link in a list (AUDIT 27.78). `vehicle_pic` is a public photo
-    # and keeps its plain URL.
+    # never a link in a list (AUDIT 27.78). The five vehicle photos (round 15)
+    # are their signed-in API path, never a storage link (vehicle_photos.py).
     rc_doc = DocumentLinkField()
     permit_doc = DocumentLinkField()
     insurance_doc = DocumentLinkField()
     fitness_doc = DocumentLinkField()
     puc_doc = DocumentLinkField()
     inspection_doc = DocumentLinkField()
+    vehicle_pic = VehiclePhotoField()
+    photo_back = VehiclePhotoField()
+    photo_left = VehiclePhotoField()
+    photo_right = VehiclePhotoField()
+    photo_interior = VehiclePhotoField()
 
     class Meta:
         model = Vehicle

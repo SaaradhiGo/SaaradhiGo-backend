@@ -15,7 +15,18 @@ def move_photos(apps, schema_editor):
     print(f'\n  profile photos to private storage: {counts}')
 
 
+def move_photos_back(apps, schema_editor):
+    """Reverse (review of round 14): copy the photos back to public storage, so a rollback of the
+    AlterFields does not leave rows pointing at a store that no longer holds the file."""
+    from servers.auth_user.photo_storage import run
+
+    counts = run(apps.get_model, back=True)
+    print(f'\n  profile photos back to public storage: {counts}')
+
+
 class Migration(migrations.Migration):
+    # Object-store copies are not transactional; one slow copy must not hold a DB transaction open.
+    atomic = False
 
     dependencies = [
         ('driver', '0060_telangana_decisions'),
@@ -28,5 +39,5 @@ class Migration(migrations.Migration):
             name='photo_pending',
             field=models.FileField(blank=True, max_length=512, null=True, storage=base.storage_backends.private_document_storage, upload_to=base.media.PrefixedUUIDPath('driver_photos'), validators=[base.media.validate_image_file, base.media.validate_file_size]),
         ),
-        migrations.RunPython(move_photos, migrations.RunPython.noop, elidable=True),
+        migrations.RunPython(move_photos, move_photos_back, elidable=True),
     ]

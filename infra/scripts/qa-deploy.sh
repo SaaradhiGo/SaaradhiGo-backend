@@ -10,10 +10,12 @@ if [ "$ID" = "None" ] || [ -z "$ID" ]; then
   echo "::error::No running QA server (apply infra/qa first)"
   exit 1
 fi
-# After the deploy: prune images, keeping what runs plus one rollback per repository (qa-prune-images.sh).
+# After the deploy: re-run the photo move (photos written by old containers during the deploy window;
+# idempotent, never fails the deploy), then prune images, keeping what runs plus one rollback per repository (qa-prune-images.sh).
 PARAMS=$(jq -n --rawfile prune "$(dirname "$0")/qa-prune-images.sh" '{commands: ["set -e",
   "/opt/saaradhigo/deploy.sh", "cd /opt/saaradhigo",
   "if [ -f .env ]; then docker compose run --rm --no-deps backend python manage.py sync_role_permissions; fi",
+  "if [ -f .env ]; then docker compose run --rm --no-deps backend python manage.py move_photos_private || echo move_photos_private failed, re-run the qa-ops task; fi",
   $prune]}')
 CMD=$(aws ssm send-command --region "$REGION" --instance-ids "$ID" --document-name AWS-RunShellScript \
   --parameters "$PARAMS" \

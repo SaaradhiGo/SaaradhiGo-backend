@@ -1,5 +1,5 @@
 from . import (catalogue_views, earnings_history_views, gig_board_notice_views, gig_export_views, profile_views,
-               toll_claims)
+               toll_claims, vehicle_photos)
 from django.urls import path
 from .views import (
     driver_earnings, driver_earnings_summary, driver_earnings_daily, driver_fee_plan, driver_earnings_period,
@@ -67,6 +67,8 @@ urlpatterns = [
     path('vehicles/add/', create_vehicle),
     path('vehicles/<int:vehicle_id>/', update_vehicle),
     path('vehicles/<int:vehicle_id>/delete/', delete_vehicle),
+    # Round 15: a vehicle photo's bytes, signed-in only (vehicle_photos.py).
+    path('vehicles/<int:vehicle_id>/photos/<str:side>/', vehicle_photos.vehicle_photo_view),
 
     # Admin URLs
     # Step 3 (29 Nov): toll claims.

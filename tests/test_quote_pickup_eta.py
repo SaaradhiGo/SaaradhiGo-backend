@@ -75,6 +75,13 @@ class _Geo:
     def exists(self, key):
         return key.rsplit(':', 1)[-1] in self.alive
 
+    def get(self, key):
+        return getattr(self, 'cache', {}).get(key)
+
+    def zrem(self, key, member):
+        self.removed = getattr(self, 'removed', []) + [(key, member)]
+        return 1
+
     def scan_iter(self, match=None, count=None):
         return iter(['drivers:geo:bike'])
 
@@ -95,3 +102,23 @@ def test_only_stale_entries_still_mean_no_driver(monkeypatch):
 
     monkeypatch.setattr(redis_client, 'redis_client', _Geo([('driver:9', '0.0', (78.3772, 17.4435))], alive=set()))
     assert pickup_eta(17.4435, 78.3772, 'bike') == (None, False)
+
+
+def test_a_driver_who_switched_vehicles_is_not_offered_under_the_old_class(monkeypatch):
+    """Round 16: driver 7 moved from Auto to Bike while online; the Auto index still held them."""
+    from servers import redis_client
+
+    geo = _Geo([('driver:7:auto', '600.0', (78.3800, 17.4470))], alive={'7'})
+    monkeypatch.setattr(redis_client, 'redis_client', geo)
+    # The cache only: a database read here was a query per driver per wave.
+    monkeypatch.setattr(redis_client, 'get_driver_vehicle_type', lambda *a, **k: pytest.fail('no DB read'))
+    geo.cache = {'driver:vehicle_type:7': 'bike'}
+    assert pickup_eta(17.4435, 78.3772, 'auto') == (None, False)
+    assert geo.removed == [('drivers:geo:auto', 'driver:7:auto')]
+
+    geo.cache = {'driver:vehicle_type:7': 'auto'}
+    assert pickup_eta(17.4435, 78.3772, 'auto') == (2, True)
+
+    # A cache miss keeps the entry; the driver's next ping fills the cache again.
+    geo.cache = {}
+    assert pickup_eta(17.4435, 78.3772, 'auto') == (2, True)

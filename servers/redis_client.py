@@ -786,9 +786,22 @@ def nearby_drivers(lng, lat, radius=5000, count=50, vehicle_type=None):
         live = []
         for entry in drivers:
             member = entry[0] if isinstance(entry, (list, tuple)) else entry
-            driver_id = member.split(':')[1] if ':' in member else member
-            if redis_client.exists(f'{HEARTBEAT_PREFIX}{driver_id}'):
-                live.append(entry)
+            parts = member.split(':')
+            driver_id = parts[1] if len(parts) > 1 else member
+            if not redis_client.exists(f'{HEARTBEAT_PREFIX}{driver_id}'):
+                continue
+            # A driver who switched vehicles keeps a heartbeat, so the old class's entry looked
+            # live until a sweep: an Auto rider saw a driver now on a Bike (round 16). Skip it and
+            # drop it; the driver's next ping indexes them under the class they drive now.
+            # The cache only, never the database: a miss here was a query per driver per wave.
+            # Every ping re-fills the cache and a vehicle switch clears it, so a miss is rare
+            # and keeps the entry.
+            if vehicle_type and len(parts) > 2:
+                current = redis_client.get(f'{VEHICLE_TYPE_PREFIX}{driver_id}')
+                if current and current != '-' and current != parts[2]:
+                    redis_client.zrem(geo_key_for(parts[2]), member)
+                    continue
+            live.append(entry)
 
         if len(keys) > 1:
             # Multi-key union is not distance-sorted; restore ASC by distance.

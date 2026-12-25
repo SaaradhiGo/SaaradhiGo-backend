@@ -1,7 +1,7 @@
 from django.db import models
 from django.contrib.auth import get_user_model
 from base.media import PrefixedUUIDPath, validate_document_file, validate_file_size, validate_image_file
-from base.storage_backends import encrypted_private_storage, private_document_storage, public_media_storage
+from base.storage_backends import encrypted_private_storage, private_document_storage
 from base.currency_stamp import CurrencyStampedModel
 from base.money import MinorUnitsAmount
 from base.db_indexes import PatternPrefixIndex
@@ -357,19 +357,20 @@ class Vehicle(models.Model):
         blank=True,
         max_length=512,
         null=True,
-        storage=public_media_storage,
+        storage=private_document_storage,
         upload_to=PrefixedUUIDPath('vehicle_pics'),
         validators=[validate_image_file, validate_file_size],
     )
 
-    # Vehicle photos (10 Nov): `vehicle_pic` is the front; these are the other four views.
-    photo_back = models.FileField(blank=True, max_length=512, null=True, storage=public_media_storage,
+    # Vehicle photos (10 Nov): `vehicle_pic` is the front; these are the other four views. Round 15: all
+    # five live in the private bucket, served only by the signed-in API (servers/driver/vehicle_photos.py).
+    photo_back = models.FileField(blank=True, max_length=512, null=True, storage=private_document_storage,
         upload_to=PrefixedUUIDPath('vehicle_pics'), validators=[validate_image_file, validate_file_size])
-    photo_left = models.FileField(blank=True, max_length=512, null=True, storage=public_media_storage,
+    photo_left = models.FileField(blank=True, max_length=512, null=True, storage=private_document_storage,
         upload_to=PrefixedUUIDPath('vehicle_pics'), validators=[validate_image_file, validate_file_size])
-    photo_right = models.FileField(blank=True, max_length=512, null=True, storage=public_media_storage,
+    photo_right = models.FileField(blank=True, max_length=512, null=True, storage=private_document_storage,
         upload_to=PrefixedUUIDPath('vehicle_pics'), validators=[validate_image_file, validate_file_size])
-    photo_interior = models.FileField(blank=True, max_length=512, null=True, storage=public_media_storage,
+    photo_interior = models.FileField(blank=True, max_length=512, null=True, storage=private_document_storage,
         upload_to=PrefixedUUIDPath('vehicle_pics'), validators=[validate_image_file, validate_file_size])
     #: When each file column last changed, `{column: iso}` (see Driver.file_times).
     file_times = models.JSONField(default=dict, blank=True)

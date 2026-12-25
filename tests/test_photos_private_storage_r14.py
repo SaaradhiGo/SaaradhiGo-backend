@@ -123,3 +123,21 @@ def test_s3_stores_are_one_place_without_a_private_bucket(settings):
     assert photo_storage.same_place(public_media_storage(), private_document_storage())
     settings.AWS_S3_PRIVATE_BUCKET_NAME = 'private-bucket'
     assert not photo_storage.same_place(public_media_storage(), private_document_storage())
+
+
+def test_a_private_copy_of_another_size_keeps_the_public_one(stores):
+    """Owner, 25 Dec: never delete a photo unless the private copy is confirmed."""
+    public, private = stores
+    name = 'vehicle_pics/' + 'd' * 32 + '.png'
+    public.save(name, ContentFile(PNG))
+    private.save(name, ContentFile(PNG[:4]))
+    assert photo_storage.move_to_private([name], public, private)['failed'] == 1
+    assert public.exists(name)
+
+
+def test_a_copy_that_lands_short_keeps_the_public_one(stores, monkeypatch):
+    public, private = stores
+    name = public.save('vehicle_pics/' + 'e' * 32 + '.png', ContentFile(PNG))
+    monkeypatch.setattr(private, 'size', lambda n: 3)
+    assert photo_storage.move_to_private([name], public, private)['failed'] == 1
+    assert public.exists(name)

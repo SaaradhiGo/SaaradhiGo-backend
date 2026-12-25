@@ -62,6 +62,20 @@ def _place(storage):
     return ('object', id(storage))
 
 
+def _size(storage, name):
+    try:
+        return storage.size(name)
+    except Exception:  # noqa: BLE001 - unknown size never confirms a copy
+        return None
+
+
+def _confirmed(private, public, name):
+    """The private copy exists under the same key with the public copy's size (owner, 25 Dec:
+    never delete a photo unless the private copy is confirmed)."""
+    size = _size(private, name)
+    return size is not None and size == _size(public, name)
+
+
 def same_place(public, private):
     """Whether both stores are the same bucket (or folder): then there is nothing to move."""
     return public is private or _place(public) == _place(private)
@@ -84,9 +98,11 @@ def move_to_private(names, public, private):
     for name in names:
         try:
             if _exists(private, name):
-                counts['already_private'] += 1
                 if _exists(public, name):
+                    if not _confirmed(private, public, name):
+                        raise RuntimeError(f'private copy of {name[:24]} differs from the public one')
                     public.delete(name)
+                counts['already_private'] += 1
                 continue
             if not _exists(public, name):
                 counts['missing'] += 1
@@ -95,8 +111,8 @@ def move_to_private(names, public, private):
             with public.open(name, 'rb') as fh:
                 data = fh.read()
             saved = private.save(name, ContentFile(data))
-            if saved != name or not _exists(private, name):
-                raise RuntimeError(f'private copy of {name[:24]} not found under the same key')
+            if saved != name or _size(private, name) != len(data):
+                raise RuntimeError(f'private copy of {name[:24]} not confirmed under the same key')
             public.delete(name)
             counts['moved'] += 1
         except Exception:  # noqa: BLE001

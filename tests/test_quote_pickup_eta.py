@@ -134,3 +134,20 @@ def test_a_quote_without_a_class_is_a_400_not_a_500(rider_client):
     assert resp.status_code == 400
     assert resp.json()['error']['code'] == 'MISSING_FIELDS'
     assert 'vehicle_type' in resp.json()['error']['message']
+
+
+def test_a_class_with_no_rate_card_is_a_400_not_a_500(rider_client, monkeypatch):
+    """Round 17: Sedan in the Treasure Valley has no rate card; the quote answered 500."""
+    from servers.pricing.services import PricingUnavailable
+
+    def no_card(*args, **kwargs):
+        raise PricingUnavailable('Pricing is not configured for this area yet.')
+
+    monkeypatch.setattr('servers.ride.views.estimate_amount', no_card)
+    resp = rider_client.post(QUOTE_URL, {
+        'pickup_lat': '17.4450', 'pickup_long': '78.3800',
+        'destination_lat': '17.4660', 'destination_long': '78.3800',
+        'distance_km': '2.4', 'duration_min': '8', 'vehicle_type': 'sedan',
+    }, format='json')
+    assert resp.status_code == 400
+    assert resp.json()['error']['code'] == 'CLASS_NOT_OFFERED'

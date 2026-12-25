@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # QA test drivers (Auto and Mini) online near a point for a few minutes, for .github/workflows/qa-ops.yml.
 # The command writes Redis presence only and prints ids, classes and counts; never personal data.
-#   usage: qa-drivers-nearby.sh <region> <lat> <lng> [minutes, 1-30] [ensure: true|false]
+#   usage: qa-drivers-nearby.sh <region> <lat> <lng> [minutes, 1-30] [ensure: true|false] [classes: auto,mini,sedan]
 set -euo pipefail
 REGION="$1"
 LAT="${2:-17.4435}"
 LNG="${3:-78.3772}"
 MINUTES="${4:-10}"
 ENSURE="${5:-false}"
+CLASSES="${6:-auto,mini,sedan}"
+[[ "$CLASSES" =~ ^[a-z]+(,[a-z]+)*$ ]] || { echo "::error::classes must be like auto,mini,sedan"; exit 1; }
 [[ "$ENSURE" =~ ^(true|false)$ ]] || { echo "::error::ensure must be true or false"; exit 1; }
 EXTRA=""
 if [ "$ENSURE" = "true" ]; then EXTRA=" --ensure-vehicles"; fi
@@ -20,7 +22,7 @@ id=$(aws ec2 describe-instances --region "$REGION" \
   --filters Name=tag:Name,Values=saaradhigo-qa-server Name=instance-state-name,Values=running \
   --query 'Reservations[0].Instances[0].InstanceId' --output text)
 [ -n "$id" ] && [ "$id" != "None" ] || { echo "::error::No running QA server"; exit 1; }
-params="{\"commands\":[\"set -e\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py qa_drivers_nearby --lat $LAT --lng $LNG --minutes $MINUTES$EXTRA\"]}"
+params="{\"commands\":[\"set -e\",\"cd /opt/saaradhigo\",\"docker compose run --rm --no-deps backend python manage.py qa_drivers_nearby --lat $LAT --lng $LNG --minutes $MINUTES --classes $CLASSES$EXTRA\"]}"
 cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
   --parameters "$params" --timeout-seconds 600 --query Command.CommandId --output text)
 st=Pending

@@ -456,6 +456,7 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             'type': 'ride_request',
             'trip_id': event['trip_id'],
             'rider_name': event.get('rider_name', ''),
+            'rider_photo': event.get('rider_photo'),  # round 16: the trip's rider photo path or None
             'pickup_lat': event['pickup_lat'],
             'pickup_lng': event['pickup_lng'],
             'destination_lat': event['destination_lat'],

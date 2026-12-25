@@ -61,3 +61,37 @@ def test_a_redis_failure_never_fails_the_quote(rider_client):
 def test_a_driver_at_the_pickup_is_one_minute_away():
     with mock.patch(NEARBY, return_value=[['driver:1', '20.0', (0, 0)]]):
         assert pickup_eta(17.4, 78.4, 'auto') == (1, True)
+
+
+class _Geo:
+    """Just enough of Redis: one geo index sorted by distance, honouring `count`, and heartbeats."""
+
+    def __init__(self, members, alive):
+        self.members, self.alive = members, alive
+
+    def geosearch(self, key, count=None, **_):
+        return [list(m) for m in self.members][:count]
+
+    def exists(self, key):
+        return key.rsplit(':', 1)[-1] in self.alive
+
+    def scan_iter(self, match=None, count=None):
+        return iter(['drivers:geo:bike'])
+
+
+def test_a_stale_entry_in_front_does_not_hide_a_live_driver(monkeypatch):
+    """Round 16: the nearest indexed bike had no heartbeat; the live one 600 m away was missed."""
+    from servers import redis_client
+
+    geo = _Geo([('driver:9', '0.0', (78.3772, 17.4435)), ('driver:7', '600.0', (78.3800, 17.4470))],
+               alive={'7'})
+    monkeypatch.setattr(redis_client, 'redis_client', geo)
+    minutes, nearby = pickup_eta(17.4435, 78.3772, 'bike')
+    assert nearby is True and minutes == 2  # 0.6 km at 18 km/h
+
+
+def test_only_stale_entries_still_mean_no_driver(monkeypatch):
+    from servers import redis_client
+
+    monkeypatch.setattr(redis_client, 'redis_client', _Geo([('driver:9', '0.0', (78.3772, 17.4435))], alive=set()))
+    assert pickup_eta(17.4435, 78.3772, 'bike') == (None, False)

@@ -76,6 +76,10 @@ class TestFeePlanEdit:
         _, r = _edit(india, 1200, effective_from=fee_plans.local_day('IN').isoformat())
         assert r.status_code == 400 and error_code(r) == 'NOTICE_PERIOD'
 
+    def test_a_cut_that_also_ends_a_waiver_cannot_start_today(self, india):
+        _, r = _edit(india, 800, effective_from=fee_plans.local_day('IN').isoformat(), waiver_first_days=0)
+        assert r.status_code == 400 and error_code(r) == 'NOTICE_PERIOD'
+
     def test_yesterday_is_refused_even_for_a_cut(self, india):
         _, r = _edit(india, 800, effective_from=(fee_plans.local_day('IN') - timedelta(days=1)).isoformat())
         assert r.status_code == 400 and error_code(r) == 'NOTICE_PERIOD'

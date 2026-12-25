@@ -143,7 +143,7 @@ def start(new, old, classes, requested=None):
             chosen = date.fromisoformat(str(requested)[:10])
         except ValueError:
             raise InvalidRequest('The start date is YYYY-MM-DD.', code='INVALID_DATE', field='effective_from')
-        if chosen < earliest and not (chosen == today and not increase):
+        if chosen < earliest and not (chosen == today and not increase and fee_plans.same_terms(old, new)):
             why = (f'This raises what drivers pay, so drivers get {days} days’ notice: the earliest start is '
                    f'{earliest.isoformat()}.' if increase else f'The earliest start is {earliest.isoformat()}.')
             raise InvalidRequest(why, code='NOTICE_PERIOD', field='effective_from')

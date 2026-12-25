@@ -176,7 +176,9 @@ def execute(request_row):
 
             asked = date.fromisoformat(p['requested_from'])
             # Asked for today and still raising nothing at approval: it starts today (owner, 24 Dec).
-            start = today if (asked == today and not raises) else max(start, asked)
+            same_day = (asked == today and not raises
+                        and fee_plans.same_terms(fee_plans.in_force_at_place(plan, today), plan))
+            start = today if same_day else max(start, asked)
         for old in DriverFeePlan.objects.select_for_update().filter(
                 country=plan.country, scope_code=plan.scope_code, status=ACTIVE):
             old.status, old.effective_to = ARCHIVED, start

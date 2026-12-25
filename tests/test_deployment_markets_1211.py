@@ -18,10 +18,10 @@ from test_pricing_module import geo, world  # noqa: F401
 pytestmark = pytest.mark.django_db
 
 DIRECTORY = json.dumps({
-    'IN': {'api_base': 'https://api.saaradhigo.in/api/v1/', 'web': 'https://www.saaradhigo.in',
-           'admin': 'https://admin.saaradhigo.in'},
-    'US': {'api_base': 'https://api.saaradhigo.com/api/v1/', 'web': 'https://www.saaradhigo.com',
+    'IN': {'api_base': 'https://api.saaradhigo.com/api/v1/', 'web': 'https://www.saaradhigo.com',
            'admin': 'https://admin.saaradhigo.com'},
+    'US': {'api_base': 'https://api.us.saaradhigo.com/api/v1/', 'web': 'https://www.us.saaradhigo.com',
+           'admin': 'https://admin.us.saaradhigo.com'},
 })
 
 
@@ -47,7 +47,7 @@ def test_unset_means_every_market(settings):
 def test_a_city_of_another_market_is_refused_naming_its_host(geo, india_only):
     with pytest.raises(dm.MarketNotServed) as exc:
         GeoNode.objects.create(kind=CITY, code='US-ID-NMP', name='Nampa', parent=geo['US-ID'], status=DRAFT)
-    assert 'United States' in str(exc.value.detail) and 'https://www.saaradhigo.com' in str(exc.value.detail)
+    assert 'United States' in str(exc.value.detail) and 'https://www.us.saaradhigo.com' in str(exc.value.detail)
     GeoNode.objects.create(kind=CITY, code='IN-TG-KMM', name='Khammam', parent=geo['IN-TG'], status=DRAFT)
 
 
@@ -74,7 +74,7 @@ def test_otp_for_another_market_is_refused_before_any_sms(client, india_only):
                         content_type='application/json')
     assert r.status_code == 403
     assert r.json()['error']['code'] == 'MARKET_NOT_SERVED'
-    assert 'https://www.saaradhigo.com' in r.json()['error']['message']
+    assert 'https://www.us.saaradhigo.com' in r.json()['error']['message']
     assert not sent
 
 
@@ -111,7 +111,7 @@ def test_markets_json_lists_every_market_without_personal_data(client, settings,
     body = r.json()
     by = {m['code']: m for m in body['markets']}
     assert by['IN']['served_here'] is True and by['US']['served_here'] is False
-    assert by['US']['api_base'] == 'https://api.saaradhigo.com/api/v1/'
+    assert by['US']['api_base'] == 'https://api.us.saaradhigo.com/api/v1/'
     assert set(by['IN']) == {'code', 'name', 'calling_code', 'currency', 'served_here', 'api_base', 'web', 'admin'}
 
 

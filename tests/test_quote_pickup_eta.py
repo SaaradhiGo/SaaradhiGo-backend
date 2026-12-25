@@ -122,3 +122,15 @@ def test_a_driver_who_switched_vehicles_is_not_offered_under_the_old_class(monke
     # A cache miss keeps the entry; the driver's next ping fills the cache again.
     geo.cache = {}
     assert pickup_eta(17.4435, 78.3772, 'auto') == (2, True)
+
+
+def test_a_quote_without_a_class_is_a_400_not_a_500(rider_client):
+    """Round 17: the release smoke found QA answering 500 when vehicle_type was left out."""
+    resp = rider_client.post(QUOTE_URL, {
+        'pickup_lat': '17.4450', 'pickup_long': '78.3800',
+        'destination_lat': '17.4660', 'destination_long': '78.3800',
+        'distance_km': '2.4', 'duration_min': '8',
+    }, format='json')
+    assert resp.status_code == 400
+    assert resp.json()['error']['code'] == 'MISSING_FIELDS'
+    assert 'vehicle_type' in resp.json()['error']['message']

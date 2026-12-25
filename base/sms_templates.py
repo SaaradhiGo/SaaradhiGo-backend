@@ -37,11 +37,11 @@ TEMPLATES = {t.kind: t for t in (
     SmsTemplate('sos_contact', '{name} pressed SOS during a SaaradhiGo trip. Track the trip: {url}. '
                 'If you think they are in danger, call the local emergency number.',
                 'service', 'SOS alert to a rider\'s trusted contacts',
-                {'name': 'Asha', 'url': 'https://www.saaradhigo.in/t/Ab12Cd34'}, ('url',)),
+                {'name': 'Asha', 'url': 'https://www.saaradhigo.com/t/Ab12Cd34'}, ('url',)),
     # India (DLT): a variable holds at most 30 characters, so the link's fixed part is in the
     # registered text (whitelisted as a dynamic URL) and only the 22-character token varies.
     SmsTemplate('sos_contact_in', '{name} pressed SOS during a SaaradhiGo trip. Track the trip: '
-                'https://www.saaradhigo.in/t/{token} . If you think they are in danger, call 112.',
+                'https://www.saaradhigo.com/t/{token} . If you think they are in danger, call 112.',
                 'service', "SOS alert to a rider's trusted contacts in India",
                 {'name': 'Asha', 'token': 'SampleTripLink00000000'}),
     SmsTemplate('contact_added', '{name} added you as a trusted contact on SaaradhiGo. Reply STOP to opt out.',

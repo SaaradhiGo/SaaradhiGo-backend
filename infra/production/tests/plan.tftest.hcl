@@ -16,7 +16,7 @@ mock_provider "aws" {
     defaults = {
       arn = "arn:aws:acm:region:123456789012:certificate/mock"
       domain_validation_options = [{
-        domain_name          = "www.saaradhigo.in", resource_record_name = "_x.www.saaradhigo.in.",
+        domain_name          = "www.saaradhigo.com", resource_record_name = "_x.www.saaradhigo.com.",
         resource_record_type = "CNAME", resource_record_value = "_y.acm-validations.aws."
       }]
     }
@@ -43,15 +43,15 @@ run "india_ap_south_1" {
     error_message = "India VPC CIDR"
   }
   assert {
-    condition     = aws_acm_certificate.main.domain_name == "www.saaradhigo.in"
-    error_message = "India serves www.saaradhigo.in"
+    condition     = aws_acm_certificate.main.domain_name == "www.saaradhigo.com"
+    error_message = "India serves www.saaradhigo.com"
   }
   assert {
-    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in") && aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.in>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1" && aws_ssm_parameter.backend["MSG91_SENDER_ID"].value == "SARDGO" && aws_ssm_parameter.backend["MSG91_DLT_ENTITY_ID"].value == "1701179092181018311"
-    error_message = "India's certificate is on saaradhigo.in and it sends as saaradhigo.in through SES Mumbai"
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.com") && aws_ssm_parameter.backend["SES_FROM_EMAIL"].value == "SaaradhiGo <no-reply@saaradhigo.com>" && aws_ssm_parameter.backend["SES_AWS_REGION"].value == "ap-south-1" && aws_ssm_parameter.backend["MSG91_SENDER_ID"].value == "SARDGO" && aws_ssm_parameter.backend["MSG91_DLT_ENTITY_ID"].value == "1701179092181018311"
+    error_message = "India's certificate is on saaradhigo.com and it sends as saaradhigo.com through SES Mumbai"
   }
   assert {
-    condition     = jsondecode(aws_ssm_parameter.backend["MSG91_FLOW_IDS"].value).otp_in == "6b22f2f4aa64a2205f0b53a3" && jsondecode(aws_ssm_parameter.backend["MSG91_DLT_TEMPLATE_IDS"].value).contact_added_in == "1777179731725766103" && aws_ssm_parameter.backend["GRIEVANCE_OFFICER_EMAIL"].value == "grievanceofficer@saaradhigo.in"
+    condition     = jsondecode(aws_ssm_parameter.backend["MSG91_FLOW_IDS"].value).otp_in == "6b22f2f4aa64a2205f0b53a3" && jsondecode(aws_ssm_parameter.backend["MSG91_DLT_TEMPLATE_IDS"].value).contact_added_in == "1777179731725766103" && aws_ssm_parameter.backend["GRIEVANCE_OFFICER_EMAIL"].value == "grievanceofficer@saaradhigo.com"
     error_message = "India carries the MSG91 template ids and the grievance officer"
   }
   assert {
@@ -87,7 +87,7 @@ run "india_ap_south_1" {
     error_message = "No app instances until the web image exists (both health checks must pass)"
   }
   assert {
-    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "admin.saaradhigo.in")
+    condition     = contains(aws_acm_certificate.main.subject_alternative_names, "admin.saaradhigo.com")
     error_message = "The certificate covers admin."
   }
   assert {
@@ -121,8 +121,8 @@ run "usa_us_west_2" {
     error_message = "US VPC CIDR"
   }
   assert {
-    condition     = aws_acm_certificate.main.domain_name == "www.saaradhigo.com" && contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.com") && !contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.in")
-    error_message = "USA serves saaradhigo.com and never claims India's domain"
+    condition     = aws_acm_certificate.main.domain_name == "www.us.saaradhigo.com" && contains(aws_acm_certificate.main.subject_alternative_names, "us.saaradhigo.com") && !contains(aws_acm_certificate.main.subject_alternative_names, "saaradhigo.com")
+    error_message = "USA serves us.saaradhigo.com and never claims India's hosts"
   }
   assert {
     condition     = aws_db_instance.main.identifier == "saaradhigo-prod-us-db" && aws_s3_bucket.media.bucket != "saaradhigo-prod-media"
@@ -149,7 +149,7 @@ run "https_after_certificate_validation" {
     error_message = "HTTPS and the api and www/admin host rules come up once the certificate is validated"
   }
   assert {
-    condition     = anytrue([for c in aws_lb_listener_rule.web[0].condition : contains(flatten([for h in c.host_header : h.values]), "admin.saaradhigo.in")])
+    condition     = anytrue([for c in aws_lb_listener_rule.web[0].condition : contains(flatten([for h in c.host_header : h.values]), "admin.saaradhigo.com")])
     error_message = "admin. goes to the web target group"
   }
   assert {

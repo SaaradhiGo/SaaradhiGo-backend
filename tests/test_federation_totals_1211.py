@@ -18,10 +18,10 @@ PATH = '/api/v1/command-centre/federation/totals/'
 TODAY = '/api/v1/command-centre/admin/today/'
 KEY = 'k' * 40
 DIRECTORY = json.dumps({
-    'IN': {'api_base': 'https://api.saaradhigo.in/api/v1/', 'web': 'https://www.saaradhigo.in',
-           'admin': 'https://admin.saaradhigo.in'},
-    'US': {'api_base': 'https://api.saaradhigo.com/api/v1/', 'web': 'https://www.saaradhigo.com',
+    'IN': {'api_base': 'https://api.saaradhigo.com/api/v1/', 'web': 'https://www.saaradhigo.com',
            'admin': 'https://admin.saaradhigo.com'},
+    'US': {'api_base': 'https://api.us.saaradhigo.com/api/v1/', 'web': 'https://www.us.saaradhigo.com',
+           'admin': 'https://admin.us.saaradhigo.com'},
 })
 
 
@@ -91,11 +91,11 @@ def test_an_india_console_shows_the_us_tile_from_the_us_deployment(geo, world, k
     with mock.patch.object(fed.requests, 'get', return_value=_remote_response([us])) as get:
         data = sa.get(TODAY).json()['data']
     url, kwargs = get.call_args[0][0], get.call_args[1]
-    assert url == 'https://api.saaradhigo.com/api/v1/command-centre/federation/totals/'
+    assert url == 'https://api.us.saaradhigo.com/api/v1/command-centre/federation/totals/'
     assert kwargs['headers']['X-SG-Signature'] == fed.signature(
         KEY, kwargs['headers']['X-SG-Timestamp'], 'GET', '/api/v1/command-centre/federation/totals/')
     tile = next(c for c in data['countries'] if c['code'] == 'US')
-    assert tile['remote'] is True and tile['admin'] == 'https://admin.saaradhigo.com'
+    assert tile['remote'] is True and tile['admin'] == 'https://admin.us.saaradhigo.com'
     assert tile['requests'] == 7 and tile['revenue_minor'] == 12345
     assert 'cities' not in tile and 'rider_phone' not in tile
     assert all(c['country'] != 'US' for c in data['cities'])

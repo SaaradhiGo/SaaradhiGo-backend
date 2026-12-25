@@ -67,7 +67,7 @@ resource "aws_ssm_parameter" "email" {
     DEFAULT_FROM_EMAIL    = local.email_from
     SES_CONFIGURATION_SET = aws_sesv2_configuration_set.qa[0].configuration_set_name
     SES_SNS_TOPIC_ARNS    = aws_sns_topic.ses_events[0].arn
-    # QA keeps one sender for both markets; production maps IN -> saaradhigo.in, US -> saaradhigo.com.
+    # QA keeps one sender for both markets; production sends both markets from saaradhigo.com.
     EMAIL_FROM_BY_COUNTRY = jsonencode({ IN = local.email_from, US = local.email_from })
   } : {}
   name  = "${local.ssm_prefix}/backend/${each.key}"

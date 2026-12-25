@@ -287,11 +287,11 @@ class TestSes:
                     if kind == 'Bounce' else {}, key: {'recipients': [addr], 'complainedRecipients': [{'emailAddress': addr}]}}
         with caplog.at_level('WARNING'):
             self.post(sns_message(signer, inner('Bounce', 'x', 'someone@example.org')))
-            self.post(sns_message(signer, inner('Delivery', 'delivery', 'grievanceofficer@saaradhigo.in')))
+            self.post(sns_message(signer, inner('Delivery', 'delivery', 'grievanceofficer@saaradhigo.com')))
             self.post(sns_message(signer, inner('Complaint', 'complaint', 'a@b.test')))
         text = caplog.text
         assert 'ses_event type=bounce message_id=untracked-1 bounce_type=Permanent recipient=example.org' in text
-        assert 'type=delivery message_id=untracked-1 bounce_type=- recipient=grievanceofficer@saaradhigo.in' in text
+        assert 'type=delivery message_id=untracked-1 bounce_type=- recipient=grievanceofficer@saaradhigo.com' in text
         assert 'type=complaint' in text and 'recipient=b.test' in text and 'someone@' not in text
 
     def test_signature_version_2_uses_sha256(self, signer, ses_message):

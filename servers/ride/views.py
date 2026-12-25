@@ -158,6 +158,8 @@ def estimate_fare(request):
         'pickup_lat': pickup_lat, 'pickup_long': pickup_long,
         'destination_lat': destination_lat, 'destination_long': destination_long,
         'distance_km': distance_km, 'duration_min': duration_min,
+        # Round 17: without a class the fare engine raised, a 500 instead of this 400.
+        'vehicle_type': vehicle_type or None,
     }
     missing = [k for k, v in required.items() if v is None]
     if missing:
@@ -165,7 +167,7 @@ def estimate_fare(request):
             code='MISSING_FIELDS',
             message=f'Missing required fields: {", ".join(missing)}',
             field='request_body',
-            issue='All coordinate, distance, and duration fields are required',
+            issue='All coordinate, distance, duration and vehicle_type fields are required',
             status=status.HTTP_400_BAD_REQUEST
         )
 

@@ -158,8 +158,8 @@ def test_a_us_sales_tax_line_when_the_market_charges_it(market):  # noqa: F811
 
 @pytest.mark.parametrize('env,market_code,url', [
     ('qa', 'IN', 'https://www.qa.saaradhigo.com/brand/email-logo.png'),
-    ('production', 'IN', 'https://www.saaradhigo.in/brand/email-logo.png'),
-    ('production', 'US', 'https://www.saaradhigo.com/brand/email-logo.png'),
+    ('production', 'IN', 'https://www.saaradhigo.com/brand/email-logo.png'),
+    ('production', 'US', 'https://www.us.saaradhigo.com/brand/email-logo.png'),
 ])
 def test_the_email_header_shows_the_market_logo(settings, env, market_code, url):
     from base.emails.render import render

@@ -55,7 +55,7 @@ on:
         description: 'qa_trip_payments: QA rider user id'
         default: '69'
       trips:
-        description: 'qa_trip_payments: newest trips to show, 1-20; qa_take_offer: the trip id, or next:<rider user id> to take that rider's next trip'
+        description: 'qa_trip_payments: newest trips to show, 1-20; qa_take_offer: the trip id, or next:<rider user id> to take the next trip of that rider'
         default: '5'
       lat:
         description: 'qa_drivers_nearby: latitude (Hyderabad, e.g. 17.4435)'

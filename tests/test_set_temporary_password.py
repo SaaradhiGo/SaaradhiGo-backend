@@ -112,3 +112,16 @@ def test_refusals(operator, monkeypatch):
         _run(user_id=rider.pk)
     operator.refresh_from_db()
     assert not operator.must_change_password
+
+
+def test_a_temporary_password_expires_after_72_hours(operator):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    _run(user_id=operator.pk)
+    User.objects.filter(pk=operator.pk).update(temporary_password_set_at=timezone.now() - timedelta(hours=73))
+    r = _login(email=EMAIL, password=TEMP, new_password=NEW_PASSWORD)
+    assert r.json()['error']['code'] == 'AUTH_TEMP_PASSWORD_EXPIRED'
+    operator.refresh_from_db()
+    assert operator.check_password(TEMP) and operator.must_change_password

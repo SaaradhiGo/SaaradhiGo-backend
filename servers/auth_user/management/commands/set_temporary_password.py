@@ -56,7 +56,8 @@ class Command(BaseCommand):
             user = self._create(options) if options['create'] else self._existing(options['user_id'])
             user.set_password(temporary)
             user.must_change_password = True
-            user.save(update_fields=['password', 'must_change_password'])
+            user.temporary_password_set_at = timezone.now()
+            user.save(update_fields=['password', 'must_change_password', 'temporary_password_set_at'])
             ended = revoke_all_refresh_tokens(user)
             pending = False
             if ops_mfa.mfa_enabled() and not ops_mfa.has_device(user):

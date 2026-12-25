@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 import logging
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -116,8 +119,20 @@ def _issue_recovery_codes_if_first(request, user):
     }
 
 
+TEMP_PASSWORD_HOURS = 72
+
+
 def _new_password_problem(request, user, password):
     """The answer that stops a temporary-password sign-in, or None when `new_password` is usable."""
+    issued = getattr(user, 'temporary_password_set_at', None)
+    if issued and timezone.now() - issued > timedelta(hours=TEMP_PASSWORD_HOURS):
+        return error_response(
+            code='AUTH_TEMP_PASSWORD_EXPIRED',
+            message='This temporary password has expired. Ask an administrator for a new one.',
+            field='password',
+            issue='Temporary password expired',
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
     new_password = request.data.get('new_password')
     if not new_password:
         return error_response(
@@ -417,7 +432,8 @@ def admin_login(request):
             new_password = str(request.data.get('new_password'))
             user.set_password(new_password)
             user.must_change_password = False
-            user.save(update_fields=['password', 'must_change_password'])
+            user.temporary_password_set_at = None
+            user.save(update_fields=['password', 'must_change_password', 'temporary_password_set_at'])
             revoke_after_credential_change(
                 user, request,
                 reason='Temporary password replaced at first sign-in.')

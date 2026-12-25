@@ -48,24 +48,29 @@ run_cmd() {  # $1: the command's arguments (no secrets); the password is read on
   [ "$st" = "Success" ]
 }
 
+# The one-off parameter never outlives this script, even when the job is cancelled or fails.
+trap 'aws ssm delete-parameter --region "$REGION" --name "$ONCE" >/dev/null 2>&1 || true' EXIT
+
 fail=0
 while IFS= read -r line; do
   line=$(tr -d '\r' <<<"$line")
   [ -n "$line" ] || continue
-  pw="${line##*:}"
-  head="${line%:*}"
-  kind="${head%%:*}"
-  case "$kind" in
-    user)
-      uid="${head#user:}"
+  IFS=':' read -ra f <<<"$line"
+  # Fixed field counts, so a ':' anywhere (a password, a name) is refused, never misread.
+  case "${f[0]}:${#f[@]}" in
+    user:3)
+      uid="${f[1]}" pw="${f[2]}"
       [[ "$uid" =~ ^[0-9]+$ ]] || { echo "::error::user entry needs a numeric id"; fail=1; continue; }
       args="--user-id $uid --reason 'Owner request (24 Dec): temporary console password'" ;;
-    new)
-      IFS=':' read -r _ email name phone <<<"$head"
+    new:5)
+      email="${f[1]}" name="${f[2]}" phone="${f[3]}" pw="${f[4]}"
       [[ "$email" =~ ^[A-Za-z0-9._+-]+@saaradhigo\.test$ ]] || { echo "::error::new accounts use @saaradhigo.test"; fail=1; continue; }
-      args="--create $email --name '${name//\'/}' --phone '$phone' --reason 'Owner request (24 Dec): throwaway QA staff account'" ;;
-    *) echo "::error::entry kind must be user or new"; fail=1; continue ;;
+      [[ "$name" =~ ^[A-Za-z0-9\ .-]{2,60}$ ]] || { echo "::error::name: letters, digits, spaces, . and - only"; fail=1; continue; }
+      [[ "$phone" =~ ^\+[0-9]{10,15}$ ]] || { echo "::error::phone: + and 10-15 digits"; fail=1; continue; }
+      args="--create $email --name '$name' --phone '$phone' --reason 'Owner request (24 Dec): throwaway QA staff account'" ;;
+    *) echo "::error::entries are user:<id>:<password> or new:<email>:<name>:<phone>:<password> (no other ':')"; fail=1; continue ;;
   esac
+  [[ "$pw" =~ ^[A-Za-z0-9_-]{16,}$ ]] || { echo "::error::password: 16+ letters, digits, _ or -"; fail=1; continue; }
   aws ssm put-parameter --region "$REGION" --name "$ONCE" --type SecureString --value "$pw" --overwrite >/dev/null
   run_cmd "$args" || fail=1
   aws ssm delete-parameter --region "$REGION" --name "$ONCE" >/dev/null 2>&1 || true

@@ -75,6 +75,10 @@ class _Geo:
     def exists(self, key):
         return key.rsplit(':', 1)[-1] in self.alive
 
+    def zrem(self, key, member):
+        self.removed = getattr(self, 'removed', []) + [(key, member)]
+        return 1
+
     def scan_iter(self, match=None, count=None):
         return iter(['drivers:geo:bike'])
 
@@ -95,3 +99,17 @@ def test_only_stale_entries_still_mean_no_driver(monkeypatch):
 
     monkeypatch.setattr(redis_client, 'redis_client', _Geo([('driver:9', '0.0', (78.3772, 17.4435))], alive=set()))
     assert pickup_eta(17.4435, 78.3772, 'bike') == (None, False)
+
+
+def test_a_driver_who_switched_vehicles_is_not_offered_under_the_old_class(monkeypatch):
+    """Round 16: driver 7 moved from Auto to Bike while online; the Auto index still held them."""
+    from servers import redis_client
+
+    geo = _Geo([('driver:7:auto', '600.0', (78.3800, 17.4470))], alive={'7'})
+    monkeypatch.setattr(redis_client, 'redis_client', geo)
+    monkeypatch.setattr(redis_client, 'get_driver_vehicle_type', lambda driver_id, refresh=False: 'bike')
+    assert pickup_eta(17.4435, 78.3772, 'auto') == (None, False)
+    assert geo.removed == [('drivers:geo:auto', 'driver:7:auto')]
+
+    monkeypatch.setattr(redis_client, 'get_driver_vehicle_type', lambda driver_id, refresh=False: 'auto')
+    assert pickup_eta(17.4435, 78.3772, 'auto') == (2, True)

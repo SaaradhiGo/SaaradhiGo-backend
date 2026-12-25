@@ -28,7 +28,7 @@ resource "aws_ssm_parameter" "backend" {
     DEPLOY_MARKET              = "IN"
     # The rest as on Railway QA (10 Dec); keys and passwords are SecureStrings added by Srini.
     ADMIN_ACCESS_STRICT             = "true"
-    ADMIN_MFA_REQUIRED              = "false"
+    ADMIN_MFA_REQUIRED              = "true" # 24 Dec: on, not enforced (only accounts with an authenticator are asked)
     APPROVALS_SOLO_SUPER_ADMIN      = "True"
     BACKGROUND_CHECK_PROVIDERS_JSON = jsonencode({ US = "fake" })
     CARD_FAKE_ALLOWED               = "1"

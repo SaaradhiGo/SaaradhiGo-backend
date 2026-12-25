@@ -81,6 +81,22 @@ def _require_a_clean_database(apps):
                     f'not flush?): {leftovers}')
 
 
+def _user_on_this_schema(**values):
+    """A user through the LIVE model, inserting only the columns the rolled-back table has (rolling
+    `driver` back also unapplies later auth_user migrations, e.g. temporary_password_set_at)."""
+    from django.contrib.auth import get_user_model
+    from django.db import connection
+
+    live = get_user_model()
+    with connection.cursor() as cur:
+        cols = {c.name for c in connection.introspection.get_table_description(cur, live._meta.db_table)}
+    obj = live(password='!', username=values['phone_number'], **values)
+    fields = [f for f in live._meta.local_concrete_fields if f.column in cols and not f.primary_key]
+    rows = live._base_manager._insert([obj], fields=fields, returning_fields=live._meta.db_returning_fields,
+                                     using=connection.alias)
+    return rows[0][0]
+
+
 def _seed(apps):
     """One row of every converted model, through the pre-migration schema."""
     _require_a_clean_database(apps)
@@ -102,15 +118,10 @@ def _seed(apps):
     TripFareShadow = apps.get_model('pricing', 'TripFareShadow')
 
     now = timezone.now()
-    # People through the CURRENT models -- their tables are not part of this
-    # migration, and the historical user model lacks the app's defaults --
-    # then re-read as historical instances so the FKs below accept them.
-    from django.contrib.auth import get_user_model
-    live = get_user_model()
-    r = live.objects.create_user(phone_number='+919700088001', role='rider')
-    d = live.objects.create_user(phone_number='+919800088001', role='driver')
-    rider = User.objects.get(pk=r.pk)
-    du = User.objects.get(pk=d.pk)
+    # People through the live model (the historical one lacks the app's defaults), then re-read as
+    # historical instances so the FKs below accept them.
+    rider = User.objects.get(pk=_user_on_this_schema(phone_number='+919700088001', role='rider'))
+    du = User.objects.get(pk=_user_on_this_schema(phone_number='+919800088001', role='driver'))
     # The driver through the HISTORICAL model: the live one has columns added after BEFORE
     # (MVAG 2025 records) that this schema does not have.
     driver = Driver.objects.create(user_id=du, approved=True)

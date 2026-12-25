@@ -325,7 +325,10 @@ class TestEnrolMfa:
         # first sign-in, not from a key handed over out of band.
         temporary = _temporary_password(_run(enrol_mfa=True))
 
-        r = _login(password=temporary)
+        # 24 Dec (owner): the new password is asked for first, then the QR code.
+        first = _login(password=temporary)
+        assert first.json()['error']['code'] == 'AUTH_PASSWORD_CHANGE_REQUIRED'
+        r = _login(password=temporary, new_password=NEW_PASSWORD)
 
         setup = r.json()['error']['setup']
         assert setup['otpauth_uri'].startswith('otpauth://totp/')

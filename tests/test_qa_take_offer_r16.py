@@ -65,3 +65,36 @@ def test_a_taken_trip_is_refused(qa, monkeypatch):
     call_command('qa_take_offer', trip=trip.id)
     with pytest.raises(CommandError, match='not waiting for a driver'):
         call_command('qa_take_offer', trip=trip.id)
+
+
+def test_next_for_rider_waits_for_a_new_trip_and_takes_it(qa, monkeypatch, capsys):
+    """For phones: the offer lives 20 s, so the command waits for the rider's next trip."""
+    from servers.driver.management.commands import qa_take_offer as cmd
+
+    monkeypatch.setattr(dispatch, 'dismiss_outstanding_offers', lambda trip_id, **kw: [])
+    taker = _driver(76, 'auto')
+    old = _requested('auto')  # requested before the command started: never taken
+    made = []
+
+    def fake_sleep(seconds):
+        if not made:
+            new = _requested('auto')
+            Trip.objects.filter(pk=new.pk).update(user_id=old.user_id)
+            made.append(new.pk)
+
+    monkeypatch.setattr(cmd.time, 'sleep', fake_sleep)
+    call_command('qa_take_offer', rider_user=old.user_id_id, wait=30, after=0)
+    new = Trip.objects.get(pk=made[0])
+    old.refresh_from_db()
+    assert new.driver_id_id == taker.id and old.driver_id_id is None
+    assert f'trip {new.pk} requested' in capsys.readouterr().out
+
+
+def test_next_for_rider_gives_up_after_the_wait(qa, monkeypatch):
+    from servers.driver.management.commands import qa_take_offer as cmd
+
+    clock = iter(range(0, 10_000, 5))
+    monkeypatch.setattr(cmd.time, 'monotonic', lambda: next(clock))
+    monkeypatch.setattr(cmd.time, 'sleep', lambda s: None)
+    with pytest.raises(CommandError, match='No new trip from rider 999'):
+        call_command('qa_take_offer', rider_user=999, wait=20)

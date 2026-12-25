@@ -75,6 +75,9 @@ class _Geo:
     def exists(self, key):
         return key.rsplit(':', 1)[-1] in self.alive
 
+    def get(self, key):
+        return getattr(self, 'cache', {}).get(key)
+
     def zrem(self, key, member):
         self.removed = getattr(self, 'removed', []) + [(key, member)]
         return 1
@@ -107,9 +110,15 @@ def test_a_driver_who_switched_vehicles_is_not_offered_under_the_old_class(monke
 
     geo = _Geo([('driver:7:auto', '600.0', (78.3800, 17.4470))], alive={'7'})
     monkeypatch.setattr(redis_client, 'redis_client', geo)
-    monkeypatch.setattr(redis_client, 'get_driver_vehicle_type', lambda driver_id, refresh=False: 'bike')
+    # The cache only: a database read here was a query per driver per wave.
+    monkeypatch.setattr(redis_client, 'get_driver_vehicle_type', lambda *a, **k: pytest.fail('no DB read'))
+    geo.cache = {'driver:vehicle_type:7': 'bike'}
     assert pickup_eta(17.4435, 78.3772, 'auto') == (None, False)
     assert geo.removed == [('drivers:geo:auto', 'driver:7:auto')]
 
-    monkeypatch.setattr(redis_client, 'get_driver_vehicle_type', lambda driver_id, refresh=False: 'auto')
+    geo.cache = {'driver:vehicle_type:7': 'auto'}
+    assert pickup_eta(17.4435, 78.3772, 'auto') == (2, True)
+
+    # A cache miss keeps the entry; the driver's next ping fills the cache again.
+    geo.cache = {}
     assert pickup_eta(17.4435, 78.3772, 'auto') == (2, True)

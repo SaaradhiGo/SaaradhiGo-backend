@@ -227,12 +227,13 @@ class TestIssuedAtFirstSignIn:
         operator.must_change_password = True
         operator.save(update_fields=['must_change_password'])
 
+        # 24 Dec (owner): on a first sign-in the new password is asked for before the code.
         bounced = _login(mfa_code=_code(device))
         assert bounced.status_code == 401
         assert _error(bounced)['code'] == 'AUTH_PASSWORD_CHANGE_REQUIRED'
         assert 'recovery_codes' not in (bounced.json().get('data') or {})
         device.refresh_from_db()
-        assert device.confirmed is True
+        assert device.confirmed is False
         assert not AdminAuditLog.objects.filter(action='ops_recovery_codes_issued').exists()
 
         new_password = 'ten-tense-tents-sent-east-neat-nest'

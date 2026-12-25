@@ -200,7 +200,8 @@ def change_password(request):
     user.set_password(new_password)
     # A password the holder chose is, by definition, no longer temporary.
     user.must_change_password = False
-    user.save(update_fields=['password', 'must_change_password'])
+    user.temporary_password_set_at = None
+    user.save(update_fields=['password', 'must_change_password', 'temporary_password_set_at'])
 
     # Outstanding RESET tokens are already invalid: the generator hashes the
     # password hash. JWTs are not -- a refresh token lives 14 days and keeps

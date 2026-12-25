@@ -104,6 +104,9 @@ class customUser(AbstractUser):
     # with a new one (`AUTH_PASSWORD_CHANGE_REQUIRED` otherwise) and issues
     # no token until the change has happened. Cleared by that change or by
     # `/auth/password/change/`.
+    # When the temporary password was issued (24 Dec review): it stops working after
+    # TEMP_PASSWORD_HOURS. Empty for accounts issued one before this existed.
+    temporary_password_set_at = models.DateTimeField(null=True, blank=True)
     must_change_password = models.BooleanField(
         default=False,
         help_text=(

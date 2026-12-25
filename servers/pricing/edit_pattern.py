@@ -128,7 +128,8 @@ def is_increase(old, new, classes):
 
 def start(new, old, classes, requested=None):
     """The first local day it applies: the next local day by default, never before the driver
-    notice for an increase. A chosen date earlier than that is refused (shown and enforced)."""
+    notice for an increase. A change that raises nothing may be asked to start today (owner, 24 Dec).
+    A chosen date earlier than allowed is refused (shown and enforced)."""
     from .commission import notice_days
 
     today = fee_plans.local_day(new.country)
@@ -142,7 +143,7 @@ def start(new, old, classes, requested=None):
             chosen = date.fromisoformat(str(requested)[:10])
         except ValueError:
             raise InvalidRequest('The start date is YYYY-MM-DD.', code='INVALID_DATE', field='effective_from')
-        if chosen < earliest:
+        if chosen < earliest and not (chosen == today and not increase and fee_plans.same_terms(old, new)):
             why = (f'This raises what drivers pay, so drivers get {days} days’ notice: the earliest start is '
                    f'{earliest.isoformat()}.' if increase else f'The earliest start is {earliest.isoformat()}.')
             raise InvalidRequest(why, code='NOTICE_PERIOD', field='effective_from')

@@ -156,6 +156,7 @@ class Command(BaseCommand):
                 is_staff=True,
                 is_superuser=False,
                 must_change_password=True,
+                temporary_password_set_at=timezone.now(),
             )
             user.set_password(temporary)
             # Creating an operator-shaped account appends an audit row by

@@ -185,6 +185,25 @@ class DayFee:
     per_trip_minor: list = field(default_factory=list)
 
 
+TERMS = ('plan_type', 'waiver_until', 'waiver_first_days', 'earnings_floor_minor', 'daily_cap_minor')
+
+
+def same_terms(old, new):
+    """Same plan type, waivers, floor and cap: only amounts differ. `raises_fee` judges amounts
+    alone, so a same-day start (owner, 24 Dec) is allowed only when these are untouched."""
+    return old is not None and all(getattr(old, f) == getattr(new, f) for f in TERMS)
+
+
+def in_force_at_place(plan, day):
+    """The plan in force at `plan`'s own place on `day` (not inherited), or None."""
+    from .fee_plan_models import DriverFeePlan
+
+    rows = DriverFeePlan.objects.filter(country=plan.country, scope_code=plan.scope_code,
+                                        status__in=(ACTIVE, ARCHIVED), effective_from__lte=day)
+    return next((p for p in rows.exclude(pk=plan.pk).order_by('-effective_from', '-version')
+                 if in_force(p, day)), None)
+
+
 def raises_fee(plan, day=None):
     """Would `plan` make any driver pay more than the plan in force for its place and class? Judged
     at 5, 12 and 20 trips of a normal fare per class (the simulator's presets). 22 Nov: an increase

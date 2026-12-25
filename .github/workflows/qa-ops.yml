@@ -34,7 +34,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test, qa_us_market, driver_home_cities, move_photos_private]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test, qa_us_market, driver_home_cities, qa_staff_temp_password, move_photos_private]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -141,7 +141,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/qa-msg91-otp-test.sh "$AWS_REGION"
       - name: SES status
-        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts' && inputs.task != 'qa_us_market' && inputs.task != 'driver_home_cities' && inputs.task != 'move_photos_private'
+        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts' && inputs.task != 'qa_us_market' && inputs.task != 'driver_home_cities' && inputs.task != 'qa_staff_temp_password' && inputs.task != 'move_photos_private'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -218,6 +218,18 @@ jobs:
       - name: Photos to private storage (profile and vehicle; idempotent, counts only)
         if: inputs.task == 'move_photos_private'
         run: infra/scripts/qa-move-photos-private.sh "$AWS_REGION"
+      - name: Temporary console passwords (secret QA_STAFF_TEMP; two-step on for QA; nothing secret printed)
+        if: inputs.task == 'qa_staff_temp_password'
+        env:
+          QA_STAFF_TEMP: ${{ secrets.QA_STAFF_TEMP }}
+        run: |
+          set -euo pipefail
+          # Actions logs are public: mask every password, email and phone before anything runs.
+          while IFS= read -r line; do
+            IFS=':' read -ra f <<<"$(tr -d '\r' <<<"$line")"
+            for v in "${f[@]:1}"; do [ -n "$v" ] && echo "::add-mask::$v"; done
+          done <<<"$QA_STAFF_TEMP"
+          infra/scripts/qa-staff-temp-password.sh "$AWS_REGION"
       - name: Old R2 storage retirement check (read-only; sizes, counts and a hash prefix only)
         if: inputs.task == 'qa_r2_check'
         run: infra/scripts/qa-r2-check.sh "$AWS_REGION"

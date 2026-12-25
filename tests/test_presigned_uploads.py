@@ -277,10 +277,11 @@ def test_create_vehicle_with_presigned_keys(auth_client_driver, fake_s3):
     assert vehicle.rc_doc.name == rc_key
     assert vehicle.vehicle_pic.name == pic_key
     # Private docs come back as the driver's audited view link, never a
-    # bucket URL (AUDIT 27.78); public pics keep their storage URL.
+    # bucket URL (AUDIT 27.78); vehicle photos are their signed-in API path (round 15).
     assert "/driver/driver/documents/view/" in response.data["data"]["rc_doc"]
     assert "private-media.test" not in response.data["data"]["rc_doc"]
-    assert response.data["data"]["vehicle_pic"].endswith("?signature=fake")
+    assert f"/api/v1/driver/vehicles/{vehicle.pk}/photos/front/?v=" in response.data["data"]["vehicle_pic"]
+    assert "signature" not in response.data["data"]["vehicle_pic"]
 
 
 @pytest.mark.django_db

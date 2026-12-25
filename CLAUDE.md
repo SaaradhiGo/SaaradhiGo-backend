@@ -1,3 +1,10 @@
+## Session rules (owner, 25 Dec 2026)
+- No background agents unless Srini asks. Do the work yourself.
+- No CI watchers or polling loops. Check CI once when you need it (`gh run view <id> --log-failed`). If logs are unavailable, run only the failing test groups locally.
+- Never run the full test suite locally except before a release.
+- Never print server responses that can contain personal data; print status codes and IDs only.
+- Every step ends when it finishes, never on a timer. If blocked more than 10 minutes, stop and report.
+
 ## Working rules (cost-aware)
 - Run only the tests for files you changed; let CI run the full suite. Run the full suite locally only before a release.
 - No synthetic large-scale datasets, load tests or agent "new-hire" simulations unless the owner asks.

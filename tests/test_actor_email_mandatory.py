@@ -111,6 +111,8 @@ WRITING_COMMANDS = [
     'seed_us_test_city',
     'seed_us_idaho_qa',
     'set_operator_password',
+    # 25 Dec (round 15): staff accounts get a temporary password they must change.
+    'set_temporary_password',
 ]
 
 ACTOR_EMAIL = 'ops.lead@saaradhigo.test'
@@ -291,6 +293,12 @@ def _prepare_set_password(settings, monkeypatch):
 
 def _fp_passwords():
     return tuple(sorted(User.objects.values_list('pk', 'password')))
+
+
+def _prepare_temp_password(settings, monkeypatch):
+    monkeypatch.setenv('QA_TEMP_PASSWORD', 'long-enough-temp-pass-1')
+    who = _operator(MFA_PHONE, 'enrollee@saaradhigo.test')
+    return ['--user-id', str(who.pk), '--reason', 'round 15 temporary password test'], {}
 
 
 def _prepare_retro(settings, monkeypatch):
@@ -672,6 +680,8 @@ CASES = [
          _prepare_inr_paise_fee, _fp_inr_fees, dry_run=([], {})),
     Case('set_operator_password', 'set_operator_password',
          _prepare_set_password, _fp_passwords, needs_operator_to_prepare=True),
+    Case('set_temporary_password', 'set_temporary_password',
+         _prepare_temp_password, _fp_passwords, needs_operator_to_prepare=True),
     Case('record_retroactive_access_audit', 'record_retroactive_access_audit',
          _prepare_retro, _fp_audit, needs_operator_to_prepare=True),
     Case('record_retroactive_linking_audit', 'record_retroactive_linking_audit',

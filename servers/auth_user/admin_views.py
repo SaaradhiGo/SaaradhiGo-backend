@@ -116,6 +116,29 @@ def _issue_recovery_codes_if_first(request, user):
     }
 
 
+def _new_password_problem(request, user, password):
+    """The answer that stops a temporary-password sign-in, or None when `new_password` is usable."""
+    new_password = request.data.get('new_password')
+    if not new_password:
+        return error_response(
+            code='AUTH_PASSWORD_CHANGE_REQUIRED',
+            message='Choose a new password to finish signing in.',
+            field='new_password',
+            issue='Password change required',
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    if str(new_password) == str(password):
+        return error_response(
+            code='AUTH_PASSWORD_WEAK',
+            message='The new password must be different from the '
+                    'temporary one.',
+            field='new_password',
+            issue='New password equals the temporary password',
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return _validate_new_password(str(new_password), user)
+
+
 @api_view(['POST'])
 def admin_login(request):
     """Password sign-in for an operator, issuing a JWT pair.
@@ -269,6 +292,14 @@ def admin_login(request):
         # the device -- the same proof `confirm_totp` always required, made
         # at the one moment the operator is certainly holding the app.
         # From then on the account is enrolled and MFA applies as usual.
+        # FIRST SIGN-IN (owner, 24 Dec): the new password is asked for before the authenticator
+        # is set up. With no confirmed factor there is nothing to prove first; the password is still
+        # saved only after every later step (below), so an abandoned sign-in changes nothing.
+        if getattr(user, 'must_change_password', False) and not ops_mfa.has_device(user):
+            problem = _new_password_problem(request, user, password)
+            if problem is not None:
+                return problem
+
         pending = (None if not ops_mfa.mfa_enabled() or ops_mfa.has_device(user)
                    else ops_mfa.pending_totp_device(user))
         # Set when a RECOVERY code signed this request in: the response then
@@ -380,28 +411,10 @@ def admin_login(request):
         # `AUTH_PASSWORD_CHANGE_REQUIRED` step resends the same sign-in with
         # `new_password` added.
         if getattr(user, 'must_change_password', False):
-            new_password = request.data.get('new_password')
-            if not new_password:
-                return error_response(
-                    code='AUTH_PASSWORD_CHANGE_REQUIRED',
-                    message='Choose a new password to finish signing in.',
-                    field='new_password',
-                    issue='Password change required',
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-            new_password = str(new_password)
-            if new_password == str(password):
-                return error_response(
-                    code='AUTH_PASSWORD_WEAK',
-                    message='The new password must be different from the '
-                            'temporary one.',
-                    field='new_password',
-                    issue='New password equals the temporary password',
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            invalid = _validate_new_password(new_password, user)
-            if invalid is not None:
-                return invalid
+            problem = _new_password_problem(request, user, password)
+            if problem is not None:
+                return problem
+            new_password = str(request.data.get('new_password'))
             user.set_password(new_password)
             user.must_change_password = False
             user.save(update_fields=['password', 'must_change_password'])

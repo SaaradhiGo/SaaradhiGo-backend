@@ -269,18 +269,29 @@ def estimate_fare(request):
     # Fare is computed from the SERVER-computed validated_km/min, not the
     # client-supplied numbers. Trusting the client distance was the audit's
     # primary fare-tampering vector.
-    fare = estimate_amount(
-        validated_km,
-        validated_min,
-        vehicle_type=vehicle_type,
-        pickup_lat=pickup_lat,
-        pickup_long=pickup_long,
-        # None for a guest. `estimate_amount` takes it as optional and
-        # only uses it to record a demand ping for surge.
-        rider_id=getattr(request.user, 'id', None),
-        drop_lat=destination_lat,
-        drop_long=destination_long,
-    )
+    from servers.pricing.services import PricingUnavailable
+    try:
+        fare = estimate_amount(
+            validated_km,
+            validated_min,
+            vehicle_type=vehicle_type,
+            pickup_lat=pickup_lat,
+            pickup_long=pickup_long,
+            # None for a guest. `estimate_amount` takes it as optional and
+            # only uses it to record a demand ping for surge.
+            rider_id=getattr(request.user, 'id', None),
+            drop_lat=destination_lat,
+            drop_long=destination_long,
+        )
+    except PricingUnavailable:
+        # Round 17: a class with no rate card in this zone (Sedan in the Treasure Valley) was a 500.
+        return error_response(
+            code='CLASS_NOT_OFFERED',
+            message='This ride type is not available here yet.',
+            field='vehicle_type',
+            issue='No rate card for this class in this zone',
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     from .pickup_eta import pickup_eta
     eta_min, drivers_nearby = pickup_eta(pickup_lat, pickup_long, fare['vehicle_type'])

@@ -31,7 +31,9 @@ TEST_DOMAIN = '@saaradhigo.test'
 CLASSES = ('auto', 'mini', 'sedan')
 #: The VehicleType each class is priced and matched under: the rider's Mini is 'hatchback'.
 DB_TYPE = {'auto': 'auto', 'mini': 'hatchback', 'sedan': 'sedan'}
-CLASS_OF = {db: c for c, db in DB_TYPE.items()}
+#: Round 17: the US classes too, for presence only (--classes standard,xl near Boise); never created here.
+PRESENCE_TYPE = {**DB_TYPE, 'standard': 'standard', 'xl': 'xl'}
+CLASS_OF = {db: c for c, db in PRESENCE_TYPE.items()}
 #: The tester's own emulator login: never given or changed by --ensure-vehicles.
 RESERVED_EMAIL = 'qa.driver1@saaradhigo.test'
 #: The Play testers' own drivers (qa_tester_accounts): never given fake presence or a vehicle here.
@@ -73,9 +75,11 @@ class Command(BaseCommand):
         parser.add_argument('--ensure-vehicles', action='store_true',
                             help='first give --per-class test drivers per class an active approved vehicle')
         parser.add_argument('--clear', action='store_true', help='take the test drivers offline now')
+        parser.add_argument('--classes', default=','.join(CLASSES),
+                            help=f'classes to put online, comma-separated: {", ".join(PRESENCE_TYPE)}')
 
     def handle(self, *args, lat=None, lng=None, minutes=10, per_class=2, clear=False,
-               ensure_vehicles=False, **opts):
+               ensure_vehicles=False, classes=None, **opts):
         if settings.IS_PRODUCTION or (settings.ENVIRONMENT or '').strip().lower() != 'qa':
             raise CommandError('QA only.')
         if ensure_vehicles and not clear:
@@ -93,7 +97,11 @@ class Command(BaseCommand):
             rc.redis_client.delete(PLACED_KEY)
             self.stdout.write(f'qa_drivers_nearby: cleared {len(ids)} driver(s)')
             return
-        drivers = self._drivers(max(1, min(int(per_class), 5)))
+        wanted = tuple(c.strip().lower() for c in (classes or ','.join(CLASSES)).split(',') if c.strip())
+        unknown = [c for c in wanted if c not in PRESENCE_TYPE]
+        if unknown or not wanted:
+            raise CommandError(f'--classes: unknown {unknown}; use {", ".join(PRESENCE_TYPE)}')
+        drivers = self._drivers(max(1, min(int(per_class), 5)), wanted)
         ours = {int(i) for i in rc.redis_client.smembers(PLACED_KEY) or []}
         if lat is None or lng is None:
             raise CommandError('--lat and --lng are required.')
@@ -102,7 +110,7 @@ class Command(BaseCommand):
             raise CommandError(error)
         ttl = max(1, min(int(minutes), MAX_MINUTES)) * 60
 
-        placed = {c: 0 for c in CLASSES}
+        placed = {c: 0 for c in wanted}
         for i, (driver, vtype) in enumerate(drivers):
             if driver.id not in ours and rc.redis_client.exists(f'{rc.HEARTBEAT_PREFIX}{driver.id}'):
                 # A tester's emulator, say: never move or expire a live driver.
@@ -112,7 +120,7 @@ class Command(BaseCommand):
                 self.stdout.write(f'driver {driver.id} class={vtype} skipped (on a trip)')
                 continue
             d_lat, d_lng = _offset(lat, lng, BASE_RADIUS_M + RING_STEP_M * (i // 4), (i * 90 + 45) % 360)
-            db = DB_TYPE[vtype]
+            db = PRESENCE_TYPE[vtype]
             rc.redis_client.geoadd(rc.geo_key_for(db), [d_lng, d_lat, f'driver:{driver.id}:{db}'])
             # The geo entry counts only while this heartbeat lives, so it is also the expiry.
             rc.redis_client.setex(f'{rc.HEARTBEAT_PREFIX}{driver.id}', ttl, '1')
@@ -246,20 +254,20 @@ class Command(BaseCommand):
             return True
 
     @staticmethod
-    def _drivers(per_class):
-        """`[(driver, class)]`, at most `per_class` of each class, lowest ids first."""
+    def _drivers(per_class, classes=CLASSES):
+        """`[(driver, class)]`, at most `per_class` of each wanted class, lowest ids first."""
         from servers.driver.models import Driver
 
         qs = (Driver.objects
               .filter(user_id__email__iendswith=TEST_DOMAIN, user_id__is_staff=False,
                       user_id__is_superuser=False, approved=True,
-                      active_vehicle__vehicle_type_id__type__in=list(DB_TYPE.values()))
+                      active_vehicle__vehicle_type_id__type__in=[PRESENCE_TYPE[c] for c in classes])
               .exclude(status='blocked').exclude(user_id__email__istartswith=TESTER_PREFIX)
               .select_related('active_vehicle__vehicle_type_id').order_by('id'))
-        picked, count = [], {c: 0 for c in CLASSES}
+        picked, count = [], {c: 0 for c in classes}
         for d in qs:
             vtype = CLASS_OF.get(d.active_vehicle.vehicle_type_id.type.strip().lower())
-            if vtype and count[vtype] < per_class:
+            if vtype in count and count[vtype] < per_class:
                 count[vtype] += 1
                 picked.append((d, vtype))
         return picked

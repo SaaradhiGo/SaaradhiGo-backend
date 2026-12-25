@@ -326,3 +326,20 @@ def test_a_stray_mini_type_test_vehicle_is_moved_to_the_riders_mini(qa, capsys):
     assert '1 test vehicle(s) moved to Mini' in capsys.readouterr().out
     assert _active(d).vehicle_type_id.type == 'hatchback'
     assert pickup_eta(LAT, LNG, 'hatchback')[1] is True
+
+
+def test_us_classes_go_online_only_when_asked(qa, capsys):
+    """Round 17: --classes puts the Treasure Valley's XL online near Boise, and nothing else."""
+    from django.core.management.base import CommandError
+
+    boise = (43.6150, -116.2023)
+    _driver(1, 'standard')
+    _driver(2, 'xl')
+    _driver(3, 'auto')
+    call_command('qa_drivers_nearby', lat=boise[0], lng=boise[1], minutes=5, classes='xl')
+    assert 'placed xl=1;' in capsys.readouterr().out
+    assert pickup_eta(*boise, 'xl')[1] is True
+    assert pickup_eta(*boise, 'standard') == (None, False)
+    assert pickup_eta(*boise, 'auto') == (None, False)
+    with pytest.raises(CommandError):
+        call_command('qa_drivers_nearby', lat=boise[0], lng=boise[1], classes='rocket')

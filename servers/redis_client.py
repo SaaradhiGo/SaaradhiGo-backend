@@ -762,6 +762,10 @@ def nearby_drivers(lng, lat, radius=5000, count=50, vehicle_type=None):
         else:
             keys = list(redis_client.scan_iter(match=f'{GEO_KEY_PREFIX}*', count=100))
 
+        # Ask the index for more than `count`: entries whose heartbeat lapsed are dropped below,
+        # and with count=1 a single stale entry at the front hid every live driver behind it
+        # ("No drivers nearby" with a driver online next to the rider, round 16).
+        fetch = max(count * 4, 40)
         drivers = []
         for key in keys:
             found = redis_client.geosearch(
@@ -769,7 +773,7 @@ def nearby_drivers(lng, lat, radius=5000, count=50, vehicle_type=None):
                 longitude=lng,
                 latitude=lat,
                 radius=radius,
-                count=count,
+                count=fetch,
                 unit='m',
                 sort='ASC',
                 withdist=True,

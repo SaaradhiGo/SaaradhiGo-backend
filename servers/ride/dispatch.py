@@ -220,9 +220,33 @@ def dismiss_outstanding_offers(trip_id, *, reason, exclude_driver_id=None):
                     driver_id, trip_id, exc,
                 )
 
+    # Round 16: a driver whose app is in the background gets no socket frame; a silent push stops
+    # the ringing notification of an offer they can no longer take.
+    _enqueue_offer_closed(losers, trip_id)
     _log('dispatch_offer_cleanup', trip_id=trip_id, reason=reason,
          candidates=len(losers), notified=len(notified))
     return notified
+
+
+def _enqueue_offer_closed(driver_ids, trip_id):
+    """Queue the silent `offer_closed` push for each driver with a device token. Never raises."""
+    from django.conf import settings
+
+    if not driver_ids or not getattr(settings, 'RINGING_OFFER_PUSH', False):
+        return 0  # without ringing pushes the offer notification is Android's own; nothing to clear
+    from servers.driver.models import Driver
+    from servers.notifications.direct.push import send_push_notification_task
+
+    queued = 0
+    try:
+        users = [r.user_id_id for r in Driver.objects.filter(id__in=driver_ids).select_related('user_id')
+                 .only('id', 'user_id__id', 'user_id__fcm_token') if getattr(r.user_id, 'fcm_token', None)]
+        for user_id in users:
+            send_push_notification_task.delay(user_id, '', '', {'type': 'offer_closed', 'trip_id': str(trip_id)})
+            queued += 1
+    except Exception as exc:  # noqa: BLE001 - UI hygiene must never break a cancellation or an accept
+        logger.warning('offer_closed push failed for trip %s: %s', trip_id, exc)
+    return queued
 
 
 # ---------------------------------------------------------------------------
@@ -308,6 +332,15 @@ def _candidate_driver_ids(trip, radius, epoch, distances=None):
     return ids
 
 
+def _rider_photo(trip):
+    try:
+        from servers.ride.rider_photo import rider_photo_path
+        return rider_photo_path(trip)
+    except Exception:  # noqa: BLE001 - a photo must never stop an offer
+        logger.exception('offer_rider_photo_failed trip=%s', trip.id)
+        return None
+
+
 def _offer_payload(trip, rider_name, vehicle_type):
     """The `ride_request` event body. Identical shape to the previous
     consumer implementation so the driver app needs no change."""
@@ -315,6 +348,8 @@ def _offer_payload(trip, rider_name, vehicle_type):
         'type': 'ride_request',
         'trip_id': trip.id,
         'rider_name': rider_name,
+        # Round 16: by trip, opened only by the driver who accepts (servers/ride/rider_photo.py).
+        'rider_photo': _rider_photo(trip),
         'pickup_lat': str(trip.pickup_lat),
         'pickup_lng': str(trip.pickup_long),
         'destination_lat': str(trip.destination_lat),

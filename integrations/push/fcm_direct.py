@@ -49,6 +49,9 @@ def android_config(kind):
 # title and body ride in the data for that handler. It expires with the offer: a phone that was
 # off must not ring for a ride that is gone.
 RINGING_TYPES = {'ride_request'}
+#: Round 16: silent, data-only orders to the driver app, e.g. stop ringing for an offer another
+#: driver took or the rider cancelled. Nothing is shown; the app's handler acts on it.
+SILENT_TYPES = {'offer_closed'}
 
 
 def ringing_message(token, title, body, payload):
@@ -134,7 +137,10 @@ def send(token, title, body, data):
     provider's own exception for anything else (the caller treats that as transient).
     """
     payload = {str(k): str(v) for k, v in (data or {}).items()}
-    if payload.get('type') in RINGING_TYPES and getattr(settings, 'RINGING_OFFER_PUSH', False):
+    if payload.get('type') in SILENT_TYPES:
+        message = messaging.Message(data=payload, android=messaging.AndroidConfig(priority='high', ttl=120),
+                                    token=token)
+    elif payload.get('type') in RINGING_TYPES and getattr(settings, 'RINGING_OFFER_PUSH', False):
         message = ringing_message(token, title, body, payload)
         if message is None:
             return None  # the offer has already expired: never ring for a ride that is gone

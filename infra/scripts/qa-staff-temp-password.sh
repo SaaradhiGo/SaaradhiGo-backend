@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Temporary passwords for QA operator accounts, for .github/workflows/qa-ops.yml (owner, 24 Dec).
 # Reads $QA_STAFF_TEMP: entries "user:<id>:<password>" or "new:<email>:<name>:<phone>:<password>", one per
-# line. Two-step sign-in is switched on for QA first (ADMIN_MFA_REQUIRED=true, not enforced: only accounts
-# with an authenticator, or one pending, are asked). Each password goes to the server through a one-off
+# line. QA has no two-step sign-in (owner, 25 Dec: ADMIN_MFA_REQUIRED=false, set in infra/qa/server.tf), so
+# no authenticator is enrolled here. Each password goes to the server through a one-off
 # SecureString that is deleted straight after; nothing secret is printed.  usage: <region>
 set -euo pipefail
 REGION="$1"
-PREFIX=/saaradhigo/qa/backend
 ONCE=/saaradhigo/qa/once/TEMP_PASSWORD
 ACTOR=qa.superadmin@saaradhigo.test
 [ -n "${QA_STAFF_TEMP:-}" ] || { echo "::error::QA_STAFF_TEMP is not set"; exit 1; }
@@ -16,16 +15,6 @@ id=$(aws ec2 describe-instances --region "$REGION" \
   --query 'Reservations[0].Instances[0].InstanceId' --output text)
 [ -n "$id" ] && [ "$id" != "None" ] || { echo "::error::No running QA server"; exit 1; }
 
-mfa=$(aws ssm get-parameter --region "$REGION" --name "$PREFIX/ADMIN_MFA_REQUIRED" \
-  --query Parameter.Value --output text 2>/dev/null || echo missing)
-if [ "$mfa" != "true" ]; then
-  aws ssm put-parameter --region "$REGION" --name "$PREFIX/ADMIN_MFA_REQUIRED" --type String \
-    --value true --overwrite >/dev/null
-  echo "ADMIN_MFA_REQUIRED: $mfa -> true; redeploying"
-  "$(dirname "$0")/qa-deploy.sh" "$REGION"
-else
-  echo "ADMIN_MFA_REQUIRED already true"
-fi
 
 run_cmd() {  # $1: the command's arguments (no secrets); the password is read on the server from $ONCE
   local inner="set -e; cd /opt/saaradhigo; source /opt/saaradhigo/qa.conf; export QA_TEMP_PASSWORD=\$(aws ssm get-parameter --region \$REGION --name $ONCE --with-decryption --query Parameter.Value --output text); docker compose run --rm --no-deps -e QA_TEMP_PASSWORD backend python manage.py set_temporary_password $1 --actor-email $ACTOR"

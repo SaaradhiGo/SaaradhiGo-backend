@@ -230,7 +230,7 @@ jobs:
       - name: Photos to private storage (profile and vehicle; idempotent, counts only)
         if: inputs.task == 'move_photos_private'
         run: infra/scripts/qa-move-photos-private.sh "$AWS_REGION"
-      - name: Temporary console passwords (secret QA_STAFF_TEMP; two-step on for QA; nothing secret printed)
+      - name: Temporary console passwords (secret QA_STAFF_TEMP; no two-step on QA; nothing secret printed)
         if: inputs.task == 'qa_staff_temp_password'
         env:
           QA_STAFF_TEMP: ${{ secrets.QA_STAFF_TEMP }}

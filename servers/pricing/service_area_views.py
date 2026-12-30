@@ -22,7 +22,7 @@ from servers.admin_access.scoping import scoped_or_none
 from servers.approvals.service import ApprovalError
 
 from . import service_areas as areas
-from . import zone_impact
+from . import zone_impact, zone_workflow
 from .models import ServiceZone
 
 READ = ScopedPermission('zone.read')
@@ -132,10 +132,12 @@ def preview_view(request):
         return _refused(exc)
     values = {**d['values'], 'polygon_geojson': d['geometry']}
     result = zone_impact.impact(None, values, shape(d['geometry']), special=d['special'] is not None)
+    parent_code = f"{values['country']}-{values['state_code']}" if d['new_city_node'] else None
+    approval = zone_workflow.approval_outlook(request.user, values, new_city_parent_code=parent_code)
     # `cards` is the name the console reads (the service-areas contract); the zone preview's own
-    # name stays too.
-    return success_response({'problems': d['problems'], 'cards': result['cards_newly_applying'], **result},
-                            status.HTTP_200_OK)
+    # name stays too. `approval` drives the console's label: who can approve this request.
+    return success_response({'problems': d['problems'], 'cards': result['cards_newly_applying'],
+                             'approval': approval, **result}, status.HTTP_200_OK)
 
 
 @api_view(['POST'])

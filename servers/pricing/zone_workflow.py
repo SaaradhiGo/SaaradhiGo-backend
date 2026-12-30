@@ -498,6 +498,24 @@ def _extension(actor, spec):
     return parent, part, pgeom
 
 
+def approval_outlook(actor, values, *, new_city_parent_code=None):
+    """Who could check the `zone.change` request `actor` would raise for `values` (round 18).
+
+    The console's approval label reads this, so it says what the approve button will do: the same
+    scope node `propose_create` uses, and the same rules a checker meets at the button
+    (`self_approval_allowed` only applies while no other operator could check it).
+    """
+    from servers.approvals import service as approvals
+    from servers.approvals.models import ApprovalRequest
+
+    code = new_city_parent_code or values.get('geo_node')
+    row = ApprovalRequest(action_key='zone.change', maker_id=actor.pk, country=values.get('country') or '',
+                          scope_node=GeoNode.objects.filter(code=code).first())
+    others = sum(1 for _ in approvals._possible_checkers(row))
+    return {'self_approval': others == 0 and approvals.self_approval_allowed(row, actor),
+            'other_checkers': others}
+
+
 def propose_create(actor, raw, *, reason='', http_request=None, extend_parent=None,
                    new_city_node=None):
     """A new zone. Round 18 (service areas) adds two things that ride in the SAME request:

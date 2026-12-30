@@ -39,7 +39,7 @@ PRIORITY = {'city': 10, 'subzone': 100}
 #: Gaps narrower than this (degrees, about 1 km) between merged cities are filled.
 GAP_DEG = 0.01
 #: How tightly separate cities are wrapped into one area (0 = tightest, 1 = convex hull).
-HULL_RATIO = 0.3
+HULL_RATIO = 0.6
 #: The most points an area is drawn with: enough for a city edge, few enough to drag.
 MAX_VERTICES = 250
 SPECIAL_KINDS = {

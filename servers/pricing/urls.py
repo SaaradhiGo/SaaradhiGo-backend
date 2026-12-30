@@ -9,7 +9,7 @@ from servers.pricing.views import (
 )
 
 
-from . import booking_fee_views, fee_plan_views, trip_charge_views
+from . import booking_fee_views, fee_plan_views, service_area_views, trip_charge_views
 from .commission_views import (
     commission_matrix, config_list, config_update, fare_cards_overview, fare_cards_preview, regulation_preview,
     zone_areas_preview, zone_areas_view,
@@ -69,6 +69,14 @@ urlpatterns = [
     path('admin/vehicle-classes/', vehicle_classes, name='vehicle-classes'),
     path('admin/vehicle-classes/<int:pk>/', vehicle_class_detail, name='vehicle-class'),
     path('admin/fare-cards/overview/', fare_cards_overview, name='fare-cards-overview'),
+    path('admin/service-areas/states/', service_area_views.states_view, name='service-area-states'),
+    path('admin/service-areas/cities/', service_area_views.cities_view, name='service-area-cities'),
+    path('admin/service-areas/nearby/', service_area_views.nearby_view, name='service-area-nearby'),
+    path('admin/service-areas/boundary/', service_area_views.boundary_view, name='service-area-boundary'),
+    path('admin/service-areas/places/', service_area_views.places_view, name='service-area-places'),
+    path('admin/service-areas/draft/', service_area_views.draft_view, name='service-area-draft'),
+    path('admin/service-areas/preview/', service_area_views.preview_view, name='service-area-preview'),
+    path('admin/service-areas/create/', service_area_views.create_view, name='service-area-create'),
     path('admin/zones/<int:zone_id>/areas/', zone_areas_view, name='zone-areas'),
     path('admin/zones/<int:zone_id>/areas/preview/', zone_areas_preview, name='zone-areas-preview'),
     path('admin/fare-cards/preview/', fare_cards_preview, name='fare-cards-preview'),

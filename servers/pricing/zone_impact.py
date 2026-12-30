@@ -152,7 +152,7 @@ def _city_code(zone):
     return node.code if node is not None else None
 
 
-def impact(zone, values, geom, *, now=None):
+def impact(zone, values, geom, *, now=None, special=False):
     """The 30-day impact of replacing `zone` (None = a new zone) with `values`."""
     from servers.driver.models import VehicleType
     from servers.ride.models import Trip
@@ -175,6 +175,7 @@ def impact(zone, values, geom, *, now=None):
     no_card = Counter()             # (zone_code, vt_id) -> trips
     card_cache = {}
     driver_old, driver_new = defaultdict(Counter), defaultdict(Counter)
+    riders_moved = set()
 
     def card(z, vt_id):
         start = _card_zone(z)
@@ -192,9 +193,9 @@ def impact(zone, values, geom, *, now=None):
             pickup_lat__gte=min_lat, pickup_lat__lte=max_lat,
             pickup_long__gte=min_lon, pickup_long__lte=max_lon)
             .values_list('pickup_lat', 'pickup_long', 'requested_vehicle_type_id',
-                         'driver_id')
+                         'driver_id', 'user_id_id')
             .order_by('-requested_at'))
-        for lat, lon, vt_id, driver_id in qs[:MAX_TRIPS + 1].iterator(chunk_size=2000):
+        for lat, lon, vt_id, driver_id, rider_id in qs[:MAX_TRIPS + 1].iterator(chunk_size=2000):
             if scanned >= MAX_TRIPS:
                 truncated = True
                 break
@@ -208,6 +209,8 @@ def impact(zone, values, geom, *, now=None):
                 unchanged += 1
                 continue
             transitions[(old.code if old else None, new.code if new else None)] += 1
+            if rider_id is not None:
+                riders_moved.add(rider_id)
             old_card, new_card = card(old, vt_id), card(new, vt_id)
             if new_card is None:
                 if old_card is not None:
@@ -245,7 +248,11 @@ def impact(zone, values, geom, *, now=None):
         'moved_into_zone': into, 'moved_out_of_zone': out_of,
         'transitions': [{'from': a, 'to': b, 'trips': n}
                         for (a, b), n in sorted(transitions.items(), key=lambda kv: -kv[1])],
-        'drivers_whose_city_would_change': drivers_changed,
+        # Round 18: a special area (airport, station) inside its own city never changes a
+        # driver's home area, so the service-area preview has no drivers figure (None, not 0).
+        'kind': 'special' if special else 'city',
+        'drivers_whose_city_would_change': None if special else drivers_changed,
+        'riders_affected': len(riders_moved),
         'cards_newly_applying': cards,
         'pickups_without_a_card': missing,
         'trips_in_progress_now': (_in_progress(zone) if zone is not None else 0),

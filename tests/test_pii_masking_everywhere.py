@@ -631,6 +631,13 @@ INVENTORY = {
     'api/v1/safety/admin/rota/<str:city_code>/': False,
     'api/v1/reports/admin/daily-email/': False,
     'api/v1/pricing/admin/zones/cities/': False,
+    # Service areas (round 18): state lists, city and place names from the US Census and
+    # OpenStreetMap, boundaries. Places, never people.
+    'api/v1/pricing/admin/service-areas/states/': False,
+    'api/v1/pricing/admin/service-areas/cities/': False,
+    'api/v1/pricing/admin/service-areas/nearby/': False,
+    'api/v1/pricing/admin/service-areas/boundary/': False,
+    'api/v1/pricing/admin/service-areas/places/': False,
     'api/v1/pricing/admin/zones/(?P<pk>[^/.]+)/history/': False,
     # Live Ops map (module 10): dots, trips and alert pins are built from whitelists
     # (`live_ops.dots`), so no name, phone, plate or rider appears at all; the heatmap is

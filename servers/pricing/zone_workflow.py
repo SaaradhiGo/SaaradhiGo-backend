@@ -348,10 +348,12 @@ def _parent_zone(values):
     return parent
 
 
-def check_world(values, geom, zone=None):
+def check_world(values, geom, zone=None, *, parent_geom=None):
     """The rules that depend on OTHER zones. Raises `InvalidRequest`.
 
-    `zone` is the existing zone being changed (None for a new one).
+    `zone` is the existing zone being changed (None for a new one). `parent_geom`, when given,
+    is the parent's boundary to check against instead of its saved one: a special area raised
+    together with the extension of its city (round 18) is checked against the extended city.
     """
     parent = _parent_zone(values)
     if parent is not None and zone is not None:
@@ -363,7 +365,7 @@ def check_world(values, geom, zone=None):
             seen.add(cursor.id)
             cursor = cursor.parent
     if parent is not None and values['zone_type'] != 'city':
-        parent_geom = _polygon_for_zone(parent)
+        parent_geom = parent_geom if parent_geom is not None else _polygon_for_zone(parent)
         if parent_geom is None or not geo.contains(parent_geom, geom):
             raise InvalidRequest(
                 f'A {values["zone_type"]} zone must lie inside its parent {parent.code}.',
@@ -382,7 +384,9 @@ def check_world(values, geom, zone=None):
                     code='CITY_ZONES_OVERLAP', field='polygon_geojson')
     if zone is not None:
         outside = []
-        for child in zone.children.all():
+        # Only ACTIVE children: a special area that was switched off no longer pins its city's
+        # edge, so the city can be put back after it (round 18).
+        for child in zone.children.filter(is_active=True):
             child_geom = _polygon_for_zone(child)
             if (child.zone_type != 'city' and child_geom is not None
                     and not geo.contains(geom, child_geom)):
@@ -467,10 +471,52 @@ def _raise(actor, kind, zone_code, zone, node, payload, reason, http_request, co
         reason=reason, http_request=http_request)
 
 
-def propose_create(actor, raw, *, reason='', http_request=None):
+def _state_node_in_scope(user, code):
+    """Round 18: a NEW city is added under its state; the maker needs zone.write there."""
+    node = scoped_or_none(user, GeoNode.objects.all(), code=str(code or ''))
+    if node is None or node.kind != 'state':
+        raise NotInScope(f'The state {code} is not set up, or not in your scope.', field='geo_node')
+    if not granted(user, 'zone.write', node)[0]:
+        raise NotPermitted('You do not hold zone.write here.', code='SCOPE_NOT_HELD',
+                           field='geo_node')
+    return node
+
+
+def _extension(actor, spec):
+    """Validate the extension of a parent city proposed with a special area (round 18).
+    Returns (parent zone, payload part, extended geometry)."""
+    parent = ServiceZone.objects.select_related('geo_node', 'parent').filter(pk=spec['zone_id']).first()
+    if parent is None or not parent.is_active or parent.zone_type != 'city':
+        raise InvalidRequest('The service area to extend is gone or inactive.',
+                             code='PARENT_NOT_FOUND', field='extend_parent')
+    zone_write_gate(actor, parent)
+    pvalues, pgeom, parea, _notes = clean_values(
+        {'polygon_geojson': spec['geometry'], 'market_override_reason': 'unchanged'}, zone_values(parent))
+    check_world(pvalues, pgeom, parent)
+    part = {'zone': parent.id, 'zone_code': parent.code, 'base_version': current_version(parent),
+            'polygon_geojson': pvalues['polygon_geojson'], 'area_km2': round(parea, 3)}
+    return parent, part, pgeom
+
+
+def propose_create(actor, raw, *, reason='', http_request=None, extend_parent=None,
+                   new_city_node=None):
+    """A new zone. Round 18 (service areas) adds two things that ride in the SAME request:
+
+    * `new_city_node` {code, name, parent_code}: the city is not set up yet; it is added as a
+      DRAFT city under its state when the request is approved (launching it stays a separate,
+      readiness-checked step);
+    * `extend_parent` {zone_id, geometry}: the special area's city grows to take the place in;
+      the city's new boundary is checked now and again at approval, and gets its own revision.
+    """
     values, geom, area, notes = clean_values(raw, None)
     reason = _need_reason(reason)
-    node = city_node_in_scope(actor, values['geo_node'])
+    if new_city_node:
+        if GeoNode.objects.filter(code=values['geo_node']).exists():
+            raise WrongState(f'{values["geo_node"]} already exists; draw the area in it instead.',
+                             code='ZONE_EXISTS', field='geo_node')
+        node = _state_node_in_scope(actor, new_city_node.get('parent_code'))
+    else:
+        node = city_node_in_scope(actor, values['geo_node'])
     node_country = node.country.code if node.country is not None else None
     if node_country != values['country']:
         raise InvalidRequest(
@@ -479,9 +525,20 @@ def propose_create(actor, raw, *, reason='', http_request=None):
     if ServiceZone.objects.filter(code=values['code']).exists():
         raise WrongState(f'A zone {values["code"]} already exists.', code='ZONE_EXISTS',
                          field='code')
-    check_world(values, geom)
+    extension = parent_geom = None
+    if extend_parent:
+        parent, extension, parent_geom = _extension(actor, extend_parent)
+        if values.get('parent') != parent.code:
+            raise InvalidRequest('Only the special area\'s own service area can be extended.',
+                                 code='PARENT_MISMATCH', field='extend_parent')
+    check_world(values, geom, parent_geom=parent_geom)
     payload = {'kind': KIND_CREATE, 'zone_code': values['code'], 'values': values,
                'area_km2': round(area, 3), 'market_notes': notes}
+    if extension:
+        payload['extend_parent'] = extension
+    if new_city_node:
+        payload['new_city_node'] = {'code': values['geo_node'], 'name': str(new_city_node.get('name') or values['name'])[:120],
+                                    'parent_code': node.code}
     return _raise(actor, KIND_CREATE, values['code'], None, node, payload, reason,
                   http_request, values['country'])
 
@@ -644,9 +701,51 @@ def _refuse(exc):
     return registry.ExecutionRefused(code, exc.message if hasattr(exc, 'message') else str(exc))
 
 
+def _execute_extension(request_row, ext):
+    """Grow the parent city first (round 18), with its own revision, inside the caller's atomic."""
+    parent = _locked(request_row, ext)
+    ensure_baseline(parent)
+    before = {'version': current_version(parent), **zone_values(parent)}
+    try:
+        values, geom, _area, _notes = clean_values(
+            {'polygon_geojson': ext['polygon_geojson'], 'market_override_reason': 'approved request'},
+            zone_values(parent))
+        check_world(values, geom, parent)
+    except (InvalidRequest, WrongState) as exc:
+        raise _refuse(exc)
+    _apply(parent, values)
+    rev = write_revision(parent, KIND_UPDATE, request_row=request_row,
+                         reason=f'Extended to take in {p_code(request_row)}: {request_row.request_reason}')
+    _audit(KIND_UPDATE, parent, request_row, before, {'version': rev.version, **zone_values(parent)})
+    return parent
+
+
+def p_code(request_row):
+    return (request_row.payload or {}).get('zone_code') or 'a special area'
+
+
+def _execute_new_city_node(spec):
+    from servers.admin_access.models import DRAFT
+
+    node = GeoNode.objects.filter(code=spec['code']).first()
+    if node is not None:
+        if node.kind != 'city':
+            raise registry.ExecutionRefused('GEO_NODE_NOT_CITY', f"{spec['code']} is not a city.")
+        return node
+    state = GeoNode.objects.filter(code=spec['parent_code'], kind='state').first()
+    if state is None:
+        raise registry.ExecutionRefused('PARENT_MISSING', f"{spec['parent_code']} no longer exists.")
+    return GeoNode.objects.create(kind='city', code=spec['code'], name=spec['name'], parent=state,
+                                  status=DRAFT)
+
+
 def _execute_create(request_row, p):
     values = p['values']
     with transaction.atomic():
+        if p.get('new_city_node'):
+            _execute_new_city_node(p['new_city_node'])
+        if p.get('extend_parent'):
+            _execute_extension(request_row, p['extend_parent'])
         node = GeoNode.objects.filter(code=values['geo_node'], kind='city').first()
         if node is None:
             raise registry.ExecutionRefused('TARGET_GONE', 'The city geo node is gone.')

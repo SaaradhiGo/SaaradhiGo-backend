@@ -154,6 +154,10 @@ class TestCityArea:
         # Twin Falls and Kimberly are 1.2 km apart: the gap is filled, so they are one polygon.
         assert merged.contains(Point(-114.392, 42.54))
         assert all(merged.buffer(1e-6).contains(shape(g)) for g in (TWIN, KIMBERLY, FILER))
+        # Filer does not touch the others: still one area, covering the ground between them.
+        assert merged.geom_type == 'Polygon' and merged.contains(Point(-114.56, 42.565))
+        # Filer does not touch the others: still one area, covering the ground between them.
+        assert merged.geom_type == 'Polygon' and merged.contains(Point(-114.56, 42.565))
 
     def test_create_adds_the_city_as_a_draft_node_in_the_same_approval(self, world, sources):
         maker, _ = world.super

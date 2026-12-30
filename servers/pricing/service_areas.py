@@ -19,6 +19,7 @@ import math
 import re
 
 from django.core.cache import cache
+from shapely import concave_hull
 from shapely.geometry import MultiPolygon, Polygon, shape
 from shapely.ops import nearest_points, unary_union
 
@@ -37,6 +38,8 @@ from .services import _polygon_for_zone
 PRIORITY = {'city': 10, 'subzone': 100}
 #: Gaps narrower than this (degrees, about 1 km) between merged cities are filled.
 GAP_DEG = 0.01
+#: How tightly separate cities are wrapped into one area (0 = tightest, 1 = convex hull).
+HULL_RATIO = 0.3
 #: The most points an area is drawn with: enough for a city edge, few enough to drag.
 MAX_VERTICES = 250
 SPECIAL_KINDS = {
@@ -173,10 +176,16 @@ def tidy(geom, *, max_vertices=MAX_VERTICES):
 
 
 def merge(geoms):
-    """One area from several city boundaries: joined, small gaps filled, holes dropped."""
+    """One area from several city boundaries: joined, small gaps filled, holes dropped.
+
+    Cities that still do not touch (Filer is 10 km from Twin Falls) are joined by a tight
+    outline around them (a concave hull), so the area is one shape that also covers the roads
+    between them, as the console shows. The maker can still drag the edge in."""
     joined = unary_union([g.buffer(0) for g in geoms])
-    closed = joined.buffer(GAP_DEG, join_style=2).buffer(-GAP_DEG, join_style=2)
-    return tidy(unary_union([joined, closed]))
+    closed = unary_union([joined, joined.buffer(GAP_DEG, join_style=2).buffer(-GAP_DEG, join_style=2)])
+    if isinstance(closed, MultiPolygon):
+        closed = unary_union([closed, concave_hull(closed, ratio=HULL_RATIO)])
+    return tidy(closed)
 
 
 def circle(lat, lng, radius_m, points=48):

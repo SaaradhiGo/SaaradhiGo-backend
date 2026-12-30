@@ -206,6 +206,9 @@ class TestSpecialArea:
         p = body_of(post(maker, f'{SA}/preview/', airport_body(world), expect=200))
         assert p['kind'] == 'special' and p['drivers_whose_city_would_change'] is None
         assert 'riders_affected' in p and 'cards_newly_applying' in p
+        # The console reads these names (it crashed on QA without `cards`).
+        assert isinstance(p['cards'], list) and isinstance(p['transitions'], list)
+        assert {'trips_scanned', 'trips_moved'} <= set(p)
 
     def test_approved_airport_wins_over_the_city_for_a_quote_point(self, world, sources):
         maker, _ = world.super

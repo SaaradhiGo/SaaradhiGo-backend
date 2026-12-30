@@ -25,7 +25,7 @@ from servers.pricing import boundary_sources as src
 from servers.pricing.boundary_models import BoundaryCache
 from servers.pricing.models import ServiceZone, ServiceZoneRevision
 from servers.pricing.services import find_zone_for_point
-from test_finance_actions import body_of, error_code, get, post
+from test_finance_actions import body_of, checker, error_code, get, post
 from test_zones_module import approve, geo, poly, request_id_of, world  # noqa: F401 (fixtures)
 
 pytestmark = [pytest.mark.django_db]
@@ -209,6 +209,18 @@ class TestSpecialArea:
         # The console reads these names (it crashed on QA without `cards`).
         assert isinstance(p['cards'], list) and isinstance(p['transitions'], list)
         assert {'trips_scanned', 'trips_moved'} <= set(p)
+
+    def test_preview_says_who_can_approve_it(self, world, sources, settings):
+        """The console's approval label follows the real rule (round 18 QA: it said "approve this
+        yourself" while another checker existed, and the server refused the self-approval)."""
+        settings.APPROVALS_SOLO_SUPER_ADMIN = True
+        settings.IS_PRODUCTION = False
+        maker, _ = world.super
+        first = body_of(post(maker, f'{SA}/preview/', airport_body(world), expect=200))['approval']
+        assert first['self_approval'] is (first['other_checkers'] == 0)
+        checker()  # a second operator who may check zone changes
+        then = body_of(post(maker, f'{SA}/preview/', airport_body(world), expect=200))['approval']
+        assert then['self_approval'] is False and then['other_checkers'] >= 1
 
     def test_approved_airport_wins_over_the_city_for_a_quote_point(self, world, sources):
         maker, _ = world.super

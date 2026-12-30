@@ -132,7 +132,10 @@ def preview_view(request):
         return _refused(exc)
     values = {**d['values'], 'polygon_geojson': d['geometry']}
     result = zone_impact.impact(None, values, shape(d['geometry']), special=d['special'] is not None)
-    return success_response({'problems': d['problems'], **result}, status.HTTP_200_OK)
+    # `cards` is the name the console reads (the service-areas contract); the zone preview's own
+    # name stays too.
+    return success_response({'problems': d['problems'], 'cards': result['cards_newly_applying'], **result},
+                            status.HTTP_200_OK)
 
 
 @api_view(['POST'])

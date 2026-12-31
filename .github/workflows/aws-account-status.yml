@@ -26,8 +26,10 @@ jobs:
           set -euo pipefail
           echo "account $(aws sts get-caller-identity --query Account --output text)," \
             "alias: $(aws iam list-account-aliases --query 'AccountAliases[0]' --output text)"
-          aws cloudformation describe-stacks --stack-name saaradhigo-github-deploy \
-            --query 'Stacks[0].[StackStatus, Outputs[].OutputValue]' --output text || echo "no bootstrap stack yet"
+          # A StackSet names its stack StackSet-saaradhigo-github-deploy-<id>.
+          aws cloudformation describe-stacks \
+            --query "Stacks[?contains(StackName, 'saaradhigo-github-deploy')].[StackName, StackStatus, join(' ', Outputs[].OutputValue)]" \
+            --output text || echo "no bootstrap stack yet"
           aws sesv2 get-account --query \
             '{production_access: ProductionAccessEnabled, sending: SendingEnabled, enforcement: EnforcementStatus, review: Details.ReviewDetails.Status, case: Details.ReviewDetails.CaseId, max_24h: SendQuota.Max24HourSend, per_second: SendQuota.MaxSendRate, sent_24h: SendQuota.SentLast24Hours}' \
             --output table

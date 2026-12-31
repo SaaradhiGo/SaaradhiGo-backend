@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# QA SES tasks for .github/workflows/qa-ops.yml. Prints statuses and counts, never an address.
-#   usage: qa-ses.sh status|request|samples <region>
+# SES tasks for .github/workflows/qa-ops.yml (QA) and deploy.yml job prod-email (SES_DOMAINS set).
+# Prints statuses and counts, never an address.
+#   usage: [SES_DOMAINS="a b"] qa-ses.sh status|request|samples <region>
 set -euo pipefail
 TASK="$1"
 REGION="$2"
-DOMAINS=(qa.saaradhigo.com saaradhigo.com)
+read -r -a DOMAINS <<< "${SES_DOMAINS:-qa.saaradhigo.com saaradhigo.com}"
 
 status() {
   aws sesv2 get-account --region "$REGION" --query \

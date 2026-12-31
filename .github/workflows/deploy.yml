@@ -451,8 +451,8 @@ jobs:
           EMAIL_ENABLED="${{ vars.QA_EMAIL_ENABLED == 'true' }}"
           if [ "$EMAIL_ENABLED" = "true" ]; then
             terraform -chdir=infra/email init -input=false "${BACKEND[@]}" -backend-config=key=email/terraform.tfstate
-            # Round 17: saaradhigo.in was never ours. Forget its identity (prevent_destroy) instead of failing the
-            # apply; the unverified identity stays in SES until someone with SES delete rights removes it.
+            # saaradhigo.in is ours, but India PROD sends from SaaradhiGo's own account (job prod-email), not
+            # this QA account: forget any old .in identity here (prevent_destroy) instead of failing the apply.
             for a in 'aws_sesv2_email_identity_mail_from_attributes.domain["saaradhigo.in"]' 'aws_sesv2_email_identity.domain["saaradhigo.in"]'; do
               if terraform -chdir=infra/email state list | grep -qxF "$a"; then terraform -chdir=infra/email state rm "$a"; fi
             done
@@ -486,6 +486,66 @@ jobs:
       - name: Migrate and restart the QA stack (SSM Run Command)
         if: steps.preflight.outputs.configured == 'true'
         run: infra/scripts/qa-deploy.sh "$AWS_REGION"
+
+  prod-email:
+    name: email setup in SaaradhiGo's account (SES ap-south-1)
+    needs: [test, lint, infra-validate, secret-scan]
+    # Runs on every push to main (a dev -> main release Srini approves), under environment
+    # production-in, independent of its DEPLOY_ENABLED switch: SES identities saaradhigo.com (US PROD) and saaradhigo.in (India PROD) in
+    # 965734827269, their DKIM records for GoDaddy, and the SES production access request (once).
+    # Idempotent; touches nothing but SES and its own state.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true'
+    environment: production-in
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: aws-production-in-email
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ap-south-1
+    steps:
+      - name: Is the production role set?
+        id: preflight
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -n "$ROLE" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"
+          else echo "configured=false" >> "$GITHUB_OUTPUT"; echo "::notice title=Email setup skipped::production-in has no AWS_DEPLOY_ROLE_ARN."; fi
+      - uses: actions/checkout@v4
+        if: steps.preflight.outputs.configured == 'true'
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.preflight.outputs.configured == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.preflight.outputs.configured == 'true'
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: SES identities, DKIM records, production access
+        if: steps.preflight.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          # infra/email has no account guard of its own: refuse anything but SaaradhiGo's account.
+          [ "$(aws sts get-caller-identity --query Account --output text)" = "965734827269" ] \
+            || { echo "::error::production-in role is not in 965734827269"; exit 1; }
+          read -r -a BACKEND < <(infra/scripts/ensure-state.sh production-in "$AWS_REGION")
+          terraform -chdir=infra/email init -input=false "${BACKEND[@]}" -backend-config=key=email/terraform.tfstate
+          terraform -chdir=infra/email apply -input=false -auto-approve \
+            -var 'domains=["saaradhigo.com","saaradhigo.in"]' -var adopt_saaradhigo_com=false
+          {
+            echo "### New DNS records for GoDaddy (SES DKIM; MAIL FROM, SPF and DMARC already exist)"
+            terraform -chdir=infra/email output -json dns_records_for_godaddy \
+              | jq -r '.[] | select(.type == "CNAME") | "- \(.zone) CNAME \(.host) -> \(.value)"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          # Files the request only if not granted or pending, then prints access, review state and case id.
+          SES_DOMAINS="saaradhigo.com saaradhigo.in" infra/scripts/qa-ses.sh request "$AWS_REGION" | tee -a "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: deploy production-in (AWS ap-south-1)

@@ -20,6 +20,13 @@ Parameters:
   GitHubOrg:
     Type: String
     Default: SaaradhiGo
+  CreateQaRole:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: "'false' in 965734827269 until QA moves there: an unused qa role would hand prod-account rights to the dev-gated qa environment."
+Conditions:
+  WithQa: !Equals [!Ref CreateQaRole, 'true']
 Resources:
   GitHubOidc:
     Type: AWS::IAM::OIDCProvider
@@ -90,6 +97,7 @@ Resources:
 
   QaBoundary:
     Type: AWS::IAM::ManagedPolicy
+    Condition: WithQa
     Properties:
       ManagedPolicyName: saaradhigo-qa-boundary
       Description: Ceiling for every role the QA deploy role creates (the QA server role).
@@ -382,6 +390,7 @@ Resources:
   # ---- qa ---------------------------------------------------------------------------------
   QaDeployRole:
     Type: AWS::IAM::Role
+    Condition: WithQa
     Properties:
       RoleName: saaradhigo-github-deploy-qa
       MaxSessionDuration: 3600
@@ -698,6 +707,7 @@ Outputs:
     Description: production-in deploy role; variable AWS_DEPLOY_ROLE_ARN of GitHub environment production-in.
     Value: !GetAtt DeployRole.Arn
   QaRoleArn:
+    Condition: WithQa
     Description: qa deploy role; variable AWS_DEPLOY_ROLE_ARN of GitHub environment qa.
     Value: !GetAtt QaDeployRole.Arn
   ReadOnlyRoleArn:

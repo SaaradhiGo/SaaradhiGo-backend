@@ -18,9 +18,9 @@ curl -fsSL https://raw.githubusercontent.com/SaaradhiGo/SaaradhiGo-backend/<comm
 
 It enters the account through `OrganizationAccountAccessRole` and makes, in ap-south-1:
 
-- stack `saaradhigo-github-deploy` (`github-oidc.yml`): OIDC provider, `saaradhigo-github-deploy`
-  (environment `production-in`, main only, Srini as reviewer), `saaradhigo-github-deploy-qa` (environment
-  `qa`, unused until QA moves), `saaradhigo-github-readonly` (workflow `aws-account-status.yml`);
+- stack `saaradhigo-github-deploy` (`github-oidc.yml`, `CreateQaRole=false`): OIDC provider,
+  `saaradhigo-github-deploy` (environment `production-in`, main only, Srini as reviewer) and
+  `saaradhigo-github-readonly` (read only; any job in environment `qa` of the backend repo);
 - SES: saaradhigo.com and saaradhigo.in (Easy DKIM, MAIL FROM `mail.<domain>`), account suppression,
   topic `saaradhigo-prod-ses-events` and configuration set `saaradhigo-prod` (bounce, complaint, delivery,
   reject), adopted by `infra/production` on its first apply, which also subscribes the webhook;
@@ -34,7 +34,7 @@ Afterwards run workflow **AWS account status** (read only) to see the roles, DKI
 ## Moving QA into 965734827269 (later, not now)
 
 1. Back up QA: final `pg_dump` to S3, list the media buckets and the `/saaradhigo/qa/*` SSM names.
-2. Set GitHub environment `qa` (backend and web) `AWS_DEPLOY_ROLE_ARN` to
+2. Update the stack with `CreateQaRole=true`, give environment `qa` a required reviewer, then set GitHub environment `qa` (backend and web) `AWS_DEPLOY_ROLE_ARN` to
    `arn:aws:iam::965734827269:role/saaradhigo-github-deploy-qa`. The next QA deploy creates a new state
    bucket and builds `infra/qa` there (server, RDS, ECR, configuration set `saaradhigo-qa`).
 3. Email: apply `infra/email` there (identity qa.saaradhigo.com); Srini adds its 3 new DKIM CNAMEs.

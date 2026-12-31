@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-time, by Srini, in AWS CloudShell of the MANAGEMENT account 668506406280 (any region):
 #   curl -fsSL https://raw.githubusercontent.com/SaaradhiGo/SaaradhiGo-backend/<commit>/infra/bootstrap/new-account.sh | REF=<commit> bash
+# REF must be that same full 40-character commit, so the IAM it deploys is exactly what was reviewed.
 # It enters SaaradhiGo's own account 965734827269 through OrganizationAccountAccessRole and, in
 # ap-south-1: deploys the GitHub OIDC roles (github-oidc.yml, stack saaradhigo-github-deploy); sets up
 # SES (saaradhigo.com and saaradhigo.in with Easy DKIM and MAIL FROM mail.<domain>, account
@@ -12,7 +13,8 @@ set -euo pipefail
 MGMT=668506406280
 ACCOUNT=965734827269
 REGION=ap-south-1
-REF="${REF:-dev}"
+REF="${REF:-}"
+[[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "Set REF to the full 40-character commit (see the first lines). Nothing was changed."; exit 1; }
 RAW="https://raw.githubusercontent.com/SaaradhiGo/SaaradhiGo-backend/${REF}/infra/bootstrap"
 DOMAINS=(saaradhigo.com saaradhigo.in)
 NAME=saaradhigo-prod
@@ -42,7 +44,8 @@ curl -fsSL "$RAW/ses-production-access.json" -o "$WORK/access.json"
 
 echo "== 1. GitHub OIDC roles (stack saaradhigo-github-deploy)"
 aws cloudformation deploy --stack-name saaradhigo-github-deploy --template-file "$WORK/github-oidc.yml" \
-  --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset --tags "project=saaradhigo" >/dev/null
+  --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset --tags "project=saaradhigo" \
+  --parameter-overrides CreateQaRole=false >/dev/null
 aws cloudformation describe-stacks --stack-name saaradhigo-github-deploy \
   --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output text
 
@@ -58,7 +61,11 @@ done
 aws sesv2 put-account-suppression-attributes --suppressed-reasons BOUNCE COMPLAINT
 
 echo "== 3. Events topic and configuration set $NAME"
-TOPIC=$(aws sns create-topic --name "${NAME}-ses-events" --tags "${TAGS[@]}" --query TopicArn --output text)
+TOPIC="arn:aws:sns:${REGION}:${ACCOUNT}:${NAME}-ses-events"
+# Create only when missing: once infra/production adopts it, its tags differ and create-topic would fail.
+if ! aws sns get-topic-attributes --topic-arn "$TOPIC" >/dev/null 2>&1; then
+  aws sns create-topic --name "${NAME}-ses-events" --tags "${TAGS[@]}" >/dev/null
+fi
 if ! aws sesv2 get-configuration-set --configuration-set-name "$NAME" >/dev/null 2>&1; then
   aws sesv2 create-configuration-set --configuration-set-name "$NAME" \
     --reputation-options ReputationMetricsEnabled=true \
@@ -66,7 +73,7 @@ if ! aws sesv2 get-configuration-set --configuration-set-name "$NAME" >/dev/null
 fi
 DEST="{\"Enabled\":true,\"MatchingEventTypes\":[\"BOUNCE\",\"COMPLAINT\",\"DELIVERY\",\"REJECT\"],\"SnsDestination\":{\"TopicArn\":\"$TOPIC\"}}"
 if aws sesv2 get-configuration-set-event-destinations --configuration-set-name "$NAME" \
-    --query 'EventDestinations[].Name' --output text | grep -qw ses-events; then
+    --query 'EventDestinations[].Name' --output text | tr '\t' '\n' | grep -qx ses-events; then
   aws sesv2 update-configuration-set-event-destination --configuration-set-name "$NAME" \
     --event-destination-name ses-events --event-destination "$DEST"
 else

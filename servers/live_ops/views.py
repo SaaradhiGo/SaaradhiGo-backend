@@ -24,6 +24,7 @@ from . import audit
 from .config import TICKET_TTL_SECONDS
 from .heatmap import BadWindow, build_heatmap
 from .scope import AGGREGATE, READ, LiveScope, coordinates_exact
+from .roster import roster_rows
 from .snapshot import CityNotVisible, build_snapshot
 from .tickets import TicketStoreUnavailable, issue_ticket
 
@@ -133,3 +134,28 @@ def heatmap(request):
     audit.view_once(request, kind='heatmap', scope=scope, city=city,
                     detail={'window_minutes': data['window_minutes']})
     return success_response(data, status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, GATE])
+def roster(request):
+    """Round 19: the drivers on the caller's live map with name, plate, vehicle type and status.
+    `?city=<code>` as in the snapshot. `liveops.read` only; aggregate-only callers are refused."""
+    scope = LiveScope.of(request.user)
+    if not scope.can_read:
+        return error_response(
+            code='FORBIDDEN', message='You do not hold the live map capability.',
+            field='capability', issue='liveops.read is needed for the driver list',
+            status=status.HTTP_403_FORBIDDEN)
+    city = (request.query_params.get('city') or '').strip()
+    within, refusal = _market_path(request)
+    if refusal:
+        return refusal
+    try:
+        data = build_snapshot(request.user, scope, city_code=city,
+                              exact=coordinates_exact(request.user), within=within)
+    except CityNotVisible:
+        return _no_such_city(city)
+    audit.view_once(request, kind='roster', scope=scope, city=city)
+    return success_response({'drivers': roster_rows(request.user, data.get('drivers') or [])},
+                            status.HTTP_200_OK)

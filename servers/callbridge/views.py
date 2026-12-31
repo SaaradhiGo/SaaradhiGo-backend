@@ -87,7 +87,14 @@ def start_call(request, trip_id):
                                          expires_at=until)
     caller, callee = ((trip.user_id, trip.driver_id.user_id) if role == 'rider'
                       else (trip.driver_id.user_id, trip.user_id))
-    bridge = provider.start(session, caller.phone_number, callee.phone_number)
+    caller_number, callee_number = caller.phone_number, callee.phone_number
+    # Round 19: booked for someone else -- the driver's side of the bridge is the passenger.
+    if trip.passenger_phone:
+        if role == 'rider':
+            caller_number = trip.passenger_phone
+        else:
+            callee_number = trip.passenger_phone
+    bridge = provider.start(session, caller_number, callee_number)
     session.provider_ref = bridge.ref[:100]
     session.save(update_fields=['provider_ref'])
     return success_response({'call': session_json(session, bridge)}, status.HTTP_201_CREATED)

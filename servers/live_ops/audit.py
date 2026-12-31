@@ -18,7 +18,8 @@ from django.core.cache import cache
 from servers.admin_audit.services import record_admin_action
 
 from .config import (
-    AUDIT_HEATMAP_VIEWED, AUDIT_SESSION_CLOSED, AUDIT_SESSION_OPENED, AUDIT_SNAPSHOT_VIEWED,
+    AUDIT_HEATMAP_VIEWED, AUDIT_ROSTER_VIEWED, AUDIT_SESSION_CLOSED, AUDIT_SESSION_OPENED,
+    AUDIT_SNAPSHOT_VIEWED,
     AUDIT_TICKET_ISSUED,
 )
 
@@ -70,7 +71,8 @@ def ticket_issued(request, *, scope):
 
 def view_once(request, *, kind, scope, city, detail=None):
     """Audit a polled REST view, at most once per window per user and kind."""
-    action = {'snapshot': AUDIT_SNAPSHOT_VIEWED, 'heatmap': AUDIT_HEATMAP_VIEWED}[kind]
+    action = {'snapshot': AUDIT_SNAPSHOT_VIEWED, 'heatmap': AUDIT_HEATMAP_VIEWED,
+              'roster': AUDIT_ROSTER_VIEWED}[kind]
     key = f'liveops:viewed:{request.user.id}:{kind}'
     if not cache.add(key, 1, VIEW_AUDIT_WINDOW_SECONDS):
         return None

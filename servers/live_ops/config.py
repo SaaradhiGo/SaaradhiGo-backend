@@ -76,3 +76,5 @@ AUDIT_SESSION_CLOSED = 'live_ops_session_closed'
 AUDIT_TICKET_ISSUED = 'live_ops_ticket_issued'
 AUDIT_SNAPSHOT_VIEWED = 'live_ops_snapshot_viewed'
 AUDIT_HEATMAP_VIEWED = 'live_ops_heatmap_viewed'
+#: Round 19: the driver list beside the live map (names and plates, masked without pii.view).
+AUDIT_ROSTER_VIEWED = 'live_ops_roster_viewed'

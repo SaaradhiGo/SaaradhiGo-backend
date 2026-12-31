@@ -32,7 +32,7 @@ class TripAdminForm(forms.ModelForm):
 
     class Meta:
         model = Trip
-        fields = '__all__'
+        exclude = ('passenger_phone',)  # round 19: never shown decrypted in Django admin
 
     def clean(self):
         cleaned = super().clean()

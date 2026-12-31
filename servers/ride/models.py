@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth import get_user_model
 from servers.driver.models import Vehicle,Driver,VehicleType
 from base.currency_stamp import CurrencyStampedModel
+from base.encrypted import EncryptedCharField
 from base.money import MinorUnitsAmount, as_decimal, currency_of, from_minor, to_minor
 
 User=get_user_model()
@@ -97,6 +98,10 @@ class Trip(CurrencyStampedModel, models.Model):
     # a trip's status, its fare, or any settlement. Absence of connectivity is
     # not evidence of abandonment: a legitimate ride can cross a tunnel, run for
     # hours, or sit on a phone whose battery died.
+    # Round 19 ("Who's riding?"): set only when the rider books for someone else. The driver sees
+    # the name, and the phone while the trip is live; encrypted at rest like other personal data.
+    passenger_name=models.CharField(max_length=80, blank=True, default='')
+    passenger_phone=EncryptedCharField(max_length=256, blank=True, default='')
     last_driver_activity_at=models.DateTimeField(
         blank=True, null=True, db_index=True,
         help_text='Server clock, last time the assigned driver was seen alive on '

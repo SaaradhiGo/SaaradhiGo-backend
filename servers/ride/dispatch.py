@@ -348,6 +348,8 @@ def _offer_payload(trip, rider_name, vehicle_type):
         'type': 'ride_request',
         'trip_id': trip.id,
         'rider_name': rider_name,
+        # Round 19: the person to pick up when the rider booked for someone else ('' otherwise).
+        'passenger_name': trip.passenger_name or '',
         # Round 16: by trip, opened only by the driver who accepts (servers/ride/rider_photo.py).
         'rider_photo': _rider_photo(trip),
         'pickup_lat': str(trip.pickup_lat),

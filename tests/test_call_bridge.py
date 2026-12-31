@@ -78,3 +78,27 @@ def test_a_real_provider_stays_off_until_enabled(auth_client_rider, auth_client_
     r = auth_client_rider[0].post(f'/api/v1/calls/trips/{trip.id}/start/')
     assert r.status_code == 503 and r.json()['error']['code'] == 'CALLING_UNAVAILABLE'
     assert not CallSession.objects.exists()
+
+
+@pytest.mark.parametrize('side', ['rider', 'driver'])
+def test_booked_for_someone_else_the_driver_side_is_the_passenger(auth_client_rider, auth_client_driver,
+                                                                  settings, monkeypatch, side):
+    """Round 19: the driver's call reaches the passenger, and the passenger's number never leaves."""
+    from servers.callbridge import providers
+    settings.CALL_BRIDGE_FAKE_NUMBER = '+914000000000'
+    rider_client, rider = auth_client_rider
+    driver_client, driver = auth_client_driver
+    trip = _trip(rider, driver, 'accepted', passenger_name='Amma K', passenger_phone='+919000000777')
+    dialled = []
+    real = providers.get_provider(None).__class__.start
+    monkeypatch.setattr(providers.get_provider(None).__class__, 'start',
+                        lambda self, session, a, b: dialled.append((a, b)) or real(self, session, a, b))
+    client = rider_client if side == 'rider' else driver_client
+    r = client.post(f'/api/v1/calls/trips/{trip.id}/start/')
+    assert r.status_code == 201, r.content
+    assert '9000000777' not in r.content.decode()
+    caller, callee = dialled[0]
+    if side == 'driver':
+        assert caller == driver.phone_number and callee == '+919000000777'
+    else:
+        assert caller == '+919000000777' and callee == driver.phone_number

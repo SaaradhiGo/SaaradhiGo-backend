@@ -262,7 +262,7 @@ class TripDetailSerializer(TripListSerializer):
             'invoice', 'search_expires_at', 'vehicle_line',
             # 14 Nov (USA): a card held at booking (never "pay again"), the market's cash and tip
             # rules, and the tip given.
-            'card_held', 'market_rules', 'tip', 'rider_accessibility_note',
+            'card_held', 'market_rules', 'tip', 'rider_accessibility_note', 'passenger',
             # 15 Nov (USA round 5): refunds on the trip, for the receipt.
             'refunds',
             # 17 Dec: what an online fare was paid with ('card', 'upi', ...), or null.
@@ -282,6 +282,20 @@ class TripDetailSerializer(TripListSerializer):
     tip = serializers.SerializerMethodField()
 
     rider_accessibility_note = serializers.SerializerMethodField()
+    passenger = serializers.SerializerMethodField()
+
+    def get_passenger(self, obj):
+        """Round 19: the person riding when the rider booked for someone else. The rider and the
+        assigned driver see the name. The number is never sent to an app: the driver's call goes
+        through the masked call bridge, which dials the passenger (callbridge/views.start_call)."""
+        if not obj.passenger_name:
+            return None
+        request = self.context.get('request') if hasattr(self, 'context') else None
+        uid = getattr(getattr(request, 'user', None), 'id', None)
+        is_rider = uid is not None and uid == obj.user_id_id
+        if not (is_rider or self._party(obj)):
+            return None
+        return {'name': obj.passenger_name, 'has_phone': bool(obj.passenger_phone)}
 
     def get_rider_accessibility_note(self, obj):
         # Only the trip's rider and driver read it.

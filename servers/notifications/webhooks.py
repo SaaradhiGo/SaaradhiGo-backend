@@ -114,10 +114,15 @@ def _apply(provider, event):
             changed |= did
         return changed
 
+    if event.kind == 'email_event':
+        return record_email_event(event)
+
     if event.kind in ('bounce', 'complaint'):
         message = NotificationMessage.objects.filter(
             provider=provider, provider_message_id=event.provider_message_id).first()
         if message is None:
+            # Round 19: mail sent through direct.email has no message row; the address-level
+            # EmailEvent recorded above already suppresses it.
             return False
         changed = False
         for user in preferences.users_for_message(message):
@@ -138,3 +143,29 @@ def webhook(request, provider, token=''):
         return HttpResponse(f'<?xml version="1.0" encoding="UTF-8"?><Response>{message}</Response>',
                             content_type='text/xml')
     return JsonResponse(body, status=status)
+
+
+def record_email_event(event):
+    """Round 19: one EmailEvent per SES delivery/bounce/complaint and recipient (fingerprint and
+    domain only). A permanent bounce or a complaint marks the address suppressed."""
+    from django.db import IntegrityError, transaction
+
+    from base.encrypted import fingerprint
+
+    from .models import EmailEvent
+
+    address = (event.email or '').strip().lower()
+    if not address or event.status not in (EmailEvent.DELIVERY, EmailEvent.BOUNCE, EmailEvent.COMPLAINT):
+        return False
+    bounce_type = (event.detail or '').strip()
+    suppresses = (event.status == EmailEvent.COMPLAINT
+                  or (event.status == EmailEvent.BOUNCE and bounce_type.lower() == 'permanent'))
+    try:
+        with transaction.atomic():
+            EmailEvent.objects.create(
+                provider_message_id=event.provider_message_id[:200], event=event.status,
+                bounce_type=bounce_type[:20], recipient_fingerprint=fingerprint(address),
+                recipient_domain=address.rpartition('@')[2][:120], suppresses=suppresses)
+    except IntegrityError:
+        return False   # SNS delivered the same notification twice
+    return True

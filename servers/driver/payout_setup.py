@@ -16,10 +16,12 @@ def _line(step, method, held_until):
         ADD: 'Add a bank account or UPI ID to get paid.',
         FINISH: 'Finish your Stripe setup to get paid.',
         FIX: f'{method}: we could not verify it. Check the details.',
-        VERIFYING: f'{method} added · verification pending',
-        ACTIVATION: f'{method} added · payouts start once SaaradhiGo activates your payout account',
-        HELD: f'{method} · payouts paused for 24 hours after your change',
-        READY: f'{method} · payouts on',
+        # Round 19: plain sentences; the app's home banner, payout screen and notices all show these.
+        VERIFYING: f'{method} added. We are checking it; payouts start once it is confirmed.',
+        ACTIVATION: (f'{method} added. Nothing more to do: payouts start once SaaradhiGo activates '
+                     'your payout account.'),
+        HELD: f'{method} was just changed, so payouts pause for 24 hours.',
+        READY: f'{method} added. Your payouts go here.',
     }[step]
 
 

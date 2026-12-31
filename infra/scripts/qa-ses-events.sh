@@ -12,11 +12,13 @@ case "$MODE" in
   check)
     arn=$(aws sns list-topics --region "$REGION" --query "Topics[?ends_with(TopicArn, ':$TOPIC_NAME')].TopicArn | [0]" --output text)
     echo "topic: ${arn##*:}"
+    # shellcheck disable=SC2016  # backticks are JMESPath literals, not shell
     aws sns list-subscriptions-by-topic --region "$REGION" --topic-arn "$arn" \
       --query 'Subscriptions[].[Protocol, starts_with(SubscriptionArn, `arn:`) && `confirmed` || SubscriptionArn]' --output text \
       | sed 's/^/subscription: /' || echo "subscription: none"
     aws sns list-subscriptions-by-topic --region "$REGION" --topic-arn "$arn" --query 'Subscriptions[].Endpoint' --output text \
       | tr '\t' '\n' | sed -E 's#^https://[^/]+#endpoint path: #'
+    # shellcheck disable=SC2016  # backticks are JMESPath literals, not shell
     aws sesv2 get-configuration-set-event-destinations --region "$REGION" --configuration-set-name saaradhigo-qa \
       --query 'EventDestinations[].[Name, Enabled, join(`,`, MatchingEventTypes)]' --output text | sed 's/^/destination: /'
     START=$(( ($(date +%s) - 14 * 86400) * 1000 ))

@@ -359,7 +359,8 @@ except ValueError:
 GRIEVANCE_OFFICER_NAME = os.environ.get('GRIEVANCE_OFFICER_NAME', '').strip()
 GRIEVANCE_OFFICER_EMAIL = os.environ.get('GRIEVANCE_OFFICER_EMAIL', 'grievanceofficer@saaradhigo.com').strip()
 # Reply-To of rider and driver emails, per market; JSON {"IN": "...", "US": "..."} overrides.
-# One domain for both markets (round 17): saaradhigo.in was never ours.
+# Both saaradhigo.com and saaradhigo.in are ours (Srini, 31 Dec); these addresses stay on .com,
+# whose Zoho mailboxes exist.
 SUPPORT_EMAIL_BY_COUNTRY = {'IN': 'support@saaradhigo.com', 'US': 'support@saaradhigo.com'}
 try:
     SUPPORT_EMAIL_BY_COUNTRY.update(json.loads(os.environ.get('SUPPORT_EMAIL_BY_COUNTRY', '') or '{}'))
@@ -369,7 +370,7 @@ except ValueError:
 # Domain used to build the operational contact addresses shown to drivers.
 #
 # THE OFFICIAL DOMAIN IS saaradhigo.com. This was hardcoded to vahango.com
-# (a domain this platform does not use), then saaradhigo.in (not ours; it publishes
+# (a domain this platform does not use), then saaradhigo.in (ours, but it publishes
 # no MX record, so a driver's grievance email bounced). `.com` publishes Zoho
 # MX, SPF and DMARC, so mail to it is deliverable.
 #

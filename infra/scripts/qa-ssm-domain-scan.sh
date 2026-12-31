@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Round 17: find every ".in" domain in SSM parameter values this role can read, and (mode=apply)
-# move saaradhigo.in -> saaradhigo.com. saaradhigo.in was never ours.
+# move saaradhigo.in -> saaradhigo.com (QA addresses live on .com; .in is ours but has no mailboxes).
 # Prints parameter names and the matched domains only: never a value, never the part before an @.
 # Usage: qa-ssm-domain-scan.sh <region> [report|apply] [path ...]
 set -euo pipefail

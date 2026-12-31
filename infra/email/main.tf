@@ -4,15 +4,25 @@ variable "dmarc_report_address" {
   default     = "qa@deeptrics.com"
 }
 
+variable "domains" {
+  description = "Domain identities this account sends from."
+  type        = set(string)
+  # QA account (668506406280): qa.saaradhigo.com, plus saaradhigo.com which it already holds.
+  # SaaradhiGo's own account (965734827269, job prod-email): saaradhigo.com (US PROD) and
+  # saaradhigo.in (India PROD). Both domains are ours (Srini, 31 Dec).
+  default = ["qa.saaradhigo.com", "saaradhigo.com"]
+}
+
+variable "adopt_saaradhigo_com" {
+  description = "Import the saaradhigo.com identity that infra/production first made (QA account only)."
+  type        = bool
+  default     = true
+}
+
 locals {
-  # QA sends from qa.saaradhigo.com; production (India and the US) from saaradhigo.com.
-  # Round 17: saaradhigo.in was never ours and is gone from here. If the next apply still holds its
-  # identity in state, run `terraform state rm 'aws_sesv2_email_identity.domain["saaradhigo.in"]'
-  # 'aws_sesv2_email_identity_mail_from_attributes.domain["saaradhigo.in"]'` first (prevent_destroy),
-  # then delete the unverified identity in the SES console.
-  domains = toset(["qa.saaradhigo.com", "saaradhigo.com"])
-  # DMARC sits on the organisational domain; qa.saaradhigo.com inherits saaradhigo.com's.
-  dmarc_domains = toset(["saaradhigo.com"])
+  domains = var.domains
+  # DMARC sits on each organisational domain; qa.saaradhigo.com inherits saaradhigo.com's.
+  dmarc_domains = toset([for d in var.domains : d if !startswith(d, "qa.")])
   report_domain = split("@", var.dmarc_report_address)[1]
 }
 
@@ -26,8 +36,9 @@ resource "aws_sesv2_email_identity" "domain" {
 
 # saaradhigo.com was first created by infra/production (released there by a `removed` block): adopt it.
 import {
-  to = aws_sesv2_email_identity.domain["saaradhigo.com"]
-  id = "saaradhigo.com"
+  for_each = var.adopt_saaradhigo_com ? toset(["saaradhigo.com"]) : toset([])
+  to       = aws_sesv2_email_identity.domain[each.key]
+  id       = each.key
 }
 
 resource "aws_sesv2_email_identity_mail_from_attributes" "domain" {

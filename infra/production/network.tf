@@ -7,7 +7,7 @@ locals {
   # India keeps its original names; every other market is suffixed.
   name       = var.market == "in" ? "saaradhigo-prod" : "saaradhigo-prod-${var.market}"
   ssm_prefix = var.market == "in" ? "/saaradhigo/production" : "/saaradhigo/production-${var.market}"
-  # One registered domain, saaradhigo.com (round 17; saaradhigo.in was never ours). India serves
+  # Web hosts on saaradhigo.com (saaradhigo.in is ours too, used for India PROD email). India serves
   # the bare hosts (www/api/admin.saaradhigo.com); every other market a subdomain (us.saaradhigo.com).
   domain     = { in = "saaradhigo.com", us = "us.saaradhigo.com" }[var.market]
   www_host   = "www.${local.domain}"

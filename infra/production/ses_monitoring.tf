@@ -1,6 +1,6 @@
 # Email: both markets send through SES in Mumbai (ap-south-1) of SaaradhiGo's own account. Its domain
-# identities, production access and India's topic + configuration set come from
-# infra/bootstrap/new-account.sh (31 Dec); this stack adopts the last two and adds the webhook.
+# identities and production access come from infra/email (CI job prod-email); this stack owns the
+# topic, configuration set and webhook subscription.
 locals {
   email_from = { IN = "SaaradhiGo <no-reply@saaradhigo.com>", US = "SaaradhiGo <no-reply@saaradhigo.com>" }
 }
@@ -34,25 +34,6 @@ resource "aws_sesv2_configuration_set_event_destination" "sns" {
   }
 }
 
-# India's topic, configuration set and event destination already exist (made by new-account.sh).
-locals {
-  adopt_ses = var.market == "in" ? toset(["in"]) : toset([])
-}
-import {
-  for_each = local.adopt_ses
-  to       = aws_sns_topic.ses_events
-  id       = "arn:aws:sns:ap-south-1:${var.account_id}:saaradhigo-prod-ses-events"
-}
-import {
-  for_each = local.adopt_ses
-  to       = aws_sesv2_configuration_set.main
-  id       = "saaradhigo-prod"
-}
-import {
-  for_each = local.adopt_ses
-  to       = aws_sesv2_configuration_set_event_destination.sns
-  id       = "saaradhigo-prod|ses-events"
-}
 
 resource "aws_sns_topic_subscription" "ses_webhook" {
   provider               = aws.ses

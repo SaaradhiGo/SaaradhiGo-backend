@@ -10,8 +10,9 @@
 #     stack's boundary, so a deploy role can never mint a role stronger than its instances need.
 # Updating it (10 Dec, size caps and the budget stop; again 12 Dec for SES in Mumbai): CloudFormation > saaradhigo-github-deploy >
 # Update > Replace existing template > Upload this file > Next to the end > tick the IAM box > Submit.
-# SaaradhiGo's own account 965734827269 (31 Dec): infra/bootstrap/new-account.sh deploys this same
-# stack there from the management account's CloudShell, plus SES. The copy in 668506406280 stays for QA.
+# SaaradhiGo's own account 965734827269 (31 Dec): deployed there once as a StackSet from the management
+# account (infra/bootstrap/ACCOUNTS.md, BhojanGo's method). The qa role is left out in that account by
+# itself (condition WithQa) until QA moves; no parameter needs changing. The copy in 668506406280 stays for QA.
 # US launch (not now): add `environment:production-us` to the trust list, and us-west-2 plus
 # us-east-2 (Ohio, backup copies) to the region lists marked "US launch" below.
 AWSTemplateFormatVersion: '2010-09-09'
@@ -20,13 +21,10 @@ Parameters:
   GitHubOrg:
     Type: String
     Default: SaaradhiGo
-  CreateQaRole:
-    Type: String
-    Default: 'true'
-    AllowedValues: ['true', 'false']
-    Description: "'false' in 965734827269 until QA moves there: an unused qa role would hand prod-account rights to the dev-gated qa environment."
 Conditions:
-  WithQa: !Equals [!Ref CreateQaRole, 'true']
+  # No qa role in SaaradhiGo's production account until QA moves there: an unused qa role would hand
+  # prod-account rights to the dev-gated qa environment. Moving QA: delete this condition's account test.
+  WithQa: !Not [!Equals [!Ref 'AWS::AccountId', '965734827269']]
 Resources:
   GitHubOidc:
     Type: AWS::IAM::OIDCProvider

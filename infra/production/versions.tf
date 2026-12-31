@@ -25,7 +25,8 @@ terraform {
 }
 
 provider "aws" {
-  region = var.region
+  region              = var.region
+  allowed_account_ids = [var.account_id]
   default_tags {
     tags = { project = "saaradhigo", environment = "production", market = var.market, managed_by = "terraform" }
   }
@@ -33,8 +34,9 @@ provider "aws" {
 
 # Email for both markets goes through SES in Mumbai (12 Dec, Srini): one account, one region.
 provider "aws" {
-  alias  = "ses"
-  region = "ap-south-1"
+  alias               = "ses"
+  region              = "ap-south-1"
+  allowed_account_ids = [var.account_id]
   default_tags {
     tags = { project = "saaradhigo", environment = "production", market = var.market, managed_by = "terraform" }
   }
@@ -43,8 +45,9 @@ provider "aws" {
 # The market's backup-copy region, inside the same country: ap-south-2 (Hyderabad) for India,
 # us-east-2 (Ohio) for the USA.
 provider "aws" {
-  alias  = "dr"
-  region = var.dr_region
+  alias               = "dr"
+  region              = var.dr_region
+  allowed_account_ids = [var.account_id]
   default_tags {
     tags = { project = "saaradhigo", environment = "production", market = var.market, managed_by = "terraform" }
   }

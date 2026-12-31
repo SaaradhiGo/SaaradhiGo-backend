@@ -10,6 +10,8 @@
 #     stack's boundary, so a deploy role can never mint a role stronger than its instances need.
 # Updating it (10 Dec, size caps and the budget stop; again 12 Dec for SES in Mumbai): CloudFormation > saaradhigo-github-deploy >
 # Update > Replace existing template > Upload this file > Next to the end > tick the IAM box > Submit.
+# SaaradhiGo's own account 965734827269 (31 Dec): infra/bootstrap/new-account.sh deploys this same
+# stack there from the management account's CloudShell, plus SES. The copy in 668506406280 stays for QA.
 # US launch (not now): add `environment:production-us` to the trust list, and us-west-2 plus
 # us-east-2 (Ohio, backup copies) to the region lists marked "US launch" below.
 AWSTemplateFormatVersion: '2010-09-09'
@@ -18,6 +20,13 @@ Parameters:
   GitHubOrg:
     Type: String
     Default: SaaradhiGo
+  CreateQaRole:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: "'false' in 965734827269 until QA moves there: an unused qa role would hand prod-account rights to the dev-gated qa environment."
+Conditions:
+  WithQa: !Equals [!Ref CreateQaRole, 'true']
 Resources:
   GitHubOidc:
     Type: AWS::IAM::OIDCProvider
@@ -88,6 +97,7 @@ Resources:
 
   QaBoundary:
     Type: AWS::IAM::ManagedPolicy
+    Condition: WithQa
     Properties:
       ManagedPolicyName: saaradhigo-qa-boundary
       Description: Ceiling for every role the QA deploy role creates (the QA server role).
@@ -380,6 +390,7 @@ Resources:
   # ---- qa ---------------------------------------------------------------------------------
   QaDeployRole:
     Type: AWS::IAM::Role
+    Condition: WithQa
     Properties:
       RoleName: saaradhigo-github-deploy-qa
       MaxSessionDuration: 3600
@@ -651,10 +662,54 @@ Resources:
                 Action: sts:GetCallerIdentity
                 Resource: '*'
 
+  # Read-only status (31 Dec): lets workflow aws-account-status.yml (environment qa, backend repo)
+  # read SES state and this stack's status. Describe/Get/List only; it can change nothing.
+  ReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: saaradhigo-github-readonly
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidc
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOrg}/SaaradhiGo-backend:environment:qa
+      Policies:
+        - PolicyName: saaradhigo-read-status
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadStatus
+                Effect: Allow
+                Action:
+                  - sts:GetCallerIdentity
+                  - iam:ListAccountAliases
+                  - ses:GetAccount
+                  - ses:GetSendQuota
+                  - ses:GetSendStatistics
+                  - ses:ListEmailIdentities
+                  - ses:GetEmailIdentity
+                  - ses:ListConfigurationSets
+                  - ses:GetConfigurationSet
+                  - ses:GetConfigurationSetEventDestinations
+                  - sns:ListSubscriptionsByTopic
+                  - cloudformation:DescribeStacks
+                Resource: '*'
+
 Outputs:
   RoleArn:
     Description: production-in deploy role; variable AWS_DEPLOY_ROLE_ARN of GitHub environment production-in.
     Value: !GetAtt DeployRole.Arn
   QaRoleArn:
+    Condition: WithQa
     Description: qa deploy role; variable AWS_DEPLOY_ROLE_ARN of GitHub environment qa.
     Value: !GetAtt QaDeployRole.Arn
+  ReadOnlyRoleArn:
+    Description: read-only status role (workflow aws-account-status.yml).
+    Value: !GetAtt ReadOnlyRole.Arn

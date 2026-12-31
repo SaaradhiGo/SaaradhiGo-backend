@@ -1,0 +1,7 @@
+{
+  "MailType": "TRANSACTIONAL",
+  "WebsiteURL": "https://www.saaradhigo.com",
+  "ContactLanguage": "EN",
+  "UseCaseDescription": "SaaradhiGo is a ride-hailing service in two markets: Hyderabad, India (DeepTrics Software Solutions Pvt Ltd) and the Treasure Valley, Idaho, USA (DeepTrics LLC). This is SaaradhiGo's own AWS account for production; we send from saaradhigo.com (DKIM and a custom MAIL FROM, DMARC p=quarantine). We send only email a user's own account or trips cause: email address confirmation, password resets and security alerts, staff invites, a receipt after each trip, driver weekly and monthly statements, withdrawal and document-check results, and operational reports to our own staff. No marketing and no purchased or imported lists; every address is one the account holder entered and confirmed. Volume: under 1,000 a day at launch, growing with trips; we ask for 50,000 a day so receipts never stop. Bounces and complaints: configuration set saaradhigo-prod publishes bounce, complaint, delivery and reject events to SNS, which calls our signature-checked webhook; a permanent bounce or a complaint stops all mail to that address at once. The SES account-level suppression list (bounce, complaint) is on.",
+  "ProductionAccessEnabled": true
+}

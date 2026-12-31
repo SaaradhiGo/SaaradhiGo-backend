@@ -1,6 +1,6 @@
-# Email (12 Dec, Srini): both markets send through SES in Mumbai (ap-south-1); the domain identities
-# (saaradhigo.com, DKIM, MAIL FROM) live in infra/email. This stack keeps its own
-# configuration set; bounces and complaints go through SNS to the backend's verified webhook.
+# Email: both markets send through SES in Mumbai (ap-south-1) of SaaradhiGo's own account. Its domain
+# identities, production access and India's topic + configuration set come from
+# infra/bootstrap/new-account.sh (31 Dec); this stack adopts the last two and adds the webhook.
 locals {
   email_from = { IN = "SaaradhiGo <no-reply@saaradhigo.com>", US = "SaaradhiGo <no-reply@saaradhigo.com>" }
 }
@@ -24,14 +24,34 @@ resource "aws_sesv2_configuration_set" "main" {
 resource "aws_sesv2_configuration_set_event_destination" "sns" {
   provider               = aws.ses
   configuration_set_name = aws_sesv2_configuration_set.main.configuration_set_name
-  event_destination_name = "bounces-and-complaints"
+  event_destination_name = "ses-events"
   event_destination {
     enabled              = true
-    matching_event_types = ["BOUNCE", "COMPLAINT"]
+    matching_event_types = ["BOUNCE", "COMPLAINT", "DELIVERY", "REJECT"]
     sns_destination {
       topic_arn = aws_sns_topic.ses_events.arn
     }
   }
+}
+
+# India's topic, configuration set and event destination already exist (made by new-account.sh).
+locals {
+  adopt_ses = var.market == "in" ? toset(["in"]) : toset([])
+}
+import {
+  for_each = local.adopt_ses
+  to       = aws_sns_topic.ses_events
+  id       = "arn:aws:sns:ap-south-1:${var.account_id}:saaradhigo-prod-ses-events"
+}
+import {
+  for_each = local.adopt_ses
+  to       = aws_sesv2_configuration_set.main
+  id       = "saaradhigo-prod"
+}
+import {
+  for_each = local.adopt_ses
+  to       = aws_sesv2_configuration_set_event_destination.sns
+  id       = "saaradhigo-prod|ses-events"
 }
 
 resource "aws_sns_topic_subscription" "ses_webhook" {

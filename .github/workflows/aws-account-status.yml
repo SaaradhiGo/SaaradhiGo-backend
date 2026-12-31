@@ -1,0 +1,46 @@
+# Read-only status of SaaradhiGo's own AWS account 965734827269 (31 Dec 2026): who we are, the
+# bootstrap stack, SES production access, identities (DKIM records, MAIL FROM), the configuration set's
+# event destinations and the last 14 days of sending. Role saaradhigo-github-readonly can change
+# nothing. Logs are public: it prints statuses, counts and public DNS values only, never an address.
+name: AWS account status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 10
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::965734827269:role/saaradhigo-github-readonly
+          aws-region: ap-south-1
+      - name: Status (read only)
+        run: |
+          set -euo pipefail
+          echo "account $(aws sts get-caller-identity --query Account --output text)," \
+            "alias: $(aws iam list-account-aliases --query 'AccountAliases[0]' --output text)"
+          aws cloudformation describe-stacks --stack-name saaradhigo-github-deploy \
+            --query 'Stacks[0].[StackStatus, Outputs[].OutputValue]' --output text || echo "no bootstrap stack yet"
+          aws sesv2 get-account --query \
+            '{production_access: ProductionAccessEnabled, sending: SendingEnabled, enforcement: EnforcementStatus, review: Details.ReviewDetails.Status, case: Details.ReviewDetails.CaseId, max_24h: SendQuota.Max24HourSend, per_second: SendQuota.MaxSendRate, sent_24h: SendQuota.SentLast24Hours}' \
+            --output table
+          for d in saaradhigo.com saaradhigo.in; do
+            aws sesv2 get-email-identity --email-identity "$d" --query \
+              "{domain: '$d', sending: VerifiedForSendingStatus, dkim: DkimAttributes.Status, mail_from: MailFromAttributes.MailFromDomainStatus}" \
+              --output table || { echo "$d: no identity yet"; continue; }
+            for t in $(aws sesv2 get-email-identity --email-identity "$d" --query 'DkimAttributes.Tokens' --output text); do
+              echo "$d  CNAME  ${t}._domainkey  ->  ${t}.dkim.amazonses.com"
+            done
+          done
+          aws sesv2 get-configuration-set-event-destinations --configuration-set-name saaradhigo-prod \
+            --query 'EventDestinations[].[Name, Enabled, join(`,`, MatchingEventTypes)]' --output text || echo "no configuration set yet"
+          aws ses get-send-statistics --query \
+            '{attempts: sum(SendDataPoints[].DeliveryAttempts), bounces: sum(SendDataPoints[].Bounces), complaints: sum(SendDataPoints[].Complaints), rejects: sum(SendDataPoints[].Rejects)}' \
+            --output table

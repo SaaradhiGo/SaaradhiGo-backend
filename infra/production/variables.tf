@@ -9,6 +9,12 @@ variable "dr_region" {
   default     = "ap-south-2"
 }
 
+variable "account_id" {
+  description = "SaaradhiGo's own AWS member account (31 Dec 2026). Every provider refuses any other account."
+  type        = string
+  default     = "965734827269"
+}
+
 # 14 Nov (owner ruling): one codebase, two regional deployments, each with its own database and
 # storage so each country's data stays in its region and with its own company:
 #   in  AWS Mumbai (ap-south-1)  DeepTrics Software Solutions Pvt Ltd, Razorpay

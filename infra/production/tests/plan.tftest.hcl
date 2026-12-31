@@ -27,6 +27,18 @@ mock_provider "aws" {
   alias = "dr"
 }
 
+# India adopts the SES topic and configuration set new-account.sh made; a mock cannot import.
+override_resource {
+  target = aws_sns_topic.ses_events
+  values = { arn = "arn:aws:sns:ap-south-1:965734827269:saaradhigo-prod-ses-events" }
+}
+override_resource {
+  target = aws_sesv2_configuration_set.main
+}
+override_resource {
+  target = aws_sesv2_configuration_set_event_destination.sns
+}
+
 mock_provider "aws" {
   alias = "ses"
 }

@@ -344,7 +344,7 @@ def deliver(message_id, now=None):
             registration=_registration_for(message, message.provider),
             data={'variable_names': templating.placeholders(
                 message.template.body) if message.template_id else [],
-                'template_key': message.template_key})
+                'template_key': message.template_key, 'event': message.template_key})
         result = adapter.send(outbound)
     except TransientProviderError as exc:
         return _retry_or_fail(message, str(exc), now)

@@ -685,6 +685,9 @@ def driver_withdrawal_balance(request):
     from servers.payments.payout_destination import has_payout_destination
     from .withdrawal_gate import withdrawal_refusal
     response_data['payout_details_on_file'] = has_payout_destination(driver)
+    # Round 19: the one payout state (payout_setup.py) the home banner and payout screen both read.
+    from . import payout_setup
+    response_data['payout_setup'] = payout_setup.setup(driver, _country)
     # Round 6: the same reason, in the same order, the request would refuse with, plus its code
     # so the app can say it and offer the fix before the driver taps Confirm.
     refusal = withdrawal_refusal(driver, _country, config)

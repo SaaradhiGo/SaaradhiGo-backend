@@ -110,10 +110,16 @@ def email_suppressed(address):
     """True when SES reported a permanent bounce or a complaint for an account on this address
     (the SNS webhook opted it out of all email, source `webhook:ses`). Nothing is sent to it."""
     try:
-        from servers.notifications.models import NotificationPreference
+        from base.encrypted import fingerprint
+        from servers.notifications.models import EmailEvent, NotificationPreference
 
+        address = str(address or '').strip()
+        # Round 19: the address itself, whether or not an account holds it (EmailEvent).
+        if address and EmailEvent.objects.filter(recipient_fingerprint=fingerprint(address.lower()),
+                                                 suppresses=True).exists():
+            return True
         return NotificationPreference.objects.filter(
-            user__email__iexact=str(address or '').strip(), channel='email', opted_in=False,
+            user__email__iexact=address, channel='email', opted_in=False,
             source__startswith='webhook:ses').exists()
     except Exception:  # noqa: BLE001 - a lookup failure never blocks mail
         return False
@@ -251,6 +257,9 @@ def recipient_allowed(address):
     target = str(address or '').strip().lower()
     if not target:
         return False, 'no recipient'
+    # Round 19: SES's mailbox simulator delivers nowhere; QA proves bounces and complaints with it.
+    if target.endswith('@simulator.amazonses.com'):
+        return True, ''
 
     for entry in allowlist:
         if entry.startswith('@'):

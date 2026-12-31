@@ -158,10 +158,27 @@ def deliver_payout_notice(notice):
 
 
 def _queue_driver_notices(run, drivers):
-    """One outbox row per skipped driver per run. Idempotent: (run, driver) is unique."""
+    """One outbox row per skipped driver per run. Idempotent: (run, driver) is unique.
+
+    Round 19 (device feedback: "Add your payout details" twice, both 10:05, while the home banner
+    said "UPI ••oksbi added"): the notice says no details are on file, so it goes only to a driver
+    whose payout setup step really is `add` (the same state the app shows), and at most once per
+    driver per payout week, however many runs or scopes that week has."""
+    from servers.driver import payout_setup
+    from servers.driver.requirements import for_driver
+
     from .models import DriverPayoutNotice
 
     for d in drivers:
+        try:
+            step = payout_setup.setup(d, for_driver(d)['country'])['step']
+        except Exception:  # noqa: BLE001 - a state lookup must never fail the run
+            logger.exception('payout_notice_state_failed driver_id=%s', d.pk)
+            continue
+        if step != payout_setup.ADD:
+            continue
+        if DriverPayoutNotice.objects.filter(driver=d, run__week_start=run.week_start).exclude(run=run).exists():
+            continue
         notice, created = DriverPayoutNotice.objects.get_or_create(run=run, driver=d)
         if created:
             deliver_payout_notice(notice)

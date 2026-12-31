@@ -644,6 +644,10 @@ INVENTORY = {
     # integer cells. `tests/test_live_ops.py` sweeps them with its own fleet as well.
     'api/v1/live-ops/admin/snapshot/': False,
     'api/v1/live-ops/admin/heatmap/': False,
+    # Round 19: the driver list beside the map names drivers and plates (masked for roles without
+    # pii.view). It lists only drivers with live presence in Redis, which this world has none of, so
+    # here it is swept empty; test_round19_backend puts drivers on the map and checks both cuts.
+    'api/v1/live-ops/admin/roster/': False,
     # Notifications (module 11): templates and campaigns name no person; the delivery log carries
     # a MASKED recipient (+91••••••0002) and the user id, never a raw contact; the providers page
     # shows credential PRESENCE only; a user's preferences are channel flags.

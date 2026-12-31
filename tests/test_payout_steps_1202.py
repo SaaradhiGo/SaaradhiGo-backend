@@ -54,7 +54,7 @@ def test_with_our_account_on_a_typed_upi_is_verification_pending(india, settings
         setattr(settings, k, v)
     s = ps.setup(d, 'IN')
     assert s['step'] == ps.VERIFYING and s['action'] is None
-    assert s['line'].endswith('added · verification pending')
+    assert s['line'].endswith('added. We are checking it; payouts start once it is confirmed.')
     DriverUPIContact.objects.create(driver=d, upi_id=d.upi_id, gateway_fund_account_id='fa_1', is_active=True)
     assert ps.setup(d, 'IN')['step'] == ps.READY
     assert _item(d)['status'] == 'approved'

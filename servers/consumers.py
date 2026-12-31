@@ -456,6 +456,7 @@ class DriverLocationConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             'type': 'ride_request',
             'trip_id': event['trip_id'],
             'rider_name': event.get('rider_name', ''),
+            'passenger_name': event.get('passenger_name', ''),  # round 19: who to pick up, if not the rider
             'rider_photo': event.get('rider_photo'),  # round 16: the trip's rider photo path or None
             'pickup_lat': event['pickup_lat'],
             'pickup_lng': event['pickup_lng'],
@@ -780,6 +781,13 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
             duration_min = data.get('duration_min')
             vehicle_type = data.get('vehicle_type')
             payment_method = data.get('payment_method', 'deferred')
+            # Round 19: booking for someone else ("Who's riding?"): name and phone, both or neither.
+            from servers.ride.passenger import clean_passenger
+            passenger, passenger_error = await database_sync_to_async(clean_passenger)(
+                self.user, data.get('passenger_name'), data.get('passenger_phone'))
+            if passenger_error:
+                await self.send(text_data=json.dumps({'type': 'error', **passenger_error}))
+                return
             # Online payment only (a rider restricted after a payment-abuse review): a booking
             # that names cash is refused with a stable code and a neutral message.
             # 14 Nov: where the market forbids cash (Idaho 49-3712), a cash or undecided booking
@@ -846,6 +854,7 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 client_request_id=client_request_id,
                 promo_code=promo_code,
                 quote_id=quote_id,
+                passenger=passenger,
             )
 
             if not trip:
@@ -1148,7 +1157,7 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                      pickup_address, destination_address,
                      distance_km=None, duration_min=None, vehicle_type=None,
                      payment_method='deferred', client_request_id=None, promo_code='',
-                     quote_id=None):
+                     quote_id=None, passenger=None):
         """Create the trip, or return the one this request already created.
 
         Returns `(trip, reused)`. `reused=True` means `client_request_id` had
@@ -1308,6 +1317,8 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     requested_vehicle_type=requested_vt,
                     trip_extras_minor=int(fare.get('trip_extras_minor') or 0) or None,
                     payment_method=payment_method,
+                    passenger_name=(passenger or {}).get('name', ''),
+                    passenger_phone=(passenger or {}).get('phone', ''),
                     **commission_snapshot,
                 )
 

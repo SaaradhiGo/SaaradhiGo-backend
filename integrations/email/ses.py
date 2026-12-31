@@ -114,27 +114,47 @@ class SesEmail(Provider):
         mail = inner.get('mail') or {}
         message_id = mail.get('messageId', '')
         _log_event(event, message_id, inner)
-        if event == 'delivery':
-            return [WebhookEvent(kind='status', provider_message_id=message_id,
-                                 status='delivered')]
-        if event == 'bounce':
-            bounce = inner.get('bounce') or {}
-            permanent = str(bounce.get('bounceType', '')).lower() == 'permanent'
-            events = [WebhookEvent(kind='status', provider_message_id=message_id, status='failed',
-                                   detail=f'bounce:{bounce.get("bounceType", "")}'[:100])]
-            if permanent:
-                events.append(WebhookEvent(kind='bounce', provider_message_id=message_id,
-                                           detail='permanent bounce'))
-            return events
-        if event == 'complaint':
-            return [WebhookEvent(kind='complaint', provider_message_id=message_id,
-                                 detail='recipient complaint'),
-                    WebhookEvent(kind='status', provider_message_id=message_id, status='failed',
-                                 detail='complaint')]
-        return []
+        recorded = [WebhookEvent(kind='email_event', provider_message_id=message_id, status=event,
+                                 detail=str((inner.get('bounce') or {}).get('bounceType', ''))[:20],
+                                 email=address)
+                    for address in _addresses(event, inner)]
+        return recorded + _status_events(event, message_id, inner)
+
+
+def _status_events(event, message_id, inner):
+    if event == 'delivery':
+        return [WebhookEvent(kind='status', provider_message_id=message_id,
+                             status='delivered')]
+    if event == 'bounce':
+        bounce = inner.get('bounce') or {}
+        permanent = str(bounce.get('bounceType', '')).lower() == 'permanent'
+        events = [WebhookEvent(kind='status', provider_message_id=message_id, status='failed',
+                               detail=f'bounce:{bounce.get("bounceType", "")}'[:100])]
+        if permanent:
+            events.append(WebhookEvent(kind='bounce', provider_message_id=message_id,
+                                       detail='permanent bounce'))
+        return events
+    if event == 'complaint':
+        return [WebhookEvent(kind='complaint', provider_message_id=message_id,
+                             detail='recipient complaint'),
+                WebhookEvent(kind='status', provider_message_id=message_id, status='failed',
+                             detail='complaint')]
+    return []
 
 
 GRIEVANCE_ADDRESS = 'grievanceofficer@saaradhigo.com'  # public: the one address that may be logged in full
+
+
+def _addresses(event, inner):
+    if event == 'bounce':
+        return [r.get('emailAddress', '') for r in (inner.get('bounce') or {}).get('bouncedRecipients') or []
+                if r.get('emailAddress')]
+    if event == 'complaint':
+        return [r.get('emailAddress', '') for r in (inner.get('complaint') or {}).get('complainedRecipients') or []
+                if r.get('emailAddress')]
+    if event == 'delivery':
+        return [a for a in (inner.get('delivery') or {}).get('recipients') or [] if a]
+    return []
 
 
 def _log_event(event, message_id, inner):

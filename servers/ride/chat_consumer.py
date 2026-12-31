@@ -51,6 +51,7 @@ class TripChatConsumer(AsyncWebsocketConsumer):
 
         await self.channel_layer.group_add(self.chat_group, self.channel_name)
         await self.accept()
+        await self._presence(+1)
         await self.send(text_data=json.dumps({
             'type': 'connection_established',
             'trip_id': self.trip_id,
@@ -60,6 +61,8 @@ class TripChatConsumer(AsyncWebsocketConsumer):
     async def disconnect(self, close_code):
         if hasattr(self, 'chat_group'):
             await self.channel_layer.group_discard(self.chat_group, self.channel_name)
+        if getattr(self, 'role', None):
+            await self._presence(-1)
 
     async def receive(self, text_data):
         try:
@@ -97,12 +100,28 @@ class TripChatConsumer(AsyncWebsocketConsumer):
                     },
                 },
             )
+            await self._notify_peer_if_away(msg)
         elif action == 'read_all':
             await self._mark_read_all()
         # other actions reserved
 
     async def chat_message(self, event):
         await self.send(text_data=json.dumps(event['payload']))
+
+    # ---- Presence and the away notice (round 19) ------------------------
+    # A chat message reaches a person who is not on the chat screen as an in-app notification and
+    # a push (event trip.chat_message), at most one per trip and recipient every 30 s.
+
+    @database_sync_to_async
+    def _presence(self, delta):
+        bump_presence(self.trip_id, self.role, delta)
+
+    @database_sync_to_async
+    def _notify_peer_if_away(self, msg):
+        try:
+            notify_peer_if_away(int(self.trip_id), self.role, msg['body'])
+        except Exception:  # noqa: BLE001 - a notice must never break the chat
+            logger.exception('chat_away_notice_failed trip_id=%s', self.trip_id)
 
     # ---- DB helpers ---------------------------------------------------
 
@@ -154,3 +173,58 @@ class TripChatConsumer(AsyncWebsocketConsumer):
         ).exclude(sender_role=self.role).filter(read_at__isnull=True).update(
             read_at=timezone.now(),
         )
+
+
+PRESENCE_TTL = 6 * 3600
+AWAY_NOTICE_GAP = 30
+
+
+def _presence_key(trip_id, role):
+    return f'chat_presence:{trip_id}:{role}'
+
+
+def bump_presence(trip_id, role, delta):
+    """Count the open chat screens of one side of a trip (several devices or tabs)."""
+    from django.core.cache import cache
+
+    key = _presence_key(trip_id, role)
+    cache.add(key, 0, PRESENCE_TTL)
+    try:
+        value = cache.incr(key, delta)
+    except ValueError:
+        cache.set(key, max(delta, 0), PRESENCE_TTL)
+        return
+    if value <= 0:
+        cache.delete(key)
+
+
+def peer_on_chat(trip_id, role):
+    from django.core.cache import cache
+
+    return (cache.get(_presence_key(trip_id, role)) or 0) > 0
+
+
+def notify_peer_if_away(trip_id, sender_role, body):
+    """In-app row + push for the other side when they are not on the chat screen."""
+    from django.core.cache import cache
+
+    from servers.notifications.direct.push import send_push_notification
+    from servers.ride.models import Trip
+    from servers.rider.notifications import create_notification
+
+    peer_role = 'driver' if sender_role == 'rider' else 'rider'
+    if peer_on_chat(trip_id, peer_role):
+        return False
+    trip = Trip.objects.select_related('user_id', 'driver_id__user_id').get(id=trip_id)
+    peer = trip.user_id if peer_role == 'rider' else (trip.driver_id.user_id if trip.driver_id else None)
+    if peer is None:
+        return False
+    if not cache.add(f'chat_away_notice:{trip_id}:{peer_role}', 1, AWAY_NOTICE_GAP):
+        return False
+    title = 'New message from your driver' if sender_role == 'driver' else 'New message from your rider'
+    preview = (body or '').strip()
+    preview = preview if len(preview) <= 120 else preview[:117] + '...'
+    data = {'event': 'trip.chat_message', 'trip_id': str(trip_id), 'sender_role': sender_role}
+    create_notification(peer, title, preview, category='transactional', trip=trip, data=data)
+    send_push_notification(peer, title, preview, data)
+    return True

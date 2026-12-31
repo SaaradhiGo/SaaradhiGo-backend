@@ -292,3 +292,26 @@ class Campaign(models.Model):
     def set_created_by(self, user):
         for name, value in _snapshot_fields('created_by', user).items():
             setattr(self, name, value)
+
+
+class EmailEvent(models.Model):
+    """Round 19: every SES Delivery, Bounce and Complaint the signed webhook receives, for ANY email
+    (most mail leaves through `direct.email.send_email` and has no NotificationMessage row).
+
+    The address is kept only as an HMAC fingerprint plus its domain. A permanent bounce or a
+    complaint on a fingerprint suppresses that address (`base.auth_email.email_suppressed`)."""
+
+    DELIVERY, BOUNCE, COMPLAINT = 'delivery', 'bounce', 'complaint'
+    provider_message_id = models.CharField(max_length=200, db_index=True)
+    event = models.CharField(max_length=10)
+    bounce_type = models.CharField(max_length=20, blank=True, default='')
+    recipient_fingerprint = models.CharField(max_length=64, db_index=True)
+    recipient_domain = models.CharField(max_length=120, blank=True, default='')
+    suppresses = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [models.UniqueConstraint(
+            fields=['provider_message_id', 'event', 'recipient_fingerprint'],
+            name='email_event_once_per_message_event_recipient')]

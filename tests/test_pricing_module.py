@@ -1285,8 +1285,12 @@ class TestSkippedDriverNoticeAndOverview(TestWeeklyRunSkipsDriversWithNoHandle):
         from servers.payments.weekly_payout import _queue_driver_notices, run_weekly_payouts
 
         skipped = self.funded(india_weekly, 'N1', handle=False)
+        skipped.upi_id = ''               # round 19: the notice goes only when nothing is on file
+        skipped.save(update_fields=['upi_id'])
+        typed = self.funded(india_weekly, 'N5', handle=False)   # a typed UPI: skipped, but no notice
         self.funded(india_weekly, 'N2', handle=True)
         run_weekly_payouts(self.MONDAY)
+        assert not DriverPayoutNotice.objects.filter(driver=typed).exists()
         notice = DriverPayoutNotice.objects.get()
         assert (notice.driver_id, notice.status, notice.kind) == (skipped.id, 'queued', 'add_payout_details')
         assert notice.sent_at is None             # no active template in this world: nothing to send

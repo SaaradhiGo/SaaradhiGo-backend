@@ -17,9 +17,21 @@ class FavoritePlaceSerializer(serializers.ModelSerializer):
 
 
 class NotificationSerializer(serializers.ModelSerializer):
+    # Round 19: what a tap opens. `notif_type`, `trip_id` and `data.event` (the template key, or
+    # e.g. trip.chat_message) let the apps route each item instead of opening a blank page.
+    trip_id = serializers.IntegerField(source='trip.id', read_only=True, allow_null=True, default=None)
+    data = serializers.SerializerMethodField()
+
+    def get_data(self, obj):
+        data = dict(obj.data or {})
+        data.pop('variable_names', None)
+        if 'event' not in data and data.get('template_key'):
+            data['event'] = data['template_key']
+        return data
+
     class Meta:
         model = Notification
-        fields = ['id', 'title', 'message', 'is_read', 'created_at']
+        fields = ['id', 'title', 'message', 'is_read', 'created_at', 'notif_type', 'trip_id', 'data']
 class WalletTransactionSerializer(serializers.ModelSerializer):
     amount = MoneyField(max_digits=12)
     #: Additive: a plain-words label for the lines that need one (a recovery of a reward).

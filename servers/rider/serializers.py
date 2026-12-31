@@ -19,7 +19,7 @@ class FavoritePlaceSerializer(serializers.ModelSerializer):
 class NotificationSerializer(serializers.ModelSerializer):
     # Round 19: what a tap opens. `notif_type`, `trip_id` and `data.event` (the template key, or
     # e.g. trip.chat_message) let the apps route each item instead of opening a blank page.
-    trip_id = serializers.IntegerField(source='trip.id', read_only=True, allow_null=True, default=None)
+    trip_id = serializers.IntegerField(read_only=True, allow_null=True, default=None)
     data = serializers.SerializerMethodField()
 
     def get_data(self, obj):

@@ -11,6 +11,8 @@ Connect: ws://host/ws/ride/trip/<trip_id>/chat/?token=<jwt>
 Send:
     {"action": "send", "body": "Where are you?", "client_id": "r-1734-7"}
     {"action": "read_all"}     -- mark all peer messages read
+    {"action": "ping"}         -- "I am on the chat screen" (send every 30-60 s while it is visible)
+    {"action": "away"}         -- the chat screen went to the background
 
 Receive:
     {"type": "message", "id": int, "sender_role": "driver|rider|system",
@@ -51,7 +53,7 @@ class TripChatConsumer(AsyncWebsocketConsumer):
 
         await self.channel_layer.group_add(self.chat_group, self.channel_name)
         await self.accept()
-        await self._presence(+1)
+        await self._present(True)
         await self.send(text_data=json.dumps({
             'type': 'connection_established',
             'trip_id': self.trip_id,
@@ -62,7 +64,7 @@ class TripChatConsumer(AsyncWebsocketConsumer):
         if hasattr(self, 'chat_group'):
             await self.channel_layer.group_discard(self.chat_group, self.channel_name)
         if getattr(self, 'role', None):
-            await self._presence(-1)
+            await self._present(False)
 
     async def receive(self, text_data):
         try:
@@ -72,6 +74,10 @@ class TripChatConsumer(AsyncWebsocketConsumer):
             return
 
         action = data.get('action', 'send')
+        if action == 'away':
+            await self._present(False)
+            return
+        await self._present(True)
         if action == 'send':
             body = (data.get('body') or '').strip()
             client_id = data.get('client_id')
@@ -113,8 +119,8 @@ class TripChatConsumer(AsyncWebsocketConsumer):
     # a push (event trip.chat_message), at most one per trip and recipient every 30 s.
 
     @database_sync_to_async
-    def _presence(self, delta):
-        bump_presence(self.trip_id, self.role, delta)
+    def _present(self, on_screen):
+        mark_presence(self.trip_id, self.role, on_screen)
 
     @database_sync_to_async
     def _notify_peer_if_away(self, msg):
@@ -175,7 +181,11 @@ class TripChatConsumer(AsyncWebsocketConsumer):
         )
 
 
-PRESENCE_TTL = 6 * 3600
+# Presence is "seen on the chat screen in the last 90 s", not a count of open sockets: a socket
+# that dies without a disconnect (deploy, killed app) or stays open in the background stops
+# counting by itself once its side goes quiet. Any frame from that side refreshes it; "away" and
+# disconnect clear it at once. Worst case is an extra notice, never a missed one.
+PRESENCE_TTL = 90
 AWAY_NOTICE_GAP = 30
 
 
@@ -183,25 +193,19 @@ def _presence_key(trip_id, role):
     return f'chat_presence:{trip_id}:{role}'
 
 
-def bump_presence(trip_id, role, delta):
-    """Count the open chat screens of one side of a trip (several devices or tabs)."""
+def mark_presence(trip_id, role, on_screen):
     from django.core.cache import cache
 
-    key = _presence_key(trip_id, role)
-    cache.add(key, 0, PRESENCE_TTL)
-    try:
-        value = cache.incr(key, delta)
-    except ValueError:
-        cache.set(key, max(delta, 0), PRESENCE_TTL)
-        return
-    if value <= 0:
-        cache.delete(key)
+    if on_screen:
+        cache.set(_presence_key(trip_id, role), 1, PRESENCE_TTL)
+    else:
+        cache.delete(_presence_key(trip_id, role))
 
 
 def peer_on_chat(trip_id, role):
     from django.core.cache import cache
 
-    return (cache.get(_presence_key(trip_id, role)) or 0) > 0
+    return bool(cache.get(_presence_key(trip_id, role)))
 
 
 def notify_peer_if_away(trip_id, sender_role, body):
@@ -221,9 +225,9 @@ def notify_peer_if_away(trip_id, sender_role, body):
         return False
     if not cache.add(f'chat_away_notice:{trip_id}:{peer_role}', 1, AWAY_NOTICE_GAP):
         return False
+    # The text stays in the chat: a lock screen or the notifications table never carries it.
     title = 'New message from your driver' if sender_role == 'driver' else 'New message from your rider'
-    preview = (body or '').strip()
-    preview = preview if len(preview) <= 120 else preview[:117] + '...'
+    preview = 'Open the trip chat to read it.'
     data = {'event': 'trip.chat_message', 'trip_id': str(trip_id), 'sender_role': sender_role}
     create_notification(peer, title, preview, category='transactional', trip=trip, data=data)
     send_push_notification(peer, title, preview, data)

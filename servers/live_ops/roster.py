@@ -2,8 +2,8 @@
 
 The dot stream stays whitelist-only (dots.py). This list is a separate, read-only call for
 holders of `liveops.read`, limited to the drivers the caller's own snapshot shows (same scope,
-same city filter). Names and plates are shown in full only to `pii.view` holders (the masking
-layer's TRUSTED policy); everyone else gets "Ravi K." and a plate with the middle hidden.
+same city filter). Names and plates are shown in full only where the caller holds `pii.view` at
+the driver's home city (the masking layer's TRUSTED policy); everyone else gets "Ravi K." and a plate with the middle hidden.
 """
 
 from servers.admin_access.masking import TRUSTED, mask_name, policy_for
@@ -21,13 +21,23 @@ def mask_plate(plate):
 def roster_rows(user, dots):
     from servers.driver.models import Driver
 
-    full = policy_for(user) is TRUSTED
+    policies = {}
+
+    def full_for(city):
+        # pii.view must cover this driver's city, not just exist somewhere.
+        if city is None:
+            return False  # no city, no node to check: masked
+        if city not in policies:
+            policies[city] = policy_for(user, city) is TRUSTED
+        return policies[city]
+
     by_id = {d['driver_id']: d for d in dots if d.get('driver_id') is not None}
     drivers = (Driver.objects.filter(pk__in=list(by_id))
-               .select_related('user_id', 'active_vehicle', 'active_vehicle__vehicle_type_id'))
+               .select_related('user_id', 'home_city', 'active_vehicle', 'active_vehicle__vehicle_type_id'))
     rows = []
     for drv in drivers:
         dot = by_id[drv.pk]
+        full = full_for(drv.home_city)
         name = (getattr(drv.user_id, 'full_name', '') or '').strip()
         vehicle = drv.active_vehicle
         plate = (vehicle.vehicle_number or '') if vehicle else ''

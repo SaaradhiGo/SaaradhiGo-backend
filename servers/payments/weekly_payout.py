@@ -175,7 +175,9 @@ def _queue_driver_notices(run, drivers):
         except Exception:  # noqa: BLE001 - a state lookup must never fail the run
             logger.exception('payout_notice_state_failed driver_id=%s', d.pk)
             continue
-        if step != payout_setup.ADD:
+        # add / finish / fix: something is missing or failed, so the notice is true. verifying,
+        # activation, held, ready: details are on file and the app already says what happens next.
+        if step not in (payout_setup.ADD, payout_setup.FINISH, payout_setup.FIX):
             continue
         if DriverPayoutNotice.objects.filter(driver=d, run__week_start=run.week_start).exclude(run=run).exists():
             continue

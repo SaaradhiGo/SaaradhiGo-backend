@@ -286,7 +286,8 @@ class TripDetailSerializer(TripListSerializer):
 
     def get_passenger(self, obj):
         """Round 19: the person riding when the rider booked for someone else. The rider and the
-        assigned driver see it; the phone only while the trip is live."""
+        assigned driver see the name. The number is never sent to an app: the driver's call goes
+        through the masked call bridge, which dials the passenger (callbridge/views.start_call)."""
         if not obj.passenger_name:
             return None
         request = self.context.get('request') if hasattr(self, 'context') else None
@@ -294,9 +295,7 @@ class TripDetailSerializer(TripListSerializer):
         is_rider = uid is not None and uid == obj.user_id_id
         if not (is_rider or self._party(obj)):
             return None
-        code = (obj.status_id.status_code if obj.status_id else '').lower()
-        live = code not in ('completed', 'cancelled')
-        return {'name': obj.passenger_name, 'phone': (obj.passenger_phone or None) if live else None}
+        return {'name': obj.passenger_name, 'has_phone': bool(obj.passenger_phone)}
 
     def get_rider_accessibility_note(self, obj):
         # Only the trip's rider and driver read it.

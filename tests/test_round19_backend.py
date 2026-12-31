@@ -100,14 +100,14 @@ def test_chat_notifies_the_peer_only_when_away_and_at_most_every_30_s(india, mon
     trip = make_trip(india.hyd, india.rider, india.driver, fare=100, completed=False)
     rider_id = trip.user_id_id
     # The rider has the chat open: no notice.
-    chat_consumer.bump_presence(trip.id, 'rider', +1)
+    chat_consumer.mark_presence(trip.id, 'rider', True)
     assert chat_consumer.notify_peer_if_away(trip.id, 'driver', 'At the gate') is False
-    chat_consumer.bump_presence(trip.id, 'rider', -1)
+    chat_consumer.mark_presence(trip.id, 'rider', False)
     # Away: one in-app row and one push, then quiet for 30 s.
     assert chat_consumer.notify_peer_if_away(trip.id, 'driver', 'At the gate') is True
     assert chat_consumer.notify_peer_if_away(trip.id, 'driver', 'Here now') is False
     row = Notification.objects.get(user_id_id=rider_id, data__event='trip.chat_message')
-    assert row.trip_id == trip.id and row.message == 'At the gate'
+    assert row.trip_id == trip.id and row.message == 'Open the trip chat to read it.' and 'gate' not in row.title
     assert pushes == [(rider_id, {'event': 'trip.chat_message', 'trip_id': str(trip.id),
                                   'sender_role': 'driver'})]
 
@@ -135,9 +135,10 @@ def test_driver_and_rider_see_the_passenger_others_do_not(india, rf):  # noqa: F
         request.user = user
         return TripDetailSerializer(trip, context={'request': request}).data['passenger']
 
-    assert seen_by(trip.user_id)['name'] == 'Amma K'
+    assert seen_by(trip.user_id) == {'name': 'Amma K', 'has_phone': True}
     if trip.driver_id:
-        assert seen_by(trip.driver_id.user_id)['name'] == 'Amma K'
+        # The driver reaches the passenger through the masked call bridge, never by number.
+        assert seen_by(trip.driver_id.user_id) == {'name': 'Amma K', 'has_phone': True}
     from finance_world import make_rider
     assert seen_by(make_rider('R19', 91)) is None
 

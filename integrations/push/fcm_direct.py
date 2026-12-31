@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import time
 
 import firebase_admin
 from django.conf import settings
@@ -52,6 +53,10 @@ RINGING_TYPES = {'ride_request'}
 #: Round 16: silent, data-only orders to the driver app, e.g. stop ringing for an offer another
 #: driver took or the rider cancelled. Nothing is shown; the app's handler acts on it.
 SILENT_TYPES = {'offer_closed'}
+#: iOS delivers a silent push only as a low-priority background push with content-available.
+SILENT_APNS = messaging.APNSConfig(
+    headers={'apns-priority': '5', 'apns-push-type': 'background'},
+    payload=messaging.APNSPayload(aps=messaging.Aps(content_available=True)))
 
 
 def ringing_message(token, title, body, payload):
@@ -69,7 +74,21 @@ def ringing_message(token, title, body, payload):
     return messaging.Message(
         data={**payload, 'title': str(title or ''), 'body': str(body or '')},
         android=messaging.AndroidConfig(priority='high', ttl=ttl),
+        apns=ringing_apns(title, body, ttl),
         token=token,
+    )
+
+
+def ringing_apns(title, body, ttl):
+    # iOS will not wake a closed app for data-only pushes, so iPhones get a visible alert instead:
+    # time-sensitive (breaks through Focus; iOS has no full-screen intent), gone when the offer is.
+    return messaging.APNSConfig(
+        headers={'apns-priority': '10', 'apns-push-type': 'alert',
+                 'apns-expiration': str(int(time.time()) + ttl)},
+        payload=messaging.APNSPayload(aps=messaging.Aps(
+            alert=messaging.ApsAlert(title=str(title or ''), body=str(body or '')),
+            sound='default', category='ride_offer', thread_id='ride_offer',
+            custom_data={'interruption-level': 'time-sensitive'})),
     )
 
 
@@ -139,7 +158,7 @@ def send(token, title, body, data):
     payload = {str(k): str(v) for k, v in (data or {}).items()}
     if payload.get('type') in SILENT_TYPES:
         message = messaging.Message(data=payload, android=messaging.AndroidConfig(priority='high', ttl=120),
-                                    token=token)
+                                    apns=SILENT_APNS, token=token)
     elif payload.get('type') in RINGING_TYPES and getattr(settings, 'RINGING_OFFER_PUSH', False):
         message = ringing_message(token, title, body, payload)
         if message is None:

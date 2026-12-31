@@ -490,8 +490,8 @@ jobs:
   prod-email:
     name: email setup in SaaradhiGo's account (SES ap-south-1)
     needs: [test, lint, infra-validate, secret-scan]
-    # Runs with every dev -> main release Srini approves (environment production-in), even before
-    # DEPLOY_ENABLED: SES identities saaradhigo.com (US PROD) and saaradhigo.in (India PROD) in
+    # Runs on every push to main (a dev -> main release Srini approves), under environment
+    # production-in, independent of its DEPLOY_ENABLED switch: SES identities saaradhigo.com (US PROD) and saaradhigo.in (India PROD) in
     # 965734827269, their DKIM records for GoDaddy, and the SES production access request (once).
     # Idempotent; touches nothing but SES and its own state.
     if: >-
@@ -532,6 +532,9 @@ jobs:
         if: steps.preflight.outputs.configured == 'true'
         run: |
           set -euo pipefail
+          # infra/email has no account guard of its own: refuse anything but SaaradhiGo's account.
+          [ "$(aws sts get-caller-identity --query Account --output text)" = "965734827269" ] \
+            || { echo "::error::production-in role is not in 965734827269"; exit 1; }
           read -r -a BACKEND < <(infra/scripts/ensure-state.sh production-in "$AWS_REGION")
           terraform -chdir=infra/email init -input=false "${BACKEND[@]}" -backend-config=key=email/terraform.tfstate
           terraform -chdir=infra/email apply -input=false -auto-approve \

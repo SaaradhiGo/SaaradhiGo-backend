@@ -29,7 +29,7 @@ Signed in to the **management account 668506406280**, in the AWS console:
    - Tab **Stack instances**: wait for `965734827269 / ap-south-1` = **CURRENT**.
 
 It makes the GitHub OIDC provider, `saaradhigo-github-deploy` (environment `production-in`: main only,
-Srini approves each run) and `saaradhigo-github-readonly`. The qa role is left out in this account by
+so only a release Srini approves reaches it) and `saaradhigo-github-readonly`. The qa role is left out in this account by
 the template itself until QA moves.
 
 After that everything runs in CI. With the next dev -> main release Srini approves, job `prod-email`

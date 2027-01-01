@@ -51,7 +51,7 @@ def test_india_money_is_whole_rupees_and_us_money_has_cents():
     _, text, _ = _full('payout.withdrawal_paid', 'IN', facts={
         'amount': Money(Decimal('2000.40'), 'INR'), 'net': Money(Decimal('2000.40'), 'INR'),
         'method': 'upi', 'when': datetime(2027, 11, 30, 9, tzinfo=timezone.utc)})
-    assert '₹2,000' in text and '2,000.40' not in text and 'UPI ID' in text
+    assert '₹2,000.40' in text and 'UPI ID' in text   # paise are never rounded away
     _, text, _ = _full('payout.withdrawal_paid', 'US', facts={
         'amount': Money(Decimal('23.65'), 'USD'), 'net': Money(Decimal('23.65'), 'USD'), 'method': 'bank',
         'when': datetime(2027, 11, 30, 9, tzinfo=timezone.utc)})

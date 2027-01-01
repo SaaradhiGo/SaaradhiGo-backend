@@ -28,6 +28,8 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
+from base.money import format_minor
+
 from .models import EXHAUSTED, LIVE, Campaign
 
 logger = logging.getLogger(__name__)
@@ -112,8 +114,8 @@ def _after_change(campaign):
     campaign.save(update_fields=fields)
     if raise_overshoot:
         _alert(campaign, PROMOTION_BUDGET_OVERSHOOT,
-               f'Campaign "{campaign.name}" is {campaign.overshoot_minor} {campaign.currency} '
-               f'(minor units) over its budget: trips that already held a discount were honoured',
+               f'Campaign "{campaign.name}" is {format_minor(campaign.overshoot_minor, campaign.currency)} '
+               f'over its budget: trips that already held a discount were honoured',
                WARNING)
     if raise_exhausted:
         _alert(campaign, PROMOTION_BUDGET_EXHAUSTED,

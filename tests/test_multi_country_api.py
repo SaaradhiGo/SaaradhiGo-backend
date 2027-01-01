@@ -302,7 +302,7 @@ def test_the_withdrawal_endpoint_still_enforces_indias_minimum(vehicle_type):
 
     assert resp.status_code == 400, resp.content
     message = str(resp.json())
-    assert '100.00' in message
+    assert '₹100' in message
     assert '₹' in message, 'India lost its own currency symbol'
     assert WithdrawalRequest.objects.count() == 0
 

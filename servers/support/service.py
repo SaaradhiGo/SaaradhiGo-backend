@@ -6,6 +6,8 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.utils import timezone
 
+from base.money import format_minor
+
 from .models import OperatorNotification, SupportMessage, SupportTicket
 
 logger = logging.getLogger(__name__)
@@ -89,7 +91,7 @@ def return_refund_to_agent(request_row, outcome):
     else:
         why = (request_row.decision_reason or '').strip() or 'No reason was given.'
     amount = request_row.amount
-    shown = f'{amount} {request_row.currency} (minor units)' if amount is not None else 'a refund'
+    shown = format_minor(amount, request_row.currency) if amount is not None else 'a refund'
     note = (f'Refund request #{request_row.id} for {shown} was {word}. {why} '
             f'The ticket is back with you.')
     now = timezone.now()

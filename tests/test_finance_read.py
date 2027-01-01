@@ -489,7 +489,7 @@ class TestIndiaPayoutsAreUnchanged:
         client = client_for(world.in_driver.user_id)
         refused = client.post('/api/v1/driver/withdrawals/request/', {'amount': '99.00'}, format='json')
         assert refused.status_code == 400
-        assert 'Minimum withdrawal amount is ₹100.00' in str(refused.json())
+        assert 'Minimum withdrawal amount is ₹100' in str(refused.json())
 
     def test_a_valid_request_creates_a_pending_withdrawal_in_inr(self, world):
         w = world.in_pending

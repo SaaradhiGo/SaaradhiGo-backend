@@ -40,17 +40,9 @@ logger = logging.getLogger(__name__)
 
 
 def format_money(amount, currency=DEFAULT_CURRENCY, with_symbol=True):
-    """An amount on a receipt (PDF, email, web). India (owner, 10 Dec): whole rupees with the rupee
-    sign, never "INR" or paise ("₹919", "-₹1"). A receipt issued before whole rupees, whose tax
-    carries paise, keeps them so its lines still add up. Other currencies are unchanged."""
-    if not whole_units(currency):
-        # 12 Dec review: dollars always carry the symbol ("$23.65"), never a bare "23.65".
-        return _format_money(amount, currency)
-    value = Decimal(str(amount if amount is not None else 0))
-    if value != value.to_integral_value():
-        return _format_money(value, currency)
-    text = _format_money(abs(value), currency).removesuffix('.00')
-    return f'-{text}' if value < 0 else text
+    """An amount on a receipt (PDF, email, web): the shared rule, always with the currency sign
+    (owner, 10 and 12 Dec: never a bare number), so `with_symbol` is ignored."""
+    return _format_money(Decimal(str(amount if amount is not None else 0)), currency)
 
 
 def amount_heading(currency):

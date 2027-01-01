@@ -123,12 +123,12 @@ COPY = {
         body='Trip {trip_id} was ended by SaaradhiGo support. {earnings_text} You are free '
              'to take new trips.',
         variables=['trip_id', 'earnings_text'],
-        sample={'trip_id': 'HYD-261116-K7Q4', 'earnings_text': 'You earn Rs. 120.00 for the distance driven.'}),
+        sample={'trip_id': 'HYD-261116-K7Q4', 'earnings_text': 'You earn ₹120 for the distance driven.'}),
     (OPERATOR_ENDED_DRIVER, 'push'): dict(
         title='Your trip was ended',
         body='Trip {trip_id} was ended by SaaradhiGo. {earnings_text}',
         variables=['trip_id', 'earnings_text'],
-        sample={'trip_id': 'HYD-261116-K7Q4', 'earnings_text': 'You earn Rs. 120.00 for the distance driven.'}),
+        sample={'trip_id': 'HYD-261116-K7Q4', 'earnings_text': 'You earn ₹120 for the distance driven.'}),
 
     # Promotions & Incentives (module 12). English, India and the United States, in_app + push.
     (INCENTIVE_PROGRESS, 'in_app'): dict(
@@ -145,28 +145,28 @@ COPY = {
         title='You completed {name}',
         body='You earned {reward} for {name}. It is added to your balance and paid out in your '
              'next weekly payout, with no driver fee.',
-        variables=['name', 'reward'], sample={'name': 'Weekend 20', 'reward': 'Rs. 500.00'}),
+        variables=['name', 'reward'], sample={'name': 'Weekend 20', 'reward': '₹500'}),
     (INCENTIVE_COMPLETED, 'push'): dict(
         title='You completed {name}',
         body='You earned {reward}. It will be in your next weekly payout.',
-        variables=['name', 'reward'], sample={'name': 'Weekend 20', 'reward': 'Rs. 500.00'}),
+        variables=['name', 'reward'], sample={'name': 'Weekend 20', 'reward': '₹500'}),
     (REFERRAL_REWARD, 'in_app'): dict(
         title='Referral reward earned',
         body='You earned {reward} for a referral.',
-        variables=['reward'], sample={'reward': 'Rs. 100.00'}),
+        variables=['reward'], sample={'reward': '₹100'}),
     (REFERRAL_REWARD, 'push'): dict(
         title='Referral reward earned',
         body='You earned {reward} for a referral.',
-        variables=['reward'], sample={'reward': 'Rs. 100.00'}),
+        variables=['reward'], sample={'reward': '₹100'}),
     (PAYOUT_REVERSED, 'in_app'): dict(
         title='Your payout was returned',
         body='Your bank returned your payout of {amount}. It is back in your balance. Please check '
              'your payout details in the app.',
-        variables=['amount'], sample={'amount': 'Rs. 2,400.00'}),
+        variables=['amount'], sample={'amount': '₹2,400'}),
     (PAYOUT_REVERSED, 'push'): dict(
         title='Your payout was returned',
         body='Your bank returned {amount}. It is back in your balance.',
-        variables=['amount'], sample={'amount': 'Rs. 2,400.00'}),
+        variables=['amount'], sample={'amount': '₹2,400'}),
     # Support re-sends the pickup code (AUDIT 27.74). The notice never contains the code: the
     # rider's app shows it from the rider's own trip API.
     (PICKUP_CODE_REMINDER, 'in_app'): dict(
@@ -216,8 +216,8 @@ COPY.update({
         subject='SaaradhiGo daily report, {date}',
         body="Hi there,\n\nHere's how yesterday, {date}, went:\n\n{summary}\n\n"
              "Want more detail? The full reports are in the console under Reports.\n\nSaaradhiGo", variables=['date', 'summary'],
-        sample={'date': '24 Nov 2026', 'summary': 'Hyderabad: 120 trips completed, 9 cancelled, fares ₹21,400.00, '
-                                                  'refunds ₹300.00, 0 SOS.'}),
+        sample={'date': '24 Nov 2026', 'summary': 'Hyderabad: 120 trips completed, 9 cancelled, fares ₹21,400, '
+                                                  'refunds ₹300, 0 SOS.'}),
 })
 
 _EXPIRING = dict(variables=['document', 'date', 'days'],

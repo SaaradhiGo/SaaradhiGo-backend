@@ -52,6 +52,7 @@ from servers.admin_audit.services import record_admin_action
 from servers.approvals import adjust, registry
 from servers.approvals.actions import FINANCE_ADJUST, FINANCE_PAYOUT_HOLD
 
+from base.money import format_minor
 from base.words import plural
 from .models import (
     ACTIVE_STATUSES, COLLUSION, CONFIRMED, EV_NOTE, INCENTIVE_FARMING, MULTI_ACCOUNTING,
@@ -258,7 +259,7 @@ def hold_for_flag(flag, now=None):
                        reason='unpaid reward linked to the flagged activity, pending review')
             if created:
                 total = sum(h.amount_minor for h in created)
-                _note(flag, f'Reward held pending review: {total} minor units on '
+                _note(flag, f'Reward held pending review: {format_minor(total, created[0].currency)} on '
                             f'{len(created)} reward(s); released automatically after {plural(days, "day")} '
                             f'if the flag is not decided.',
                       data={'reward_holds': [h.pk for h in created], 'amount_minor': total},
@@ -553,7 +554,8 @@ def execute_recovery(request_row):
                    'taken_now_minor': taken, 'uncollected_minor': uncollected,
                    'currency': wallet.currency, 'approval_request_id': request_row.pk},
             reason=request_row.request_reason)
-        _note(flag, f'Recovery approved: {amount} minor units ({forfeited} from held rewards).',
+        _note(flag, f'Recovery approved: {format_minor(amount, wallet.currency)} '
+                    f'({format_minor(forfeited, wallet.currency)} from held rewards).',
               data={'recovery_debt_id': debt.pk}, reason='recovery')
     return {'recovery_debt_id': debt.pk, 'requested_minor': amount, 'forfeited_minor': forfeited,
             'debt_minor': remaining, 'taken_now_minor': taken, 'uncollected_minor': uncollected}

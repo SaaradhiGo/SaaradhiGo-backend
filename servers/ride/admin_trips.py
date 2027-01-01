@@ -41,7 +41,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from base import refs
 from base.locality import locality
-from base.money import from_minor
+from base.money import format_minor, from_minor
 from base.utils import error_response, success_response
 from servers.admin_access.bridge import ScopedPermission, granted, node_of
 from servers.admin_access.scoping import scoped, scoped_or_none
@@ -1126,7 +1126,7 @@ def admin_refund_trip(request, trip_id):
         return error_response(
             code='REFUND_EXCEEDS_PAID',
             message='The refund is more than what is left of the amount paid.',
-            field='amount_minor', issue=f'At most {remaining} {trip.currency} minor units',
+            field='amount_minor', issue=f'At most {format_minor(remaining, trip.currency)}',
             status=status.HTTP_400_BAD_REQUEST)
 
     node = node_of(trip)
@@ -1230,7 +1230,8 @@ def execute_refund(request_row):
         if amount <= 0 or amount > remaining:
             raise registry.ExecutionRefused(
                 'REFUND_EXCEEDS_PAID',
-                f'Refund of {amount} exceeds the {max(0, remaining)} left to refund.')
+                f'Refund of {format_minor(amount, trip.currency)} exceeds the '
+                f'{format_minor(max(0, remaining), trip.currency)} left to refund.')
         method = payload.get('method') or refund_method(trip)
         wallet_txn = None
         if method == TripMoneyAction.WALLET_CREDIT:
@@ -1275,10 +1276,10 @@ def execute_refund(request_row):
         # The "we're reviewing" line comes first (a refund that ran at once
         # has not posted it yet); the key makes a second post a no-op.
         _post_refund_review_message(ticket_id, request_row.id)
-        done = ('Your refund of %s %s for this trip has been issued.'
+        done = ('Your refund of %s for this trip has been issued.'
                 if state == TripMoneyAction.COMPLETED else
-                'Your refund of %s %s for this trip has been processed and is on its way.')
-        post_system_message(ticket_id, done % (from_minor(amount, trip.currency), trip.currency),
+                'Your refund of %s for this trip has been processed and is on its way.')
+        post_system_message(ticket_id, done % format_minor(amount, trip.currency),
                             key=f'refund-done:{request_row.id}')
     return {'money_action_id': row.id, 'status': state, 'method': method,
             'amount_minor': amount, 'currency': trip.currency,

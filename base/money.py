@@ -275,6 +275,9 @@ def to_major_string(minor, currency):
 def format_money(amount, currency=DEFAULT_CURRENCY, with_symbol=True):
     """Render for a human. Never used for arithmetic.
 
+    Owner (round 20): a whole-rupee amount has no decimals ("₹598"), paise keep two ("₹28.48");
+    dollars always show cents ("$8.00"). A negative reads "-₹598".
+
     Replaces f-strings like `f"Insufficient balance. Available: ₹{available:.2f}"`,
     which would show a dollar balance with a rupee sign.
     """
@@ -283,14 +286,22 @@ def format_money(amount, currency=DEFAULT_CURRENCY, with_symbol=True):
         amount = ZERO
     value = quantize(amount, code)
     places = exponent(code)
-    text = f'{value:,.{places}f}'
+    if whole_units(code) and value == value.to_integral_value():
+        places = 0
+    sign = '-' if value < 0 else ''
+    text = f'{abs(value):,.{places}f}'
     if not with_symbol:
-        return text
+        return sign + text
     symbol = CURRENCIES[code].symbol
     country = next((c for c in COUNTRIES.values() if c.currency == code), None)
     if country is not None and country.symbol_position == 'suffix':
-        return f'{text} {symbol}'
-    return f'{symbol}{text}'
+        return f'{sign}{text} {symbol}'
+    return f'{sign}{symbol}{text}'
+
+
+def format_minor(minor, currency):
+    """`format_money` for an amount in minor units (paise, cents)."""
+    return format_money(from_minor(int(minor), currency), currency)
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +402,7 @@ def single_currency_or_none(queryset, currency_field='currency'):
 
 
 def format_totals(totals):
-    """Render a `sum_by_currency` result for an operator, e.g. '₹45,200.00 + $1,310.50'.
+    """Render a `sum_by_currency` result for an operator, e.g. '₹45,200 + $1,310.50'.
 
     Two currencies shown as two amounts rather than added. An operator reading a
     revenue figure needs to see that it spans markets.

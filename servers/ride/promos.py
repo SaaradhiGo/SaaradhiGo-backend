@@ -43,7 +43,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from base.money import quantize, round_fare
+from base.money import format_money, quantize, round_fare
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ def apply_promo(code: str, user, fare: Decimal, zone=None, at=None, tax=None) ->
     if fare < promo.min_fare:
         return PromoResult(
             ok=False, code=code, reason='PROMO_MIN_FARE',
-            description=f'Minimum fare Rs.{promo.min_fare} required.',
+            description=f'Minimum fare {format_money(promo.min_fare, promo.currency)} required.',
         )
 
     user_count = (PromoRedemption.objects.filter(promo=promo, user=user)

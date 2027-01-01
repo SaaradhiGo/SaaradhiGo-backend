@@ -56,7 +56,7 @@ class TestAmountLimit:
         client = client_for(funded(india, 'L2').user_id)
         assert instant(client, '300').status_code == 201
         quote = client.get(f'{QUOTE}?amount=250').json()['data']
-        assert quote['limit_reached'] is True and '₹200.00 left today' in quote['limit_message']
+        assert quote['limit_reached'] is True and '₹200 left today' in quote['limit_message']
         r = instant(client, '250')
         assert r.status_code == 400 and r.json()['error']['code'] == 'INSTANT_DAILY_AMOUNT'
         assert instant(client, '200').status_code == 201              # exactly up to the limit
@@ -136,7 +136,7 @@ class TestStatementFeeLine:
         client = client_for(driver.user_id)
         assert instant(client, '200').status_code == 201
         row = client.get('/api/v1/driver/withdrawals/history/').json()['data']['results'][0]
-        assert row['statement_line'] == 'Withdrawn ₹200.00 · provider fee ₹4.72 · received ₹195.28'
+        assert row['statement_line'] == 'Withdrawn ₹200 · provider fee ₹4.72 · received ₹195.28'
         assert row['origin'] == 'instant' and row['fee_minor'] == 472
         entries = ledger.entry_dicts(driver, WalletTransaction.objects.filter(
             user_id=driver.user_id, purpose='withdrawal'), 0, 0, 10)

@@ -69,11 +69,11 @@ def _commission_rule(payload):
 
 
 def _toll_claim(payload):
-    from base.money import from_minor
+    from base.money import format_minor
 
-    amount = from_minor(int(payload.get('amount_minor') or 0), payload.get('currency') or 'INR')
+    amount = format_minor(payload.get('amount_minor') or 0, payload.get('currency') or 'INR')
     who = payload.get('driver_name') or f"driver {payload.get('driver_id')}"
-    return (f"Pay back {who}'s toll: {payload.get('currency')} {amount} at {payload.get('plaza')} "
+    return (f"Pay back {who}'s toll: {amount} at {payload.get('plaza')} "
             f"(trip {payload.get('trip_id')}), receipt attached")
 
 

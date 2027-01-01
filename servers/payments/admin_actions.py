@@ -29,7 +29,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 
 from base.countries import COUNTRIES
-from base.money import from_minor
+from base.money import format_minor, from_minor
 from base.utils import error_response, success_response
 from servers.admin_access.bridge import ScopedPermission
 from servers.admin_audit.services import record_admin_action
@@ -376,7 +376,7 @@ def rider_wallet_credit(request, rider_id):
         if ticket_id and not outcome.duplicate:
             post_internal_note(
                 ticket_id,
-                f'Wallet credit of {from_minor(amount, wallet.currency)} {wallet.currency} '
+                f'Wallet credit of {format_minor(amount, wallet.currency)} '
                 f'requested ({CREDIT_REASONS[reason_code]}); request #{outcome.request.id} '
                 f'is {outcome.request.status}.',
                 key=f'wallet-credit:{outcome.request.id}', author=request.user)

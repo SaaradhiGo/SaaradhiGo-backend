@@ -33,7 +33,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 
-from base.money import DEFAULT_CURRENCY, MoneyTypeError, parse_input, quantize
+from base.money import DEFAULT_CURRENCY, MoneyTypeError, format_money, parse_input, quantize
 from servers.rider.models import Notification, Wallet, WalletTransaction
 
 
@@ -193,7 +193,7 @@ def issue_refund_credit(user, amount, trip_id, idempotency_key) -> CreditResult:
         reference_id=f'TRIP_{trip_id}',
         notify_title='Refund credited as ' + _brand() + ' Credits',
         notify_message=(
-            f"Rs.{amt} for Trip #{trip_id} has been added to your "
+            f"{format_money(amt, _rider_currency(user))} for Trip #{trip_id} has been added to your "
             f"{_brand()} "
             f"Credits. Use the balance towards your next ride."
         ),
@@ -213,7 +213,7 @@ def issue_promo_credit(user, amount, campaign, idempotency_key) -> CreditResult:
         reference_id=campaign,
         notify_title='You got ' + _brand() + ' Credits!',
         notify_message=(
-            f"Rs.{amt} promo credit added to your "
+            f"{format_money(amt, _rider_currency(user))} promo credit added to your "
             f"{_brand()} Credits. "
             f"Apply at checkout on your next ride."
         ),
@@ -233,7 +233,7 @@ def issue_support_credit(user, amount, ticket_ref, idempotency_key, reason_note=
         reference_id=ticket_ref,
         notify_title=_brand() + ' Credits added by Support',
         notify_message=(
-            f"Rs.{amt} credit applied to your account."
+            f"{format_money(amt, _rider_currency(user))} credit applied to your account."
             + (f" ({reason_note})" if reason_note else "")
         ),
     )

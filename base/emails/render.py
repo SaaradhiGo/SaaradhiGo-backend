@@ -5,7 +5,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -15,7 +15,7 @@ from django.template.loader import render_to_string
 
 from base import email_layout
 from base.market_dates import full_date, stamp
-from base.money import format_money, whole_units
+from base.money import format_money
 
 from .catalog import CATALOG
 from .render_types import Money, Phone
@@ -48,14 +48,8 @@ def market_of(country):
 
 
 def money(value):
-    """India: whole rupees ("₹1,250"). USA: dollars and cents ("$23.65")."""
-    amount = Decimal(str(value.amount if value.amount is not None else 0))
-    if whole_units(value.currency):
-        amount = amount.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-        text = format_money(abs(amount), value.currency).removesuffix('.00')
-    else:
-        text = format_money(abs(amount), value.currency)
-    return f'-{text}' if amount < 0 else text
+    """India: whole rupees ("₹1,250"), paise only when there are any. USA: "$23.65"."""
+    return format_money(Decimal(str(value.amount if value.amount is not None else 0)), value.currency)
 
 
 def masked_phone(number):

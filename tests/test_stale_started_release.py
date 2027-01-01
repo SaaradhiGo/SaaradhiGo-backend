@@ -568,8 +568,8 @@ class TestNotices:
             recipient_user_id=world['driver'].user_id_id)
         assert set(rider_msgs.values_list('channel', flat=True)) == {'in_app', 'push'}
         assert set(driver_msgs.values_list('channel', flat=True)) == {'in_app', 'push'}
-        assert all('49.00' in m.body for m in rider_msgs if m.body)
-        assert all('39.00' in m.body for m in driver_msgs if m.body)
+        assert all('₹49' in m.body and '49.00' not in m.body for m in rider_msgs if m.body)
+        assert all('₹39' in m.body and '39.00' not in m.body for m in driver_msgs if m.body)
 
     def test_the_rider_is_told_they_were_not_charged_on_the_platform_rule(
             self, geo, world, card, django_capture_on_commit_callbacks):  # noqa: F811
@@ -584,7 +584,7 @@ class TestNotices:
         driver = NotificationMessage.objects.get(
             template_key='trips.operator_ended_driver',
             recipient_user_id=world['driver'].user_id_id, channel='in_app')
-        assert 'SaaradhiGo pays you' in driver.body and '39.00' in driver.body
+        assert 'SaaradhiGo pays you' in driver.body and '₹39' in driver.body
 
 
 # ---------------------------------------------------------------------------

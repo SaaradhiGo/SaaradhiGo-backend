@@ -749,7 +749,7 @@ class TestRiderWalletCredit:
         approve_request(chk, body_of(r)['approval_request']['id'])
         visible = list(SupportMessage.objects.filter(ticket=ticket))
         assert len(visible) == 1 and visible[0].author_role == 'system'
-        assert visible[0].body == 'A credit of 200.00 INR has been added to your wallet.'
+        assert visible[0].body == 'A credit of ₹200 has been added to your wallet.'
         assert not re.search(r'approv|checker|request', visible[0].body, re.I)
 
     def test_a_ticket_of_another_rider_is_refused(self, world):
@@ -1013,12 +1013,12 @@ class TestPayoutConfigEdit:
         maker, _ = world.finance
         r = post(maker, f'{self.url()}preview/', {'minimum_withdrawal_minor': 60000}, expect=200)
         shown = body_of(r)
-        assert shown['changes'] == [{'label': 'Minimum payout', 'from': shown['changes'][0]['from'], 'to': '₹600.00'}]
+        assert shown['changes'] == [{'label': 'Minimum payout', 'from': shown['changes'][0]['from'], 'to': '₹600'}]
         assert [row[0] for row in shown['impact']['rows']] == ['Today', 'After the change']
         r = post(maker, self.url(), {'minimum_withdrawal_minor': 60000, 'reason': 'Q4 review',
                                      'idempotency_key': 'cfg-display'}, expect=202)
         req = ApprovalRequest.objects.get(id=body_of(r)['approval_request']['id'])
-        assert req.payload['display']['changes'][0]['to'] == '₹600.00'
+        assert req.payload['display']['changes'][0]['to'] == '₹600'
 
     def test_a_stale_request_is_refused_not_applied(self, world):
         maker, _ = world.finance

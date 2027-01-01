@@ -643,7 +643,7 @@ def test_a_mixed_queryset_has_no_single_currency(india_zone, us_zone,
 
 def test_totals_render_as_separate_amounts_for_an_operator():
     out = format_totals({'INR': Decimal('190.00'), 'USD': Decimal('30.83')})
-    assert '₹190.00' in out and '$30.83' in out
+    assert '₹190' in out and '$30.83' in out
     assert '220' not in out, 'the two currencies were added together'
 
 
@@ -652,7 +652,7 @@ def test_totals_render_as_separate_amounts_for_an_operator():
 # ===========================================================================
 
 def test_money_formats_in_its_own_currency():
-    assert format_money(Decimal('190'), 'INR') == '₹190.00'
+    assert format_money(Decimal('190'), 'INR') == '₹190'
     assert format_money(Decimal('30.5'), 'USD') == '$30.50'
     assert format_money(Decimal('1234567.891'), 'USD') == '$1,234,567.89'
 
@@ -945,7 +945,7 @@ def test_an_indian_driver_has_the_rulings_100_rupee_minimum(vehicle_type):
     assert minimum_withdrawal_for(d) == Decimal('100')
     ok, msg = validate_withdrawal_amount(d, Decimal('50'))
     assert ok is False
-    assert '₹100.00' in msg, f'message was {msg!r}'
+    assert '₹100' in msg, f'message was {msg!r}'
 
 
 def test_an_insufficient_balance_message_uses_the_right_symbol(vehicle_type):
@@ -978,7 +978,7 @@ def test_the_money_filter_renders_each_row_in_its_own_currency():
     out = t.render(Context({'a': Decimal('190'), 'c1': 'INR',
                             'b': Decimal('30.83'), 'c2': 'USD'}))
 
-    assert out == '₹190.00 and $30.83', out
+    assert out == '₹190 and $30.83', out
 
 
 def test_the_money_filter_shows_an_em_dash_rather_than_a_zero_fare():
@@ -1006,7 +1006,7 @@ def test_totals_render_as_two_amounts_never_a_sum():
     out = t.render(Context({'totals': {'INR': Decimal('190.00'),
                                        'USD': Decimal('30.83')}}))
 
-    assert '₹190.00' in out and '$30.83' in out
+    assert '₹190' in out and '$30.83' in out
     assert '220' not in out, 'rupees were added to dollars'
 
 

@@ -568,11 +568,20 @@ def _fare_minor(trip):
             'rider_payable_minor': fp.rider_payable_minor,
             'currency': fp.currency,
         }
+    # Round 21: a US (additive-tax) trip's charge holds sales tax and the per-trip fee; say them,
+    # instead of the India GST line (which read "$0.00 (GST stub)" on a trip that paid $3.00 tax).
+    from servers.pricing.promo_tax import settlement_split
+
+    charged = charged_minor(trip)
+    us_split = settlement_split(trip, charged, trip.currency) if charged else None
     return {
         'currency': trip.currency,
         'estimated_minor': trip.estimated_fare_minor,
         'final_minor': trip.final_fare_minor,
-        'charged_minor': charged_minor(trip),
+        'charged_minor': charged,
+        'sales_tax_minor': us_split['tax'] if us_split else None,
+        'regulatory_fee_minor': us_split['fee'] if us_split else None,
+        'pretax_minor': us_split['pretax'] if us_split else None,
         'cancellation_fee_minor': trip.cancellation_fee_minor,
         # GST is stubbed platform-wide (AUDIT decision 6, TODO(CA)): this is
         # what the receipt recorded, not a rate applied here.

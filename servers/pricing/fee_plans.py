@@ -29,6 +29,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from base.words import plural
+from servers.notifications.i18n_copy import text as i18n_text
 from .fee_plan_models import (
     ACTIVE, ARCHIVED, DAILY_PASS, FAIR_SHARE, PER_TRIP_FEE, PERCENT_COMMISSION, DriverDailyFee,
     DriverFeePlan,
@@ -314,6 +315,9 @@ def day_fee(plan, vehicle_type, fares_minor, *, day=None, first_trip_day=None, s
         reduced = raw_sum if reduced_any else None
         charged_trips = sum(1 for x in per_trip if x)
         text = f'{label}: {plural(charged_trips, "trip")} × {_money(unit, cur)} = {_money(fee, cur)}'
+    if not fee:
+        # Round 22: a zero-fee plan read "0 trips × $0.00" after trips; count the trips done, not charged.
+        return DayFee(0, 'charged', f'{label}: {plural(n, "trip")}, no platform fee', n, total, reduced, per_trip)
     if plan.daily_cap_minor is not None and fee > plan.daily_cap_minor:
         fee = round_minor(plan.daily_cap_minor, cur, ROUND_FLOOR)
         text = f'{text} (cap {_money(plan.daily_cap_minor, cur)})'
@@ -670,7 +674,7 @@ def _driver_place(driver):
     return country, (scope_codes_of_node(home) if home else []), vt
 
 
-def fee_notice(driver, today=None):
+def fee_notice(driver, today=None, lang='en'):
     """An approved change that has not started yet, for the driver (22 Nov: "notices of upcoming
     changes"): "From 30 Nov: ₹49 daily fee, charged only if you complete a trip", or None."""
     country, scopes, vt = _driver_place(driver)
@@ -683,8 +687,8 @@ def fee_notice(driver, today=None):
         if covers(plan, vt):
             from base.market_dates import day_month
 
-            words = _line_words(plan, vt)
-            return f'From {day_month(plan.effective_from, country)}: {words}'
+            words = _line_words(plan, vt, lang)
+            return i18n_text('plan.notice', lang, date=day_month(plan.effective_from, country), words=words)
     return None
 
 
@@ -695,36 +699,37 @@ def _charges_nothing(plan, a):
     return a.get(keys) is not None and float(a.get(keys) or 0) == 0
 
 
-#: The plan's name as drivers read it (2 Dec review), by its stored type.
-PLAN_NAMES = {DAILY_PASS: 'Daily plan', PER_TRIP_FEE: 'Per-trip plan', FAIR_SHARE: 'Fair-share plan',
-              PERCENT_COMMISSION: 'Commission plan'}
+#: The plan's name as drivers read it (2 Dec review), by its stored type: a catalogue key, and in English.
+PLAN_NAME_KEYS = {DAILY_PASS: 'plan.name.daily', PER_TRIP_FEE: 'plan.name.per_trip',
+                  FAIR_SHARE: 'plan.name.fair_share', PERCENT_COMMISSION: 'plan.name.commission'}
+PLAN_NAMES = {k: i18n_text(v, 'en') for k, v in PLAN_NAME_KEYS.items()}
 
 
-def _line_words(plan, vt):
+COMMISSION_WORDS = i18n_text('plan.commission', 'en')
+
+
+def _line_words(plan, vt, lang='en'):
     """The plan's real rule, every part from its stored fields (2 Dec review), so a console edit
     changes it: "₹10 a trip on days you earn ₹1,000 or more, free after 12 trips, at most ₹149 a day"."""
     cur, a = plan.currency, plan.amounts_for(vt)
     if _charges_nothing(plan, a):
-        return 'No platform fee'
+        return i18n_text('plan.none', lang)
     if plan.plan_type == PERCENT_COMMISSION:
-        return f"{a.get('commission_percent')}% of each fare"
+        return i18n_text('plan.percent', lang, percent=a.get('commission_percent'))
     if plan.plan_type == DAILY_PASS:
-        text = f"{_money(a.get('daily_pass_minor') or 0, cur)} a day, only on days you complete a trip"
+        text = i18n_text('plan.daily', lang, amount=_money(a.get('daily_pass_minor') or 0, cur))
     else:
-        text = f"{_money(a.get('per_trip_fee_minor') or 0, cur)} a trip"
+        text = i18n_text('plan.per_trip', lang, amount=_money(a.get('per_trip_fee_minor') or 0, cur))
     if plan.earnings_floor_minor:
-        text += f' on days you earn {_money(plan.earnings_floor_minor, cur)} or more'
+        text += i18n_text('plan.floor', lang, amount=_money(plan.earnings_floor_minor, cur))
     if plan.plan_type != DAILY_PASS and a.get('fee_free_after_trips'):
-        text += f", free after {a.get('fee_free_after_trips')} trips"
+        text += i18n_text('plan.free_after', lang, n=a.get('fee_free_after_trips'))
     if plan.daily_cap_minor is not None and plan.plan_type != DAILY_PASS:
-        text += f', at most {_money(plan.daily_cap_minor, cur)} a day'
+        text += i18n_text('plan.cap', lang, amount=_money(plan.daily_cap_minor, cur))
     return text
 
 
-COMMISSION_WORDS = 'A commission on each trip, shown on every trip'
-
-
-def _charged_words(row):
+def _charged_words(row, lang='en'):
     """One day's plan as charged (8 Dec review): the plan version stored on the fee row, for the
     class of that day's trips, never the driver's vehicle now."""
     from servers.ride.models import Trip
@@ -734,14 +739,14 @@ def _charged_words(row):
         'requested_vehicle_type', 'vehicle_id__vehicle_type_id', 'driver_id__active_vehicle__vehicle_type_id')
         .order_by('completed_at', 'id'))
     vt = next((c for c in (trip_class(t) for t in trips) if c), '')
-    name = PLAN_NAMES.get(plan.plan_type) or 'Platform fee'
+    name = i18n_text(PLAN_NAME_KEYS.get(plan.plan_type) or 'plan.name.platform', lang)
     if not plan.amounts_for(vt):
         return name
-    text = _line_words(plan, vt)
-    return f'{name}: {text[0].lower()}{text[1:]}' if text != 'No platform fee' else text
+    text = _line_words(plan, vt, lang)
+    return f'{name}: {text[0].lower()}{text[1:]}' if text != i18n_text('plan.none', lang) else text
 
 
-def period_plan_words(driver, first, last):
+def period_plan_words(driver, first, last, lang='en'):
     """The plan(s) the driver was charged under from `first` to `last` (8 Dec review), from the
     stored fee rows, with commission-only days as their own plan: "Daily plan: ₹49 a day, only on
     days you complete a trip". More than one plan lists each with its dates, oldest first:
@@ -750,7 +755,7 @@ def period_plan_words(driver, first, last):
     from servers.ride.models import Trip
 
     country = _driver_place(driver)[0]
-    days = {r.day: _charged_words(r) for r in DriverDailyFee.objects.filter(
+    days = {r.day: _charged_words(r, lang) for r in DriverDailyFee.objects.filter(
         driver=driver, day__gte=first, day__lte=last).select_related('plan')}
     tz = driver_timezone(driver, country)
     start, _ = _day_bounds(country, first, tz)
@@ -760,9 +765,9 @@ def period_plan_words(driver, first, last):
     for at in (Trip.objects.filter(driver_id=driver, status_id__status_code='completed', completed_at__gte=start,
                                    completed_at__lt=end).exclude(fee_plan_type__in=NON_COMMISSION)
                .values_list('completed_at', flat=True)):
-        days.setdefault(at.astimezone(ZoneInfo(tz)).date(), COMMISSION_WORDS)
+        days.setdefault(at.astimezone(ZoneInfo(tz)).date(), i18n_text('plan.commission', lang))
     if not days:
-        return fee_words(driver, today=last)
+        return fee_words(driver, today=last, lang=lang)
     runs = []
     for day in sorted(days):
         if runs and runs[-1][0] == days[day]:
@@ -777,7 +782,7 @@ def period_plan_words(driver, first, last):
     return '; '.join(f'{words} ({span(a, b)})' for words, a, b in runs)
 
 
-def fee_words(driver, today=None):
+def fee_words(driver, today=None, lang='en'):
     """How the driver's platform fee works, in a few words, from the plan in force for their city
     and class: "No fee until 1 Jan, then ₹10.00 a trip, at most ₹149.00 a day". Never fixed text."""
     from servers.payments.payout_config import driver_payout_country
@@ -789,13 +794,13 @@ def fee_words(driver, today=None):
     if plan is None and _fee_plan_market(driver):
         # 15 Nov: a market that charges by fee plan (USA) with no plan in force charges nothing,
         # and says so; it never shows a rate the owner has not approved.
-        return 'No platform fee'
+        return i18n_text('plan.none', lang)
     if plan is None or not plan.amounts_for(vt):
-        return COMMISSION_WORDS
+        return i18n_text('plan.commission', lang)
     if plan.plan_type == PERCENT_COMMISSION and plan.amounts_for(vt).get('commission_percent') is None:
-        return COMMISSION_WORDS
-    text = _line_words(plan, vt)
-    name = PLAN_NAMES.get(plan.plan_type)
+        return i18n_text('plan.commission', lang)
+    text = _line_words(plan, vt, lang)
+    name = i18n_text(PLAN_NAME_KEYS[plan.plan_type], lang) if plan.plan_type in PLAN_NAME_KEYS else None
     until = None
     if plan.waiver_until and today < plan.waiver_until:
         until = plan.waiver_until
@@ -805,8 +810,8 @@ def fee_words(driver, today=None):
     if until:
         from base.market_dates import day_month
 
-        text = f'no fee until {day_month(until, country)}, then {text}'
-    if name and text != 'No platform fee':
+        text = i18n_text('plan.waiver', lang, date=day_month(until, country), words=text)
+    if name and text != i18n_text('plan.none', lang):
         return f'{name}: {text[0].lower()}{text[1:]}'
     return text[0].upper() + text[1:]
 

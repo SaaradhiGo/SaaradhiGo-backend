@@ -2451,11 +2451,12 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
 
             # Create notification for rider
             from servers.rider.models import Notification
+            from servers.notifications.i18n_copy import language_of, text
             from servers.notifications.ride_copy import ride_copy
             Notification.objects.create(
                 user_id=trip.user_id,
                 title=ride_copy('accepted', trip.user_id)[0],
-                message=f'Driver {driver.user_id.full_name} has accepted your ride.',
+                message=text('ride.accepted_in_app', language_of(trip.user_id), name=driver.user_id.full_name),
             )
             
             from servers.auth_user.services import send_push_notification

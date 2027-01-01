@@ -30,7 +30,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from . import config, preferences, quiet, recipients, templating
+from . import config, i18n_copy, preferences, quiet, recipients, templating
 from .models import (
     DELIVERED, FAILED, IN_APP, PROMOTIONAL, QUEUED, SENDING, SENT, SUPPRESSED,
     NotificationMessage, NotificationStatusEvent, NotificationTemplate, TemplateRegistration,
@@ -143,6 +143,21 @@ def _hash(text):
     return hashlib.sha256((text or '').encode('utf-8')).hexdigest()
 
 
+def _in_language(user, template, context):
+    """(title, body) in the recipient's language for push and in-app, else None (the template's English).
+
+    A template variable the copy needs and the context lacks also falls back to English."""
+    lang = i18n_copy.language_of(user)
+    base = f'tpl.{template.key}.{template.channel}.'
+    if lang == 'en' or f'{base}body' not in i18n_copy.COPY:
+        return None
+    values = {k: i18n_copy.localize(v, lang) for k, v in context.items()}
+    try:
+        return tuple(templating.render(i18n_copy.COPY[base + field][lang], values) for field in ('title', 'body'))
+    except templating.MissingVariable:
+        return None
+
+
 def enqueue(user, template, context, *, idempotency_key, source, campaign=None, now=None,
             country=None, zone=None, city=None):
     """Write (or find) the message row for one user on one template's channel."""
@@ -162,10 +177,11 @@ def enqueue(user, template, context, *, idempotency_key, source, campaign=None, 
     if template.channel == 'push':  # templates saved before the push rule: no place on a lock screen
         context = {**context, **{k: 'your area' for k in templating.PUSH_PLACE_VARIABLES if k in context}}
     try:
-        body = templating.render(template.body, context)
+        words = _in_language(user, template, context)
+        body = words[1] if words else templating.render(template.body, context)
         subject = templating.render(template.subject, context) if template.subject else ''
-        title = templating.render(template.title, context) if template.title else ''
-        if template.locale.startswith('en') and not (template.channel == 'sms' and template.country == 'IN'):
+        title = words[0] if words else templating.render(template.title, context) if template.title else ''
+        if words is None and template.locale.startswith('en') and not (template.channel == 'sms' and template.country == 'IN'):
             from base.words import agree  # 25 Nov: "expires in 1 days" -> "1 day"
             body, subject, title = agree(body), agree(subject), agree(title)
         if template.channel == 'push':

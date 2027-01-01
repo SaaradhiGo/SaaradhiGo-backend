@@ -127,7 +127,8 @@ class TestOffer:
         assert back == '42.00'
         assert lines[0] == {'label': 'Toll: Outer Ring Road', 'amount': '42.00', 'you_pay': True,
                             'words': 'You pay it at the plaza. Paid back to you in full with this trip.'}
-        assert lines[1]['you_pay'] is False and lines[1]['words'] == 'SaaradhiGo pays it. Not yours to pay.'
+        assert lines[1]['you_pay'] is False
+        assert lines[1]['words'] == 'Collected from the rider and paid by SaaradhiGo to Boise Airport. You pay nothing.'
 
     def test_on_a_cash_trip_the_toll_is_in_the_cash_fare(self, world):
         from servers.ride.dispatch import offer_extras

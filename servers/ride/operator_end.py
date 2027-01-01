@@ -703,13 +703,14 @@ def after_commit(trip_id, rider_id, driver_id, plan):
 
         layer = get_channel_layer()
         if layer is not None:
+            from servers.notifications.i18n_copy import language_of, localize
             message = 'Your ride was ended by SaaradhiGo support.'
             async_to_sync(layer.group_send)(f'trip_{trip_id}', {
                 'type': 'trip_status_update', 'trip_id': trip_id, 'status': 'complete',
                 'message': message, 'driver_id': driver_id})
             async_to_sync(layer.group_send)(f'rider_{rider_id}', {
                 'type': 'trip_update', 'trip_id': trip_id, 'status': 'complete',
-                'message': message, 'driver_id': driver_id, 'driver_name': ''})
+                'message': localize(message, language_of(rider)) if rider else message, 'driver_id': driver_id, 'driver_name': ''})
     except Exception:  # noqa: BLE001
         logger.warning('operator end: ride socket event failed for trip %s', trip_id,
                        exc_info=True)

@@ -31,8 +31,9 @@ def _payout_account_active():
     return razorpayx_configured()
 
 
-def setup(driver, country):
+def setup(driver, country, lang='en'):
     """{'step', 'method', 'line', 'action', 'held_until'} for the driver's market."""
+    from servers.notifications.i18n_copy import localize
     from servers.payments.payout_destination import payout_hold_until
     from servers.payments.weekly_payout import has_payout_handle
 
@@ -64,5 +65,5 @@ def setup(driver, country):
             step = VERIFYING if bank is not None or contact is not None or upi else ADD
     if step == READY and hold:
         step = HELD
-    return {'step': step, 'method': method, 'line': _line(step, method, hold),
-            'action': ACTIONS.get(step), 'held_until': hold.isoformat() if hold else None}
+    return {'step': step, 'method': method, 'line': localize(_line(step, method, hold), lang),
+            'action': localize(ACTIONS.get(step), lang), 'held_until': hold.isoformat() if hold else None}

@@ -197,9 +197,13 @@ def _tell_rider_nobody_accepted(rider_id, trip_id, nobody_nearby=False):
         layer = get_channel_layer()
         if layer is None:
             return
+        from django.contrib.auth import get_user_model
+        from servers.notifications.i18n_copy import language_of, localize
+
+        lang = language_of(get_user_model().objects.filter(pk=rider_id).first())
         event = {
             'type': 'trip_update', 'trip_id': trip_id, 'status': 'cancel',
-            'reason': 'no_driver_accepted', 'message': no_driver_message(nobody_nearby),
+            'reason': 'no_driver_accepted', 'message': localize(no_driver_message(nobody_nearby), lang),
             'no_drivers_nearby': bool(nobody_nearby),
             'driver_id': None, 'driver_name': '',
             'cancelled_by': 'system',

@@ -379,13 +379,12 @@ def process_refund_on_cancel(trip):
         trip.payment_status = 'refunded'
         trip.save(update_fields=['payment_status'])
 
+        from servers.notifications.i18n_copy import language_of, text
         Notification.objects.create(
             user_id=trip.user_id,
-            title='Refund Processed',
-            message=(
-                f'Your refund of {format_money(from_minor(refund_minor, payment.currency), payment.currency)} '
-                f'has been initiated due to cancellation.'
-            ),
+            title=text('refund.title', language_of(trip.user_id)),
+            message=text('refund.cancelled', language_of(trip.user_id),
+                         amount=format_money(from_minor(refund_minor, payment.currency), payment.currency)),
         )
         return {'refunded': True, 'amount': from_minor(refund_minor, payment.currency)}
 

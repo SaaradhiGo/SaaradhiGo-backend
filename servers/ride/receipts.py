@@ -933,14 +933,22 @@ def _tax_basis(trip, total):
     zone = getattr(trip, 'zone', None)
     if (getattr(zone, 'tax_mode', '') or 'inclusive') != 'additive':
         return total
+    basis = total
     try:
         from servers.promotions import rider_promos
 
         if rider_promos.discount_minor(trip):
-            return rider_promos.payable(trip)
+            basis = rider_promos.payable(trip)
     except Exception:  # noqa: BLE001 - a receipt must still render
         logger.exception('promo tax basis failed for trip=%s', getattr(trip, 'pk', None))
-    return total
+    # Round 21: the waiting charge is added at completion with no tax on it (servers/ride/waiting.py),
+    # so it is no part of what the tax is worked out on; the settlement splits it the same way.
+    waiting = int(getattr(trip, 'waiting_minor', None) or 0)
+    if waiting:
+        from base.money import from_minor
+
+        basis = max(Decimal('0'), Decimal(str(basis)) - from_minor(waiting, currency_for_trip(trip)))
+    return basis
 
 
 def _receipt_tax(trip, total, rate):

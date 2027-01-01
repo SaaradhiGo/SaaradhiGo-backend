@@ -104,3 +104,14 @@ def test_us_waiting_is_the_drivers_never_sales_tax(us825, stored):  # noqa: F811
     trip = Trip.objects.get(pk=trip.pk)
     money = settlement_amounts(trip)
     assert (money['gross_minor'], money['tax_minor'], money['fee_minor']) == (2160, 165, 50)
+
+
+def test_the_us_receipt_tax_leaves_the_waiting_out(us825):  # noqa: F811
+    """Round 21 (Opus review): the receipt worked tax out on a total holding the untaxed waiting."""
+    from servers.ride.models import Trip
+    from servers.ride.receipts import _tax_basis
+
+    trip = us_trip(us825, fare=2215)
+    Trip.objects.filter(pk=trip.pk).update(final_fare_minor=2215 + 160, waiting_minor=160, waiting_minutes=4)
+    trip = Trip.objects.get(pk=trip.pk)
+    assert _tax_basis(trip, D('23.75')) == D('22.15')

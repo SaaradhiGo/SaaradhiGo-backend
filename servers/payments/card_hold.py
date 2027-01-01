@@ -235,13 +235,16 @@ def clear_hold_before_charge(trip, gateway):
     """Before the saved card is charged, the trip's own hold must be neither captured nor still
     authorised at Stripe: None to go ahead, 'paid' when the hold was (or now is) captured, and
     'in_progress' when Stripe cannot say (the next run asks again)."""
-    from .models import CardHold
+    from .models import CardHold, Payment
 
     hold = CardHold.objects.filter(trip=trip).first()
     if hold is None or not hold.intent_id:
         return None
-    if hold.status == CardHold.CAPTURED:
-        return None  # captured and recorded: only the remainder is left to charge
+    if hold.status == CardHold.CAPTURED and Payment.objects.filter(
+            trip_id=trip, gateway_order_id=hold.intent_id, status='completed').exists():
+        return None  # captured AND recorded: only the remainder is left to charge
+    # Captured per Stripe but not recorded here (refresh() saw it, review of #472): ask Stripe and
+    # record the capture below, never charge the fare again.
     seen = gateway.get_intent(hold.intent_id)
     if not seen:
         return 'in_progress'

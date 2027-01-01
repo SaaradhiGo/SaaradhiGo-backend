@@ -33,10 +33,12 @@ def fare_card(trip):
     payable = rider_promos.payable_minor(trip)
     paid_rows = Payment.objects.filter(trip_id=trip, status__in=('completed', 'refunded'))
     payment = paid_rows.order_by('purpose', '-created_at', '-id').first()  # the fare charge first
+    # A late duplicate payment refunded in full (late_paid) was never the fare: not counted.
+    paid_rows = [p for p in paid_rows if not (p.status == 'refunded' and (p.gateway_metadata or {}).get('late_paid'))]
     method = (payment.method if payment is not None else trip.payment_method) or ''
     if payment is not None:
         # Round 22: a second charge (waiting above the card hold) is part of what the rider paid.
-        rider_paid = sum(int(a or 0) for a in paid_rows.values_list('amount_minor', flat=True))
+        rider_paid = sum(int(p.amount_minor or 0) for p in paid_rows)
     elif (trip.payment_status or '') in ('completed', 'paid'):
         rider_paid = payable
     else:

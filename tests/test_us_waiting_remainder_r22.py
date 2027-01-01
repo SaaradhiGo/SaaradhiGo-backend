@@ -152,3 +152,52 @@ def test_an_automatic_charge_never_takes_more_than_the_fare_plus_waiting(world):
     # Something else raised the payable (e.g. a carried fee): the automatic cap still holds.
     with mock.patch('servers.payments.card_hold._payable_minor', return_value=2500):
         assert unpaid.auto_charge_cap_minor(trip) == 2000
+
+
+# --- Opus review of #472 ----------------------------------------------------------------------------
+
+@FAKE
+def test_a_hold_stripe_captured_but_never_recorded_is_recorded_not_charged_again(world):  # noqa: F811
+    """The capture reply was lost (trip marked failed); refresh() then saw Stripe's capture. The
+    saved-card retry records the capture and charges only the waiting, never the fare twice."""
+    trip = _with_waiting(_us_trip(world, status='failed'))
+    CardHold.objects.filter(trip=trip).update(status=CardHold.CAPTURED)  # what refresh() writes
+    seen = []
+    with mock.patch.object(FakeCardGateway, 'get_intent',
+                           return_value={'id': f'pi_{trip.id}', 'status': 'succeeded', 'amount_received': 1840}), \
+            mock.patch.object(FakeCardGateway, 'charge_saved',
+                              side_effect=lambda *a, **kw: seen.append(a[2]) or {'id': 'pi_w', 'status': 'succeeded'}):
+        assert unpaid.retry_card(trip) == 'paid'
+    assert seen == [160]
+    assert _completed(trip) == [1840, 160]
+
+
+@FAKE
+def test_a_refund_above_the_fare_charge_is_split_across_both_charges(world):  # noqa: F811
+    from servers.ride import gateway_refunds
+    from servers.ride.models import TripMoneyAction
+
+    trip = _with_waiting(_us_trip(world))
+    capture_for_trip(trip.id)
+    Payment.objects.filter(trip_id=trip).update(payment_gateway='stripe')
+    gw = mock.Mock()
+    gw.create_refund.side_effect = lambda ref, **kw: {'stripe_refund_id': f're_{kw["amount_minor"]}', 'status': 'succeeded'}
+    row = TripMoneyAction.objects.create(trip=trip, kind=TripMoneyAction.REFUND, amount_minor=1900, currency='USD',
+                                         method=TripMoneyAction.GATEWAY, status=TripMoneyAction.PENDING_GATEWAY,
+                                         reason='Support')
+    with mock.patch('servers.payments.payment_gateways.factory.get_payment_gateway', return_value=gw), \
+            mock.patch.object(gateway_refunds, '_reissue_on_commit'):
+        assert gateway_refunds.send(row.id) == 'sent'
+    amounts = [c.kwargs['amount_minor'] for c in gw.create_refund.call_args_list]
+    assert amounts == [1840, 60]
+    keys = [c.kwargs['refund_reference'] for c in gw.create_refund.call_args_list]
+    assert keys == [f'trip_refund_{row.id}', f'trip_refund_{row.id}_2']
+    # A later refund starts where the first stopped: on the second charge.
+    gw.create_refund.reset_mock()
+    later = TripMoneyAction.objects.create(trip=trip, kind=TripMoneyAction.REFUND, amount_minor=100, currency='USD',
+                                           method=TripMoneyAction.GATEWAY, status=TripMoneyAction.PENDING_GATEWAY,
+                                           reason='Support')
+    with mock.patch('servers.payments.payment_gateways.factory.get_payment_gateway', return_value=gw), \
+            mock.patch.object(gateway_refunds, '_reissue_on_commit'):
+        assert gateway_refunds.send(later.id) == 'sent'
+    assert [c.kwargs['amount_minor'] for c in gw.create_refund.call_args_list] == [100]

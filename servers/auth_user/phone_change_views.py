@@ -40,6 +40,9 @@ def _releasable(holder, user):
         return False
     if holder.is_staff or holder.is_superuser or hasattr(holder, 'driver'):
         return False
+    # Console staff and fleet partner users keep their number (review of #472).
+    if holder.admin_assignments.exists() or holder.fleet_memberships.exists():
+        return False
     return not (Trip.objects.filter(user_id=holder).exists()
                 or Payment.objects.filter(user_id=holder).exists()
                 or WalletTransaction.objects.filter(user_id=holder).exists())

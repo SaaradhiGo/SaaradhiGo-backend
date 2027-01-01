@@ -135,7 +135,12 @@ def otp_can_reach(phone):
     from servers.notifications.config import on_allowlist
     if on_allowlist(phone):
         return True
-    return sms_templates.country_of_phone(phone) in (getattr(settings, 'SMS_OTP_OPEN_COUNTRIES', None) or ())
+    if sms_templates.country_of_phone(phone) not in (getattr(settings, 'SMS_OTP_OPEN_COUNTRIES', None) or ()):
+        return False
+    # The shared daily cost cap of open codes (open_otp_allowed): past it, no code would go out.
+    from django.utils import timezone
+    sent = int(cache.get(f'{OPEN_OTP_COUNT_PREFIX}{timezone.now():%Y-%m-%d}') or 0)
+    return sent < int(getattr(settings, 'SMS_OTP_OPEN_DAILY_CAP', 200) or 0)
 
 
 def open_otp_allowed(phone, kind, ref=''):

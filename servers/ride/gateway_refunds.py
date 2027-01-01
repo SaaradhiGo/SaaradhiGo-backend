@@ -25,6 +25,41 @@ def _payment(trip):
             .order_by('purpose', '-id').first())  # the fare charge ('fare' < 'remainder'), round 22
 
 
+def _charges(trip):
+    """The trip's card charges in refund order: the fare charge, then the second charge (round 22)."""
+    from servers.payments.models import Payment
+
+    rows = (Payment.objects.filter(trip_id=trip, status__in=('completed', 'refunded', 'partially_refunded'))
+            .exclude(gateway_payment_id__isnull=True).exclude(gateway_payment_id='').order_by('purpose', 'id'))
+    return [p for p in rows if not (p.gateway_metadata or {}).get('late_paid')]
+
+
+def _portions(row, charges):
+    """[(payment, amount)]: this refund spread over the charges in order, after the earlier completed
+    refunds of the trip (which were spread the same way). Review of #472: a refund above the fare
+    charge must not be sent to it alone."""
+    from .models import TripMoneyAction
+
+    earlier = sum(TripMoneyAction.objects.filter(
+        trip=row.trip, kind=TripMoneyAction.REFUND, method=TripMoneyAction.GATEWAY,
+        status=TripMoneyAction.COMPLETED).exclude(pk=row.pk).values_list('amount_minor', flat=True))
+    out, left, skip = [], int(row.amount_minor), int(earlier)
+    for p in charges:
+        room = int(p.amount_minor)
+        used = min(skip, room)
+        skip -= used
+        take = min(left, room - used)
+        if take > 0:
+            out.append((p, take))
+            left -= take
+    if left > 0 and out:
+        p, take = out[-1]
+        out[-1] = (p, take + left)  # more than was charged: Stripe refuses it, as before
+    elif left > 0 and charges:
+        out.append((charges[0], left))
+    return out
+
+
 def send(action_id):
     """Send one pending refund. Returns 'sent', 'not_supported', 'failed' or 'skipped'."""
     from servers.payments.payment_gateways.factory import get_payment_gateway
@@ -37,21 +72,26 @@ def send(action_id):
                        status=TripMoneyAction.PENDING_GATEWAY).first())
         if row is None:
             return 'skipped'
-        payment = _payment(row.trip)
+        charges = _charges(row.trip)
+        payment = charges[0] if charges else None
         provider = (getattr(payment, 'payment_gateway', '') or '').lower()
         if payment is None or provider not in SENDS:
             return 'not_supported'
         gateway = get_payment_gateway(provider)
-        ref = payment.gateway_order_id if str(payment.gateway_order_id or '').startswith('pi_') \
-            else payment.gateway_payment_id
-        result = gateway.create_refund(ref, amount_minor=row.amount_minor, currency=row.currency,
-                                       refund_reference=f'trip_refund_{row.id}') if gateway else None
-        if not result:
-            logger.warning('gateway_refund_failed', extra={'event': 'gateway_refund_failed',
-                                                           'money_action_id': row.id})
-            return 'failed'
+        refund_ids, result = [], None
+        for n, (p, amount) in enumerate(_portions(row, charges)):
+            ref = p.gateway_order_id if str(p.gateway_order_id or '').startswith('pi_') else p.gateway_payment_id
+            # The first portion keeps the old key, so a refund sent before this change is never sent twice.
+            key = f'trip_refund_{row.id}' if n == 0 else f'trip_refund_{row.id}_{n + 1}'
+            result = gateway.create_refund(ref, amount_minor=amount, currency=row.currency,
+                                           refund_reference=key) if gateway else None
+            if not result:
+                logger.warning('gateway_refund_failed', extra={'event': 'gateway_refund_failed',
+                                                               'money_action_id': row.id})
+                return 'failed'  # the next run resends every portion with the same keys
+            refund_ids.append(str(result.get('stripe_refund_id') or result.get('refund_id') or ''))
         row.status = TripMoneyAction.COMPLETED
-        row.gateway_refund_id = str(result.get('stripe_refund_id') or result.get('refund_id') or '')[:64]
+        row.gateway_refund_id = ','.join(x for x in refund_ids if x)[:64]
         row.save(update_fields=['status', 'gateway_refund_id'])
         record_admin_action(
             None, action='trip_refund_sent', target_type='trip', target_id=row.trip_id,

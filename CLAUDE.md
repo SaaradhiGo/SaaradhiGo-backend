@@ -19,3 +19,8 @@
 - When a PR merges, remove its worktree and local branch in the same session.
 - At the end of every run, `git worktree list` shows only the main checkout plus any worktree with an open PR, and every main checkout is on its default branch and clean.
 - At the end of every agent session, run `scripts/worktree-status.sh` from `saaradhigo-internal-docs` and fix anything it flags.
+
+## Firebase (push), owner round 20, 1 Jan 2027
+- ONE Firebase project for everything: `saaradhigo-app` (Google account deeptrics@gmail.com). It holds the rider and driver apps for Android (`com.saaradhigo.rider`, `com.saaradhigo.driver`) and iOS (same bundle ids).
+- The backend's push key (GitHub secret `FIREBASE_CREDENTIALS_JSON` → SSM `<prefix>/backend/FIREBASE_CREDENTIALS_JSON`) must be a `saaradhigo-app` service account; `infra/scripts/secrets-to-ssm.sh` prints its project and warns otherwise.
+- `saaradhigo-4f8ad` is an old project (only in stale app `main` checkouts); never use it.

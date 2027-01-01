@@ -68,6 +68,29 @@ class TestPromoTrips:
                                      'amount_minor': 11_000, 'method': 'online'}
 
 
+class TestCancelledTrips:
+    """Round 21 (console, HYD-270101-M3QD): a cancelled cash trip read "Driver to collect in cash"
+    the whole fare; its only money is the cancellation fee."""
+
+    def _cancelled(self, world, tag, by, fee):
+        from servers.ride.models import TripStatus
+
+        trip = completed_trip(world, make_rider(tag, '91'), hyd_driver(world, tag), method='cash')
+        trip.status_id, _ = TripStatus.objects.get_or_create(status_code='cancelled')
+        trip.cancelled_by, trip.cancellation_fee_minor = by, fee
+        trip.save(update_fields=['status_id', 'cancelled_by', 'cancellation_fee_minor'])
+        return trip
+
+    def test_a_rider_cancel_shows_only_the_fee_and_no_cash(self, world):
+        card = fare_card(self._cancelled(world, 'C', 'rider', 1_100))
+        assert _kinds(card) == [('fare', 20_000), ('rider_owes', 1_100)]
+        assert card['cash'] is None and 'not charged' in card['lines'][0]['label']
+
+    def test_a_driver_cancel_never_bills_the_rider(self, world):
+        card = fare_card(self._cancelled(world, 'D', 'driver', 1_100))
+        assert _kinds(card) == [('fare', 20_000), ('driver_penalty', 1_100)] and card['cash'] is None
+
+
 class TestOtherTrips:
     def test_a_plain_wallet_trip(self, world):
         trip = completed_trip(world, make_rider('W', '91'), hyd_driver(world, 'W'), method='wallet')

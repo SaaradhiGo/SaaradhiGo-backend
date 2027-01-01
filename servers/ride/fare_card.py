@@ -47,6 +47,23 @@ def fare_card(trip):
     if payment is not None and payment.status == 'refunded':
         refunded = max(refunded, payment.amount_minor)
 
+    # Round 21: a cancelled trip never charged its fare; it read "Rider to pay ₹111 / Driver to
+    # collect in cash ₹111" on a trip whose only money was the ₹11 cancellation fee.
+    status_code = trip.status_id.status_code if trip.status_id_id else ''
+    if status_code == 'cancelled' and payment is None:
+        fee = int(trip.cancellation_fee_minor or 0)
+        lines = [_line('fare', 'Fare (not charged: trip cancelled)', full)]
+        if fee and trip.cancelled_by == 'rider':
+            lines.append(_line('rider_owes', "Cancellation fee (carried to the rider's next trip)", fee,
+                               method=method))
+        elif fee and trip.cancelled_by == 'driver':
+            lines.append(_line('driver_penalty', 'Cancellation penalty (from the driver)', fee))
+        if refunded:
+            lines.append(_line('refunded', 'Refunded to the rider', -refunded))
+        return {'currency': currency, 'lines': lines,
+                'summary': [line for line in lines if line['kind'] == 'fare'], 'cash': None,
+                'referral_rewards': [], 'early_end': None}
+
     lines = [_line('fare', 'Fare', full)]
     if promo:
         lines.append(_line('promo', 'Promo', -promo, funded_by=PLATFORM,

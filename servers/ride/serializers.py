@@ -248,6 +248,16 @@ class TripDetailSerializer(TripListSerializer):
         from servers.ride.rider_booking import search_timeout_for_trip
         return (obj.requested_at + timedelta(seconds=search_timeout_for_trip(obj))).isoformat()
 
+    waiting = serializers.SerializerMethodField()
+
+    def get_waiting(self, obj):
+        """Round 20: waiting terms, when charging starts, and what was charged (the trip's rider and
+        driver only). servers/ride/waiting.waiting_view."""
+        if not self._party(obj):
+            return None
+        from servers.ride.waiting import waiting_view
+        return waiting_view(obj)
+
     def get_vehicle_line(self, obj):
         from servers.ride.receipts import vehicle_line
         return vehicle_line(obj.vehicle_id) or None
@@ -267,6 +277,8 @@ class TripDetailSerializer(TripListSerializer):
             'refunds',
             # 17 Dec: what an online fare was paid with ('card', 'upi', ...), or null.
             'paid_with',
+            # Round 20 (owner): waiting at pickup, so the rider sees when it starts being charged.
+            'reached_at', 'waiting',
         ]
 
     def _party(self, obj):

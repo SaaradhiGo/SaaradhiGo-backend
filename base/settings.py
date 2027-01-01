@@ -176,6 +176,8 @@ REST_FRAMEWORK = {
     # 30s burst we'll write a custom throttle class.
     'DEFAULT_THROTTLE_RATES': {
         'otp_request': '5/hour',
+        # Round 20 (owner): at most 20 sign-in codes per number per day, on top of 5 an hour.
+        'otp_request_daily': '20/day',
         'otp_request_burst': '2/min',
         'otp_verify': '10/hour',
         # Presigned uploads, per account (AUDIT 27.78, Low 5). Every presign is
@@ -1048,6 +1050,16 @@ IS_PRODUCTION = ENVIRONMENT.strip().lower() == 'production'
 # NOTIFY_TEST_RECIPIENTS or SMS_TEST_RECIPIENTS (comma separated, from the environment, never the repo).
 SMS_TEST_ALLOWLIST_ENFORCED = not IS_PRODUCTION
 SMS_TEST_RECIPIENTS = [e.strip() for e in os.environ.get('SMS_TEST_RECIPIENTS', '').split(',') if e.strip()]
+# Round 20 (owner): QA sends SIGN-IN CODES to any number of these countries (comma separated, e.g. 'IN'),
+# not only to the allowlist. Only sign-in codes: trip shares, SOS, on-call pages and marketing stay
+# allowlist-only outside production. Empty (the default, and always under tests) = allowlist only.
+# US stays on fixed test numbers until Twilio is set up (owner), so QA sets 'IN' only.
+SMS_OTP_OPEN_COUNTRIES = frozenset(
+    c.strip().upper() for c in os.environ.get('SMS_OTP_OPEN_COUNTRIES', '').split(',') if c.strip()
+) if not IS_PRODUCTION and 'pytest' not in sys.modules else frozenset()
+#: A cost guard on top of the per-number limits: open sign-in codes (numbers not on the allowlist)
+#: across ALL numbers per UTC day. Past it, codes go only to allowlisted and fixed test numbers.
+SMS_OTP_OPEN_DAILY_CAP = int(os.environ.get('SMS_OTP_OPEN_DAILY_CAP', '200') or 200)
 
 # Telangana gig-worker export (owner, 14 Dec; docs/telangana-gig-worker-export.md). A lawyer may change these.
 #: Indian state codes whose drivers (by operating city) are exported and shown the Board notice.

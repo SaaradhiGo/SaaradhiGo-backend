@@ -2730,6 +2730,10 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                     transaction.on_commit(
                         lambda: send_push_notification(rider, title, body, data)
                     )
+                if status_code == 'reached':
+                    # Round 20 (owner): tell the rider when waiting starts being charged.
+                    from servers.ride.waiting import schedule_started_notice
+                    transaction.on_commit(lambda t=trip: schedule_started_notice(t))
 
                 trip_pk = trip.id
                 driver_pk = trip.driver_id.id if trip.driver_id else None

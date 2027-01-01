@@ -9,7 +9,7 @@ from base.utils import (
 )
 from django.conf import settings
 from base.throttles import (
-    OtpRequestThrottle, OtpRequestBurstThrottle, OtpVerifyThrottle,
+    OtpRequestThrottle, OtpRequestBurstThrottle, OtpRequestDailyThrottle, OtpVerifyThrottle,
 )
 from django.core.cache import cache
 from django.contrib.auth import get_user_model
@@ -63,7 +63,7 @@ def _validate_phone_number(phone_number):
 
 
 @api_view(['POST'])
-@throttle_classes([OtpRequestBurstThrottle, OtpRequestThrottle])
+@throttle_classes([OtpRequestBurstThrottle, OtpRequestThrottle, OtpRequestDailyThrottle])
 def request_otp(request):
     """
     Request OTP for authentication.

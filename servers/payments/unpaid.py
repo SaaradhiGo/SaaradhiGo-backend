@@ -421,14 +421,18 @@ def accepted_fare_minor(trip):
 
 def auto_charge_cap_minor(trip):
     """The most an automatic charge may take in all: the accepted fare plus the waiting charge the
-    rider ran up at pickup (round 22, owner: waiting above the hold is charged), less what the card
-    already paid."""
-    return max(accepted_fare_minor(trip) + int(trip.waiting_minor or 0) - collected_minor(trip), 0)
+    rider ran up at pickup (round 22, owner: waiting above the hold is charged) plus the cancellation
+    fees this trip carries from an earlier cancel (the hold is the quote only; round 22 found a
+    carried fee never charged), less what the card already paid."""
+    from servers.ride.cancellation_penalty import dues_minor
+
+    extra = int(trip.waiting_minor or 0) + int(dues_minor(trip) or 0)
+    return max(accepted_fare_minor(trip) + extra - collected_minor(trip), 0)
 
 
 def remainder_to_charge_minor(trip):
     """What an automatic charge still has to take before the trip counts as paid: the amount due,
-    at most the accepted fare plus the waiting (the rest of a higher final fare is the platform's,
+    at most the accepted fare plus the waiting and carried fees (the rest of a higher final fare is the platform's,
     as before). Zero means paid."""
     return min(amount_due_minor(trip), auto_charge_cap_minor(trip))
 

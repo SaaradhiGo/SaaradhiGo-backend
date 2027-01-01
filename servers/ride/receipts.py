@@ -247,8 +247,8 @@ def us_receipt(trip, invoice):
 
 
 def card_charges(trip):
-    """Round 22 (owner): when the card hold did not cover the fare (waiting above the quote), the
-    rest is a second charge; the receipt lists each charge under the total. Empty for one charge."""
+    """Round 22 (owner): when the card hold did not cover the fare (waiting above the quote, or a
+    cancellation fee carried from an earlier trip), the rest is a second charge; the receipt lists each charge under the total. Empty for one charge."""
     from base.money import from_minor
     from servers.payments.models import Payment
 
@@ -260,9 +260,16 @@ def card_charges(trip):
         return []
     if len(rows) < 2:
         return []
+    try:
+        from servers.ride.cancellation_penalty import dues_minor
+        dues = dues_minor(trip)
+    except Exception:  # noqa: BLE001
+        dues = 0
+    why = ' and '.join(w for w, v in (('waiting', trip.waiting_minor), ('cancellation fee', dues)) if v)
+    second = f'Second charge: {why}' if why else 'Second charge'
     out = []
     for p in rows:
-        label = 'Second charge: waiting' if p.purpose == Payment.REMAINDER else 'Charged at trip end'
+        label = second if p.purpose == Payment.REMAINDER else 'Charged at trip end'
         out.append({'label': label, 'amount': str(from_minor(p.amount_minor, p.currency or trip.currency))})
     return out
 

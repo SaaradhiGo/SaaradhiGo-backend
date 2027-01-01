@@ -53,6 +53,22 @@ def test_a_us_receipt_reads_fare_booking_fee_tip_total_charged(market):  # noqa:
     assert shown['title'] == 'Receipt' and shown['breakdown'] == inv
 
 
+def test_a_us_receipt_keeps_the_waiting_charge_as_its_own_line(market):  # noqa: F811
+    """Round 21 (US run): the waiting charge was folded into "Fare" on the app receipt and PDF."""
+    from servers.ride.models import Trip
+    from servers.ride.receipts import receipt_invoice
+
+    rider, driver, receipt = _us_trip(market)
+    Trip.objects.filter(pk=receipt.trip_id.pk).update(waiting_minor=160, waiting_minutes=4)
+    trip = Trip.objects.get(pk=receipt.trip_id.pk)
+    inv = receipt_invoice(trip, total=receipt.total_fare, gst_amount=receipt.gst_amount, currency='USD')
+    assert [x['code'] for x in inv['lines']] == ['fare', 'waiting']
+    assert inv['lines'][1]['amount'] == '1.60' and inv['lines'][1]['label'].startswith('Waiting (4 min')
+    assert D(inv['lines'][0]['amount']) + D('1.60') == receipt.total_fare - receipt.gst_amount - sum(
+        (D(x['amount']) for x in inv['extras']), D('0'))
+    assert invoice_lines.adds_up(inv)
+
+
 def test_india_keeps_its_receipt(market, settings):  # noqa: F811
     from servers.ride.models import Receipt
     from servers.ride.receipts import receipt_invoice

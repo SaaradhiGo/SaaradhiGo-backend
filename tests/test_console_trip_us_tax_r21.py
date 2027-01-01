@@ -33,3 +33,27 @@ def test_india_trip_has_no_us_tax_lines(world):  # noqa: F811
     assert money['regulatory_fee_minor'] is None
     assert money['pretax_minor'] is None
     assert money['tax_stub'] is True
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.d = {}
+
+    def incr(self, k):
+        self.d[k] = self.d.get(k, 0) + 1
+        return self.d[k]
+
+    def expire(self, k, s):
+        return True
+
+
+def test_maps_search_typing_does_not_use_up_the_fare_estimate(monkeypatch):
+    """Round 21 (US run): one maps counter per rider let search typing block directions (booking)."""
+    from servers import redis_client as rc
+
+    monkeypatch.setattr(rc, 'redis_client', _FakeRedis())
+    for _ in range(300):
+        assert rc.check_maps_rate_limit(7, limit=300, kind='search')
+    assert not rc.check_maps_rate_limit(7, limit=300, kind='search')
+    assert rc.check_maps_rate_limit(7, limit=200, kind='directions')
+    assert rc.check_maps_rate_limit(7, limit=200, kind='details')

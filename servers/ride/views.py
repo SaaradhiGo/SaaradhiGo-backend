@@ -1856,7 +1856,7 @@ def proxy_geocode(request):
     Expected data: {"input": "search string", "location": "lat,lng" (optional)}
     """
     user_id = request.user.id
-    if not check_maps_rate_limit(user_id, limit=100, period=3600):
+    if not check_maps_rate_limit(user_id, limit=300, period=3600, kind='search'):
         return error_response(
             code='RATE_LIMIT_EXCEEDED',
             message='You have exceeded your API rate limit',
@@ -1948,7 +1948,7 @@ def proxy_reverse_geocode(request):
     Google's geocode endpoint directly with the bundled API key.
     """
     user_id = request.user.id
-    if not check_maps_rate_limit(user_id, limit=200, period=3600):
+    if not check_maps_rate_limit(user_id, limit=200, period=3600, kind='reverse'):
         return error_response(
             code='RATE_LIMIT_EXCEEDED',
             message='You have exceeded your API rate limit',
@@ -2028,7 +2028,7 @@ def proxy_place_details(request):
     who downloaded the APK, and was billable to us until rotated.
     """
     user_id = request.user.id
-    if not check_maps_rate_limit(user_id, limit=100, period=3600):
+    if not check_maps_rate_limit(user_id, limit=200, period=3600, kind='details'):
         return error_response(
             code='RATE_LIMIT_EXCEEDED',
             message='You have exceeded your API rate limit',
@@ -2092,7 +2092,7 @@ def proxy_directions(request):
     # the existing per-user cap as well.
     user_id = getattr(request.user, 'id', None)
     if user_id is not None and not check_maps_rate_limit(
-        user_id, limit=100, period=3600
+        user_id, limit=200, period=3600, kind='directions'
     ):
         return error_response(
             code='RATE_LIMIT_EXCEEDED',

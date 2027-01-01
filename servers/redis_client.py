@@ -1196,15 +1196,16 @@ def get_all_active_riders():
 
 # --- Maps Proxy Caching & Rate Limiting ---
 
-def check_maps_rate_limit(user_id, limit=100, period=3600):
+def check_maps_rate_limit(user_id, limit=100, period=3600, kind='maps'):
     """
     Check if a user has exceeded their Maps API proxy rate limit.
-    Uses a simple fixed-window counter.
+    Uses a simple fixed-window counter, one per kind of call (round 21: a single counter for every
+    maps call let search typing use up the hour and then block the fare estimate, so booking stopped).
     """
     if redis_client is None:
         return True  # Fail open if Redis is down
     try:
-        key = f"maps_rate_limit:{user_id}"
+        key = f"maps_rate_limit:{kind}:{user_id}"
         count = redis_client.incr(key)
         if count == 1:
             redis_client.expire(key, period)

@@ -231,9 +231,12 @@ def us_receipt(trip, invoice):
     except Exception:  # noqa: BLE001 - a receipt never fails for want of a tip
         logger.exception('tip lookup for receipt failed trip=%s', getattr(trip, 'pk', None))
     extras = others + ([{'code': 'per_trip_fee', 'label': 'Booking fee', 'amount': str(fee)}] if fee else [])
+    # Round 21: the waiting charge keeps its own line (it went into "Fare"); it is the driver's.
+    waiting = [dict(x) for x in invoice.get('lines', []) if x.get('code') == 'waiting']
+    fare -= sum((Decimal(x['amount']) for x in waiting), Decimal('0'))
     return {**invoice,
             'title': 'Receipt',
-            'lines': [{'code': 'fare', 'label': 'Fare', 'amount': str(fare)}],
+            'lines': [{'code': 'fare', 'label': 'Fare', 'amount': str(fare)}] + waiting,
             'taxable': None,
             'tax_shown': tax != 0,
             'extras': extras,

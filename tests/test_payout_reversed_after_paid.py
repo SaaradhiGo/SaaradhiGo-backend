@@ -111,7 +111,7 @@ class TestFinanceIsAlertedAndTheDriverTold:
         notify.assert_called_once()
         args, kwargs = notify.call_args
         assert args[0] == 'payout.reversed' and args[1] == driver.user_id
-        assert args[2]['amount'].endswith('1,000.00')
+        assert args[2]['amount'].endswith('1,000')                  # round 20: whole rupees, no .00
         assert kwargs['idempotency_key'] == f'payout.reversed:{w.id}'
         assert kwargs['channels'] == ('in_app', 'push')
 

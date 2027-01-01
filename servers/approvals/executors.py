@@ -90,7 +90,7 @@ def _approve_one(withdrawal_id, reason):
         from servers.payments.payout_destination import has_payout_destination
 
         # Nowhere to send it: nothing is released (owner, 2026-11-03).
-        if not has_payout_destination(withdrawal.driver):
+        if not has_payout_destination(withdrawal.driver, withdrawal.currency):
             return NO_DESTINATION
         from servers.payments.payout_destination import payouts_active
 

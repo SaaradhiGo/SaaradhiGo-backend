@@ -98,7 +98,7 @@ def _withdrawal_facts(row):
             'driver_name': name or refs.driver_ref(w.driver),
             'amount_minor': w.amount_minor, 'currency': w.currency, 'status': w.status,
         })
-        if not has_payout_destination(w.driver):
+        if not has_payout_destination(w.driver, w.currency):
             blockers.append(f'{MISSING_FOR_OPERATORS} for {refs.driver_ref(w.driver)}')
         elif not payouts_active(w.driver, w.currency):
             blockers.append(f'{NOT_ACTIVE_FOR_OPERATORS} for {refs.driver_ref(w.driver)}')

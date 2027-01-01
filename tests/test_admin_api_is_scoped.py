@@ -190,6 +190,7 @@ MUST_SCOPE = {
     'payout_bulk',
     'payout_retry',
     'payout_investigation',
+    'payout_recheck',
     'driver_adjust',
     'rider_wallet_credit',
     'payout_config_propose',

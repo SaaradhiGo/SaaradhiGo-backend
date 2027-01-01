@@ -76,10 +76,20 @@ class StripeConnectGateway(BasePaymentGateway):
                 'raw': {k: data.get(k) for k in ('id', 'amount', 'destination', 'reversed')}}
 
     def get_payout_status(self, payout_ref):
-        if not self or not str(payout_ref or '').startswith('tr_'):
+        """The transfer's state at Stripe, or None when it cannot be read. `payout_ref` is a
+        Stripe `tr_` id or our own reference, which every transfer carries as its
+        `transfer_group` (round 20: withdrawals keep only our reference)."""
+        ref = str(payout_ref or '').strip()
+        if not self or not ref:
             return None
         try:
-            code, data = stripe.request('GET', f'/transfers/{payout_ref}')
+            if ref.startswith('tr_'):
+                code, data = stripe.request('GET', f'/transfers/{ref}')
+            else:
+                code, page = stripe.request('GET', '/transfers',
+                                            params={'transfer_group': ref[:100], 'limit': 1})
+                rows = (page or {}).get('data') or []
+                data = rows[0] if code == 200 and rows else {}
         except stripe.StripeTransportError:
             return None
         if code != 200 or not data.get('id'):

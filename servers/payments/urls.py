@@ -10,7 +10,7 @@ from .admin_views import admin_list_transactions
 from .admin_actions import (
     driver_adjust, payout_approve, payout_bulk, payout_config_preview, payout_config_propose, payout_hold_release,
     payout_investigation,
-    payout_reject, payout_retry, rider_wallet_credit,
+    payout_recheck, payout_reject, payout_retry, rider_wallet_credit,
 )
 from .admin_finance import (
     finance_driver_ledger, finance_export, finance_overview, finance_payment_detail,
@@ -63,6 +63,7 @@ urlpatterns = [
     path('admin/payouts/<int:payout_id>/reject/', payout_reject),
     path('admin/payouts/<int:payout_id>/retry/', payout_retry),
     path('admin/payouts/<int:payout_id>/investigation/', payout_investigation),
+    path('admin/payouts/<int:payout_id>/recheck/', payout_recheck),
     path('admin/drivers/<int:driver_id>/adjust/', driver_adjust),
     path('admin/drivers/<int:driver_id>/payout-hold/', payout_hold_views.driver_payout_hold),
     path('admin/riders/<int:rider_id>/wallet-credit/', rider_wallet_credit),

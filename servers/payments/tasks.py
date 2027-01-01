@@ -573,3 +573,11 @@ def recheck_unpaid_trip(trip_id, tries=1):
     from .unpaid import recheck
 
     return recheck(trip_id, tries)
+
+
+@shared_task(name='payments.recheck_us_payouts', max_retries=0, acks_late=True)
+def recheck_us_payouts():
+    """Round 21 (owner): every day, ask Stripe about recent US payouts (us_payout_status)."""
+    from servers.payments.us_payout_status import recheck_recent
+
+    return recheck_recent()

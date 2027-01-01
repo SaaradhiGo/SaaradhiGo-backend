@@ -591,6 +591,12 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'payments.reconcile_stuck_withdrawals',
         'schedule': _crontab(minute='*/10'),
     },
+    'payments-recheck-us-payouts-daily': {
+        # Round 21 (owner): US payouts (Stripe Connect transfers) re-checked with Stripe once a
+        # day; a transfer reversed after it was paid is credited back (us_payout_status).
+        'task': 'payments.recheck_us_payouts',
+        'schedule': _crontab(minute=40, hour=9),
+    },
     'payments-weekly-payout-run-hourly': {
         # Weekly payout countries (PayoutCountryConfig.payout_schedule): on the
         # configured weekday in the country's own zone, create the withdrawals

@@ -30,7 +30,7 @@ from django.db import transaction
 logger = logging.getLogger(__name__)
 
 
-def _fare_lines(fare, pickup_lat=None, pickup_lng=None):
+def _fare_lines(fare, pickup_lat=None, pickup_lng=None, user=None):
     from servers.ride import invoice_lines
     try:
         zone = None
@@ -42,9 +42,10 @@ def _fare_lines(fare, pickup_lat=None, pickup_lng=None):
         if not shown:
             # Not GST-registered (13 Nov): the same total, explained without a GST line.
             fare = {**fare, 'tax_amount': '0', 'tax_percent': '0'}
+        from servers.notifications.i18n_copy import language_of
         lines = invoice_lines.from_quote(fare)
         lines['tax_shown'] = shown
-        return lines
+        return invoice_lines.in_language(lines, language_of(user))
     except Exception:  # noqa: BLE001 - the quote must still answer
         logger.exception('fare lines failed')
         return None
@@ -373,7 +374,7 @@ def estimate_fare(request):
         ],
         # 12 Nov: "How this fare is worked out" -- the lines before tax, the taxable value, the
         # tax and the total, adding up to the paisa, built as the tax invoice builds them.
-        'fare_lines': _fare_lines(fare, pickup_lat, pickup_long),
+        'fare_lines': _fare_lines(fare, pickup_lat, pickup_long, request.user),
         # 26 Nov: the tolls, airport fees and permits the rider pays on this route (each already a
         # `trip_extra` line above, inside estimated_fare), and the waiting rule for the class.
         'trip_extras': rider_extras(fare),
@@ -1618,6 +1619,7 @@ def rider_cancel_trip(request, trip_id):
         # 9. Notify driver if assigned (push + in-app notification)
         if driver_id:
             try:
+                from servers.notifications.i18n_copy import language_of, localize, text
                 driver_user = trip.driver_id.user_id
                 in_app_title, in_app_msg = ride_copy(
                     'driver_notified_in_app', driver_user, ref=refs.trip_ref(trip))
@@ -1628,7 +1630,9 @@ def rider_cancel_trip(request, trip_id):
                     title=in_app_title,
                     message=(
                         in_app_msg
-                        + (f' Reason: {reason.replace("_", " ")}.' if reason else '')
+                        + (text('reason.suffix', language_of(driver_user),
+                                reason=localize(reason.replace('_', ' '), language_of(driver_user)))
+                           if reason else '')
                     ),
                     notif_type='ride_event',
                     trip=trip,

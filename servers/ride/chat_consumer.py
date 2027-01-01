@@ -213,6 +213,7 @@ def notify_peer_if_away(trip_id, sender_role, body):
     from django.core.cache import cache
 
     from servers.notifications.direct.push import send_push_notification
+    from servers.notifications.i18n_copy import language_of, text
     from servers.ride.models import Trip
     from servers.rider.notifications import create_notification
 
@@ -226,8 +227,9 @@ def notify_peer_if_away(trip_id, sender_role, body):
     if not cache.add(f'chat_away_notice:{trip_id}:{peer_role}', 1, AWAY_NOTICE_GAP):
         return False
     # The text stays in the chat: a lock screen or the notifications table never carries it.
-    title = 'New message from your driver' if sender_role == 'driver' else 'New message from your rider'
-    preview = 'Open the trip chat to read it.'
+    lang = language_of(peer)
+    title = text('chat.from_driver' if sender_role == 'driver' else 'chat.from_rider', lang)
+    preview = text('chat.preview', lang)
     data = {'event': 'trip.chat_message', 'trip_id': str(trip_id), 'sender_role': sender_role}
     create_notification(peer, title, preview, category='transactional', trip=trip, data=data)
     send_push_notification(peer, title, preview, data)

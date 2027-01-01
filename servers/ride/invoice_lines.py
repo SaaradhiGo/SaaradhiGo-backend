@@ -206,6 +206,16 @@ def from_receipt(trip, receipt, fare_pricing, tax_percent, tax_label):
                  tax_percent=tax_percent, tax_label=tax_label, currency=currency, extras=extras)
 
 
+def in_language(invoice, lang):
+    """The invoice with its on-behalf-of notes in `lang`; amounts, codes and labels untouched."""
+    from servers.notifications.i18n_copy import localize
+
+    if not invoice or lang == 'en' or 'on_behalf_title' not in invoice:
+        return invoice
+    return {**invoice, 'on_behalf_title': localize(invoice['on_behalf_title'], lang),
+            'extras': [{**x, 'note': localize(x['note'], lang)} if x.get('note') else x for x in invoice['extras']]}
+
+
 def _note(line):
     from servers.pricing.trip_charges import on_behalf_note
 

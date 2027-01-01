@@ -48,6 +48,8 @@ def _brand():
 
     return getattr(settings, 'PLATFORM_BRAND_NAME', 'SaaradhiGo')
 
+from servers.notifications.i18n_copy import language_of, text
+
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
@@ -191,12 +193,9 @@ def issue_refund_credit(user, amount, trip_id, idempotency_key) -> CreditResult:
         purpose='refund',
         idempotency_key=idempotency_key,
         reference_id=f'TRIP_{trip_id}',
-        notify_title='Refund credited as ' + _brand() + ' Credits',
-        notify_message=(
-            f"{format_money(amt, _rider_currency(user))} for Trip #{trip_id} has been added to your "
-            f"{_brand()} "
-            f"Credits. Use the balance towards your next ride."
-        ),
+        notify_title=text('credit.refund.title', language_of(user), brand=_brand()),
+        notify_message=text('credit.refund.body', language_of(user), brand=_brand(), trip=trip_id,
+                            amount=format_money(amt, _rider_currency(user))),
     )
 
 
@@ -211,12 +210,9 @@ def issue_promo_credit(user, amount, campaign, idempotency_key) -> CreditResult:
         purpose=f'promo:{campaign}',
         idempotency_key=idempotency_key,
         reference_id=campaign,
-        notify_title='You got ' + _brand() + ' Credits!',
-        notify_message=(
-            f"{format_money(amt, _rider_currency(user))} promo credit added to your "
-            f"{_brand()} Credits. "
-            f"Apply at checkout on your next ride."
-        ),
+        notify_title=text('credit.promo.title', language_of(user), brand=_brand()),
+        notify_message=text('credit.promo.body', language_of(user), brand=_brand(),
+                            amount=format_money(amt, _rider_currency(user))),
     )
 
 
@@ -231,9 +227,9 @@ def issue_support_credit(user, amount, ticket_ref, idempotency_key, reason_note=
         purpose=f'support:{ticket_ref}',
         idempotency_key=idempotency_key,
         reference_id=ticket_ref,
-        notify_title=_brand() + ' Credits added by Support',
+        notify_title=text('credit.support.title', language_of(user), brand=_brand()),
         notify_message=(
-            f"{format_money(amt, _rider_currency(user))} credit applied to your account."
+            text('credit.support.body', language_of(user), amount=format_money(amt, _rider_currency(user)))
             + (f" ({reason_note})" if reason_note else "")
         ),
     )

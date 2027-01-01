@@ -41,6 +41,8 @@ from .permissions import IsDriver
 from servers.payments.payout_destination import payout_hold_until
 from .review_target import target_days as review_target_days
 
+from servers.notifications.i18n_copy import language_of
+
 logger = logging.getLogger(__name__)
 
 UPLOAD_KIND = {
@@ -354,7 +356,7 @@ def payout_method_dict(driver, country):
         status_now = stripe_connect.confirmed_status(driver)
         return {'kind': 'stripe', 'stripe_status': status_now, 'held_until': None,
                 'ready': bool(driver.stripe_account_id) and status_now == 'ready',
-                'setup': payout_setup.setup(driver, country)}
+                'setup': payout_setup.setup(driver, country, language_of(driver.user_id))}
     bank = DriverBankAccount.objects.filter(driver=driver).first()
     return {
         'ready': has_payout_handle(driver, 'INR'),
@@ -365,7 +367,7 @@ def payout_method_dict(driver, country):
         'upi_masked': mask(driver.upi_id, 5) if (driver.upi_id or '').strip() else None,
         'held_until': hold.isoformat() if hold else None,
         # 2 Dec review: the one step still missing, read by every screen (payout_setup.py).
-        'setup': payout_setup.setup(driver, country),
+        'setup': payout_setup.setup(driver, country, language_of(driver.user_id)),
     }
 
 

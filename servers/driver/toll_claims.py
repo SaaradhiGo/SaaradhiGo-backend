@@ -29,6 +29,7 @@ from base.utils import error_response, success_response
 from servers.admin_access.bridge import ScopedPermission
 from servers.approvals.actions import FINANCE_TOLL_CLAIM
 from servers.approvals.registry import ExecutionRefused, register
+from servers.notifications.i18n_copy import language_of, localize
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +52,12 @@ def _shown_status(c):
     return c.status, c.decision_reason
 
 
-def claim_dict(c, *, ops=False):
+def claim_dict(c, *, ops=False, lang='en'):
     shown, why = _shown_status(c)
     out = {'id': c.id, 'trip_id': c.trip_id, 'trip_ref': getattr(c.trip, 'public_ref', None),
            'plaza': c.plaza, 'note': c.note,
            'amount': str(from_minor(c.amount_minor, c.currency)), 'currency': c.currency,
-           'status': shown, 'status_words': STATUS_WORDS.get(shown, shown),
+           'status': shown, 'status_words': localize(STATUS_WORDS.get(shown, shown), lang),
            'decision_reason': why,
            'created_at': c.created_at.isoformat() if c.created_at else None,
            'decided_at': c.decided_at.isoformat() if c.decided_at else None}
@@ -92,7 +93,7 @@ def driver_toll_claims(request):
         return _bad('NOT_A_DRIVER', 'Only a driver can claim a toll.', 'user', status.HTTP_403_FORBIDDEN)
     if request.method == 'GET':
         rows = TollClaim.objects.filter(driver=driver).order_by('-created_at')[:50]
-        return success_response({'results': [claim_dict(c) for c in rows],
+        return success_response({'results': [claim_dict(c, lang=language_of(request.user)) for c in rows],
                                  'window_hours': int(CLAIM_WINDOW.total_seconds() // 3600)}, status.HTTP_200_OK)
     return _file(request, driver)
 
@@ -136,7 +137,7 @@ def _file(request, driver):
         return _bad('RECEIPT_INVALID', msg or 'The receipt could not be read.', 'receipt')
     claim.save()
     logger.info('toll_claim_filed claim=%s trip=%s driver=%s', claim.id, trip.id, driver.id)
-    return success_response(claim_dict(claim), status.HTTP_201_CREATED)
+    return success_response(claim_dict(claim, lang=language_of(request.user)), status.HTTP_201_CREATED)
 
 
 # ---------------------------------------------------------------------------

@@ -982,7 +982,7 @@ def _preferred_language(update_data):
     from .models import UserPreference
 
     return _preference(update_data, 'preferred_language', UserPreference.LANGUAGE_CHOICES,
-                       'preferred_language must be en, te or hi.')
+                       'preferred_language must be en, te, hi or es.')
 
 
 def _preferred_theme(update_data):

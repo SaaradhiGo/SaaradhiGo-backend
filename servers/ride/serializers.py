@@ -225,6 +225,8 @@ class TripDetailSerializer(TripListSerializer):
         user = getattr(request, 'user', None)
         if user is None or not (getattr(user, 'id', None) == obj.user_id_id or getattr(user, 'is_staff', False)):
             return None
+        from servers.notifications.i18n_copy import language_of
+        from servers.ride.invoice_lines import in_language
         from servers.ride.models import Receipt
         from servers.ride.receipts import _rider_name, company_lines, receipt_invoice
         receipt = Receipt.objects.filter(trip_id=obj).order_by('-version', '-id').first()
@@ -243,8 +245,8 @@ class TripDetailSerializer(TripListSerializer):
             'currency': receipt.currency,
             # 12 Nov: the lines before tax, the taxable value, the tax and the total, adding up
             # to the paisa: the same lines as the PDF (servers/ride/invoice_lines.py).
-            'breakdown': receipt_invoice(obj, total=receipt.total_fare, gst_amount=receipt.gst_amount,
-                                         currency=receipt.currency),
+            'breakdown': in_language(receipt_invoice(obj, total=receipt.total_fare, gst_amount=receipt.gst_amount,
+                                                     currency=receipt.currency), language_of(user)),
         }
         out['title'] = out['breakdown']['title']        # 'Receipt' while GST is off (13 Nov)
         return out

@@ -1826,17 +1826,14 @@ def refund_payment(request):
             # the credit-specific copy; nothing extra to send here.
             pass
         else:
+            from servers.notifications.i18n_copy import language_of, text
+            lang = language_of(request.user)
             Notification.objects.create(
                 user_id=request.user,
-                title='Refund Processed',
-                message=(
-                    # Formatted in the payment's own currency; this was a
-                    # literal "Rs." on every refund notice.
-                    f"Your refund of "
-                    f"{format_money(refund_amount, locked_payment.currency)} "
-                    f"for {refs.trip_ref(trip)} has been initiated. It may take 5-7 "
-                    f"business days to reflect in your account."
-                ),
+                title=text('refund.title', lang),
+                # Formatted in the payment's own currency, never a literal "Rs.".
+                message=text('refund.trip', lang, ref=refs.trip_ref(trip),
+                             amount=format_money(refund_amount, locked_payment.currency)),
             )
 
     if refund_mode == 'credit':

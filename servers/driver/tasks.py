@@ -87,6 +87,7 @@ def block_expired_driver_licenses():
     # online. Push goes via the Celery FCM task; no inline network I/O.
     try:
         from servers.auth_user.services import send_push_notification
+        from servers.notifications.i18n_copy import language_of, localize, text
         for driver in (
             Driver.objects.filter(id__in=blocked_ids)
             .select_related('user_id', 'active_vehicle')
@@ -105,12 +106,12 @@ def block_expired_driver_licenses():
                 if v.puc_expiry and v.puc_expiry < today:
                     reasons.append("vehicle PUC")
             reasons += [r.lower() for r in record_reasons.get(driver.id, [])]
-            label = ", ".join(reasons) or "credentials"
+            lang = language_of(driver.user_id)
+            label = ", ".join(localize(r, lang) for r in reasons) or text('value.credentials', lang)
             send_push_notification(
                 driver.user_id,
-                f"{label.capitalize()} expired",
-                f"Your {label} on file has expired. Update it in the app "
-                f"to resume accepting rides.",
+                text('expired.title', lang, label=label.capitalize()),
+                text('expired.body', lang, label=label),
                 {"type": "credentials_expired", "driver_id": str(driver.id)},
             )
     except Exception as e:

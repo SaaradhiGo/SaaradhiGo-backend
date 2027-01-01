@@ -86,6 +86,10 @@ DRIVER_LEDGER_PURPOSES = (
     # toll paid back on an approved claim (`toll_claims`). Both credit the driver's wallet; without them
     # here the statement and the earnings card missed money the wallet held ($10.64 of tips on QA).
     'tip', 'toll_claim_paid_back',
+    # Round 22 (the India ₹120 gap): a gate toll or airport fee paid back to the driver on an online
+    # trip (credit), and one a cash driver owes on (debit), `driver.utils.credit_driver_wallet`.
+    # Missing here, the statement and the earnings card closed below the wallet by the paid-back fee.
+    'trip_extras_paid_back', 'trip_extras_remit',
 )
 
 #: `model label -> ORM lookup(s) reaching GeoNode.path`. One table, so a view

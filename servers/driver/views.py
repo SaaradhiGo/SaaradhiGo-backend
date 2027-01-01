@@ -354,9 +354,11 @@ def _add_platform_fee(driver, days):
     from servers.pricing.fee_plan_models import DriverDailyFee
     from servers.pricing.fee_plans import today_so_far
     from servers.payments.payout_config import driver_payout_country
+    from servers.notifications.i18n_copy import language_of, localize
 
     try:
         country = driver_payout_country(driver) or 'IN'
+        lang = language_of(driver.user_id)
         fees = {r.day.isoformat(): r for r in DriverDailyFee.objects.filter(
             driver=driver, day__gte=days[0]['date'])} if days else {}
         today = today_so_far(driver, country)
@@ -364,10 +366,10 @@ def _add_platform_fee(driver, days):
             row = fees.get(d['date'])
             if row is not None:
                 d['platform_fee'] = str(from_minor(row.fee_minor, row.currency))
-                d['platform_fee_note'] = row.explanation
+                d['platform_fee_note'] = localize(row.explanation, lang)
             elif i == len(days) - 1 and today is not None:
                 d['platform_fee'] = str(from_minor(today['fee_minor'], today['currency']))
-                d['platform_fee_note'] = today['explanation']
+                d['platform_fee_note'] = localize(today['explanation'], lang)
                 d['platform_fee_so_far'] = True
     except Exception:  # noqa: BLE001 - the earnings page shows without the fee line
         import logging
@@ -391,12 +393,18 @@ def driver_fee_plan(request):
     plan = resolve(country, scope_codes_of_node(home) if home else [], local_day(country), vt or None)
     from servers.pricing.fee_plans import fee_notice, fee_words
 
+    from servers.notifications.i18n_copy import language_of, localize
+
+    lang = language_of(request.user)
+    so_far = today_so_far(driver, country)
+    if so_far:
+        so_far['explanation'] = localize(so_far['explanation'], lang)
     body = {'plan': plan_dict(plan) if plan else None,
             'applies_to_my_class': bool(plan and plan.amounts_for(vt)),
-            'my_class': vt, 'today': today_so_far(driver, country),
+            'my_class': vt, 'today': so_far,
             # 22 Nov: the driver's line ("₹49 daily fee, charged only if you complete a trip") and
             # any approved change that has not started yet.
-            'fee_words': fee_words(driver), 'notice': fee_notice(driver)}
+            'fee_words': fee_words(driver, lang=lang), 'notice': fee_notice(driver, lang=lang)}
     if plan:
         body['my_amounts'] = plan.amounts_for(vt)
     return success_response(body, status.HTTP_200_OK)
@@ -481,6 +489,7 @@ def _period_fee(driver, start, last, today, commission):
     whose fee is not taken yet (today) still counts as daily: its trips carry the plan type. A period
     with no trips (9 Dec: "Today ₹0 · after commission" under a daily plan) takes the plan in force."""
     from base.money import from_minor
+    from servers.notifications.i18n_copy import language_of
     from servers.pricing.fee_plan_models import DriverDailyFee
     from servers.pricing.fee_plans import NON_COMMISSION, period_plan_words
     from servers.ride.models import Trip
@@ -510,7 +519,7 @@ def _period_fee(driver, start, last, today, commission):
         'daily_fee': str(daily_fee),
         'platform_fee': str(commission + daily_fee),
         'fee_basis': basis,
-        'fee_note': period_plan_words(driver, start.date(), min(last, today.date())),
+        'fee_note': period_plan_words(driver, start.date(), min(last, today.date()), language_of(driver.user_id)),
     }
 
 
@@ -687,7 +696,8 @@ def driver_withdrawal_balance(request):
     response_data['payout_details_on_file'] = has_payout_destination(driver)
     # Round 19: the one payout state (payout_setup.py) the home banner and payout screen both read.
     from . import payout_setup
-    response_data['payout_setup'] = payout_setup.setup(driver, _country)
+    from servers.notifications.i18n_copy import language_of
+    response_data['payout_setup'] = payout_setup.setup(driver, _country, language_of(request.user))
     # Round 6: the same reason, in the same order, the request would refuse with, plus its code
     # so the app can say it and offer the fix before the driver taps Confirm.
     refusal = withdrawal_refusal(driver, _country, config)

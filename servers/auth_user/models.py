@@ -231,7 +231,7 @@ class UserPreference(models.Model):
     app theme the same way (light, dark or auto). Both are null until sent.
     """
 
-    LANGUAGE_CHOICES = [('en', 'English'), ('te', 'Telugu'), ('hi', 'Hindi')]
+    LANGUAGE_CHOICES = [('en', 'English'), ('te', 'Telugu'), ('hi', 'Hindi'), ('es', 'Spanish')]
     THEME_CHOICES = [('light', 'Light'), ('dark', 'Dark'), ('auto', 'Automatic')]
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,

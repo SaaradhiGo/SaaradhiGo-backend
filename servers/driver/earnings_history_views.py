@@ -16,6 +16,7 @@ from rest_framework.decorators import api_view, permission_classes
 
 from base.utils import error_response, success_response
 
+from servers.notifications.i18n_copy import language_of
 from servers.ride import trip_figures
 
 from . import earnings_history as eh
@@ -56,7 +57,7 @@ def driver_earnings_history(request):
     if False in (anchor, start, end):
         return _bad('Dates are YYYY-MM-DD.', 'date')
     try:
-        body = eh.history(request.user.driver, period, anchor, start, end)
+        body = eh.history(request.user.driver, period, anchor, start, end, language_of(request.user))
     except eh.BadPeriod as e:
         return _bad(str(e), 'start')
     return success_response(body, status.HTTP_200_OK)
@@ -74,8 +75,10 @@ def driver_earnings_statement(request):
     match = MONTH_RE.match(request.query_params.get('month', ''))
     if not match or not 1 <= int(match.group(2)) <= 12:
         return _bad('month is YYYY-MM.', 'month')
-    st = eh.statement(request.user.driver, int(match.group(1)), int(match.group(2)))
     kind = request.query_params.get('as', 'json')
+    # CSV and PDF stay English (documents; the PDF fonts carry no Telugu or Hindi).
+    lang = language_of(request.user) if kind not in ('csv', 'pdf') else 'en'
+    st = eh.statement(request.user.driver, int(match.group(1)), int(match.group(2)), lang)
     name = f"saaradhigo-statement-{st['month']}"
     if kind == 'csv':
         resp = HttpResponse(eh.statement_csv(st), content_type='text/csv; charset=utf-8')

@@ -177,6 +177,19 @@ def request_otp(request):
                 field='phone_number', issue='Daily sign-in code limit reached',
                 status=status.HTTP_429_TOO_MANY_REQUESTS)
 
+        # Round 22 (owner): a number this environment cannot text (QA: US numbers until Twilio) is
+        # told so now, never answered "code sent" for a text that is then dropped.
+        if not test_otp and not direct_sms.otp_can_reach(phone_number):
+            from base import sms_templates
+            us = sms_templates.country_of_phone(phone_number) == 'US'
+            logger.warning('otp_refused reason=number_not_textable')  # never the number
+            return error_response(
+                code='SMS_NOT_AVAILABLE',
+                message=("Codes by text aren't available for US numbers yet. Sign in with your email and password."
+                         if us else "We can't text a code to this number yet. Sign in with your email and password."),
+                field='phone_number', issue='This environment does not text this number.',
+                status=status.HTTP_403_FORBIDDEN)
+
         if test_otp:
             otp = test_otp
             task_id = 'test-phone-no-sms'
@@ -969,7 +982,7 @@ def _preferred_language(update_data):
     from .models import UserPreference
 
     return _preference(update_data, 'preferred_language', UserPreference.LANGUAGE_CHOICES,
-                       'preferred_language must be en, te or hi.')
+                       'preferred_language must be en, te, hi or es.')
 
 
 def _preferred_theme(update_data):

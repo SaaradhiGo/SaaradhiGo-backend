@@ -111,10 +111,21 @@ def card_trips_for(user, limit=20):
     return [t for t in trips if amount_due_minor(t) > 0]
 
 
+def collected_minor(trip):
+    """What the rider has already paid online towards this trip's fare: the hold's capture and any
+    off-session charge that went through. Tips are their own charges and never count here."""
+    from .models import Payment
+
+    rows = Payment.objects.filter(trip_id=trip, status='completed', method='online')
+    return sum(int(a or 0) for a in rows.values_list('amount_minor', flat=True))
+
+
 def amount_due_minor(trip):
+    """What is still owed: the fare payable less what was already collected (round 22: a hold that
+    did not cover the waiting leaves only the remainder owed)."""
     from .card_hold import _payable_minor
 
-    return _payable_minor(trip) or 0
+    return max((_payable_minor(trip) or 0) - collected_minor(trip), 0)
 
 
 def grace_minutes():
@@ -306,12 +317,10 @@ def blocking_trip_for(user):
 def summary(trip):
     from base.money import to_major_string
 
-    from .card_hold import _payable_minor
-
     card = _is_card_trip(trip)
     # A card refused outright (lost, stolen...) is never offered again: "Use another card" instead.
     new_card = card and _hard_declined(trip)
-    return {'trip_id': trip.id, 'amount': to_major_string(_payable_minor(trip), trip.currency),
+    return {'trip_id': trip.id, 'amount': to_major_string(amount_due_minor(trip), trip.currency),
             'currency': trip.currency, 'pay_by': 'card' if card else 'checkout',
             'can_retry_card': card and not new_card and _hold_with_card(trip) is not None,
             'new_card_needed': new_card}
@@ -408,6 +417,20 @@ def accepted_fare_minor(trip):
     if hold is not None and hold.amount_minor:
         return hold.amount_minor
     return trip.estimated_fare_minor or 0
+
+
+def auto_charge_cap_minor(trip):
+    """The most an automatic charge may take in all: the accepted fare plus the waiting charge the
+    rider ran up at pickup (round 22, owner: waiting above the hold is charged), less what the card
+    already paid."""
+    return max(accepted_fare_minor(trip) + int(trip.waiting_minor or 0) - collected_minor(trip), 0)
+
+
+def remainder_to_charge_minor(trip):
+    """What an automatic charge still has to take before the trip counts as paid: the amount due,
+    at most the accepted fare plus the waiting (the rest of a higher final fare is the platform's,
+    as before). Zero means paid."""
+    return min(amount_due_minor(trip), auto_charge_cap_minor(trip))
 
 
 def retry_card(trip, *, now=None, by_rider=False, resend_only=False):
@@ -536,7 +559,6 @@ def _claim_charge(trip, now, by_rider, hold, gateway):
     or (None, why) when the trip was paid or another run claimed a charge first."""
     from servers.ride.models import Trip
 
-    from .card_hold import _payable_minor
     from .models import Payment
 
     with transaction.atomic():
@@ -548,13 +570,18 @@ def _claim_charge(trip, now, by_rider, hold, gateway):
             return None, 'in_progress'
         if _may_charge(locked, now, by_rider) is not None:
             return None, 'not_due'
-        amount = _payable_minor(locked)
-        amount = amount if by_rider else min(amount, accepted_fare_minor(locked))
+        amount = amount_due_minor(locked)
+        amount = amount if by_rider else min(amount, auto_charge_cap_minor(locked))
         if amount <= 0:
             return None, 'no_card'
+        # Round 22: the fare already paid (the hold's capture), so this charge is the remainder.
+        purpose = Payment.REMAINDER if collected_minor(locked) > 0 else Payment.FARE
+        if Payment.objects.filter(trip_id=locked, status='completed', purpose=purpose).exists():
+            logger.error('card charge refused: a %s payment is already recorded trip=%s', purpose, locked.id)
+            return None, 'not_due'
         row = Payment.objects.create(
             trip_id=locked, user_id=locked.user_id, amount_minor=amount, method='online', status='pending',
-            payment_gateway=gateway.get_name(),
+            payment_gateway=gateway.get_name(), purpose=purpose,
             gateway_metadata={'kind': CHARGE_KIND, 'attempt': len(rows) + 1, 'by': 'rider' if by_rider else 'auto',
                               'customer_id': hold.customer_id, 'payment_method_id': hold.payment_method_id,
                               'provider': hold.provider})
@@ -616,15 +643,17 @@ def _record_charge(trip, payment, data):
     payment.save()
     if trip.payment_status == 'completed':
         return
-    trip.payment_status = 'completed'
-    trip.save(update_fields=['payment_status'])  # the receipt follows (ride.receipt_on_payment)
     if trip.driver_id:
         TransactionHistory.objects.create(
             trip_id=trip, user_id=trip.user_id, driver_id=trip.driver_id, amount=payment.amount,
             method='online', payment_gateway=payment.gateway_metadata.get('provider') or payment.payment_gateway,
             user_name=trip.user_id.full_name or trip.user_id.phone_number or '', status='completed')
-        # Already settled when the payment failed: this writes nothing more.
+        # Already settled when the payment failed (or at the hold's capture): this writes nothing more.
         settle_paid_by_platform(trip, payment.amount_minor)
+    if remainder_to_charge_minor(trip) > 0:
+        return  # part paid (a capped automatic charge): the trip stays open for the rest
+    trip.payment_status = 'completed'
+    trip.save(update_fields=['payment_status'])  # the receipt follows (ride.receipt_on_payment)
 
 
 def charge_due_cards(now=None, limit=100):

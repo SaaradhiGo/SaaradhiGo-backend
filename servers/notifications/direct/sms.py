@@ -125,6 +125,24 @@ def sms_recipient_allowed(phone, kind='', ref=''):
     return open_otp_allowed(phone, kind, ref)
 
 
+def otp_can_reach(phone):
+    """Round 22 (owner): whether a sign-in code could reach this number in this environment, asked
+    before "code sent" is answered, so no screen (apps or website) waits for a text that never goes.
+    The same rule as the send: production texts anyone; elsewhere the allowlisted test numbers and
+    the open countries (QA: India, with its daily limits). Counts nothing."""
+    if not getattr(settings, 'SMS_TEST_ALLOWLIST_ENFORCED', True):
+        return True
+    from servers.notifications.config import on_allowlist
+    if on_allowlist(phone):
+        return True
+    if sms_templates.country_of_phone(phone) not in (getattr(settings, 'SMS_OTP_OPEN_COUNTRIES', None) or ()):
+        return False
+    # The shared daily cost cap of open codes (open_otp_allowed): past it, no code would go out.
+    from django.utils import timezone
+    sent = int(cache.get(f'{OPEN_OTP_COUNT_PREFIX}{timezone.now():%Y-%m-%d}') or 0)
+    return sent < int(getattr(settings, 'SMS_OTP_OPEN_DAILY_CAP', 200) or 0)
+
+
 def open_otp_allowed(phone, kind, ref=''):
     """True when a sign-in code to a number off the allowlist may go out (and counts it).
 

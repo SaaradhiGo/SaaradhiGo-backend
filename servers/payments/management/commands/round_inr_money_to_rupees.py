@@ -183,8 +183,10 @@ class Command(BaseCommand):
             if wallet is None or wallet.currency != CURRENCY:
                 continue
             net = defaultdict(int)
-            # Tips and tolls paid back are the rider's / the road's own amounts (11 Dec): never rounded.
-            rows = driver_rows(driver, CURRENCY).exclude(purpose__in=('tip', 'toll_claim_paid_back'))
+            # Tips and tolls/fees paid back or remitted are the rider's / the road's own amounts (11 Dec,
+            # round 22): never rounded.
+            rows = driver_rows(driver, CURRENCY).exclude(purpose__in=(
+                'tip', 'toll_claim_paid_back', 'trip_extras_paid_back', 'trip_extras_remit'))
             for ref, t, m in rows.values_list('reference_id', 'txn_type', 'amount_minor'):
                 if ref and ref.startswith(('TRIP_', 'DAY_')):
                     net[ref] += _signed(t, m)

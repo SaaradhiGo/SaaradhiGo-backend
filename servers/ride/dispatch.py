@@ -417,6 +417,25 @@ def _offer_money(trip):
     return out
 
 
+def _driver_languages(driver_ids):
+    """{driver_id: language} for the offer's server-written words, in one query."""
+    from servers.driver.models import Driver
+    from servers.notifications.i18n_copy import language_for
+
+    rows = Driver.objects.filter(id__in=driver_ids).values_list(
+        'id', 'user_id__phone_number', 'user_id__preference__preferred_language')
+    return {pk: language_for(phone, preferred) for pk, phone, preferred in rows}
+
+
+def _in_language(payload, lang):
+    """The offer with its toll and fee words in the driver's language; values and keys untouched."""
+    if lang == 'en' or not payload.get('trip_extras'):
+        return payload
+    from servers.notifications.i18n_copy import localize
+
+    return {**payload, 'trip_extras': [{**x, 'words': localize(x['words'], lang)} for x in payload['trip_extras']]}
+
+
 def offer_extras(trip):
     """The tolls and fees on the offer (step 3, 29 Nov): what the driver pays at a plaza or gate and
     that it is paid back in full, or that SaaradhiGo pays it. `(lines, paid_back)`; paid_back is the
@@ -440,8 +459,11 @@ def offer_extras(trip):
         toll = x.get('kind') in ('toll_plaza', 'tolled_road')
         where = 'plaza' if toll else 'gate'
         if remit:
-            words = ('In the cash fare. SaaradhiGo pays it and takes it from your balance.' if cash
-                     else 'SaaradhiGo pays it. Not yours to pay.')
+            who = x.get('remit_to') or {'airport': 'the airport', 'venue': 'the venue', 'toll_plaza': 'the toll operator',
+                                        'tolled_road': 'the toll operator'}.get(x.get('kind'), 'the authority')
+            words = (f'Collected from the rider in the cash fare. SaaradhiGo pays {who} and takes it from your '
+                     'balance.' if cash
+                     else f'Collected from the rider and paid by SaaradhiGo to {who}. You pay nothing.')
         else:
             back += minor
             words = (f'You pay it at the {where}. It is in the cash fare you collect.' if cash
@@ -560,22 +582,23 @@ def _enqueue_offer_pushes(driver_ids, trip_id, rider_name, offer=None):
         rows = (
             Driver.objects
             .filter(id__in=driver_ids)
-            .select_related('user_id')
-            .only('id', 'user_id__id', 'user_id__fcm_token')
+            .select_related('user_id__preference')
+            .only('id', 'user_id__id', 'user_id__fcm_token', 'user_id__phone_number',
+                  'user_id__preference__preferred_language')
         )
         targets = [
-            r.user_id_id for r in rows
+            (r.user_id_id, ride_copy('new_request', r.user_id)) for r in rows
             if getattr(r.user_id, 'fcm_token', None)
         ]
     except Exception as exc:  # noqa: BLE001
         logger.warning('dispatch push bulk-load failed for trip %s: %s', trip_id, exc)
         return 0
 
-    for user_id in targets:
+    for user_id, words in targets:
         try:
             send_push_notification_task.delay(
                 user_id,
-                *ride_copy('new_request', None),
+                *words,
                 _offer_push_data(trip_id, offer),
             )
             queued += 1
@@ -653,9 +676,11 @@ def execute_wave(trip_id, wave_index, epoch, radii):
         channel_layer = get_channel_layer()
         if channel_layer is not None:
             group_send = async_to_sync(channel_layer.group_send)
+            languages = _driver_languages(candidates) if payload.get('trip_extras') else {}
             for driver_id in candidates:
                 try:
-                    group_send(f'driver_{driver_id}', {**payload, **_pickup_fields(distances.get(driver_id)),
+                    group_send(f'driver_{driver_id}', {**_in_language(payload, languages.get(driver_id, 'en')),
+                                                       **_pickup_fields(distances.get(driver_id)),
                                                        **_fee_fields(trip, driver_id)})
                     delivered += 1
                 except Exception as exc:  # noqa: BLE001

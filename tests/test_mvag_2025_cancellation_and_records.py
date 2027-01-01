@@ -147,6 +147,18 @@ class TestTheNextBooking:
         assert held.user_id_id == other.user_id_id and held.amount_minor == 4400
         assert balance(market.driver) == 4400
 
+    def test_the_apps_are_told_the_cash_to_collect_with_the_fee(self, market):
+        """Round 21 (HYD-270101-V6YQ): rider and driver were asked the bare fare in cash while the
+        carried fee was recorded as paid; `rider_payable` was sent only on promo trips."""
+        from servers.ride.serializers import TripDetailSerializer
+
+        cancelled(market, by='rider')
+        other = make_driver(market.geo, 'IN-TG-HYD', 'j', currency='INR', calling='91')
+        nxt = make_trip(market.hyd, market.rider, other, fare='200', method='cash')
+        assert TripDetailSerializer(nxt).data['rider_payable'] is None       # nothing carried yet
+        cp.attach_to_trip(nxt)
+        assert TripDetailSerializer(nxt).data['rider_payable'] == '244.00'
+
     def test_a_due_carried_by_a_cancelled_trip_is_free_again(self, market):
         cancelled(market, by='rider')
         nxt = make_trip(market.hyd, market.rider, market.driver, fare='200', completed=False)

@@ -1465,7 +1465,10 @@ class RideRequestConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
 
         discount = rider_promos.discount_minor(trip)
         if not discount:
-            return {}
+            # Round 21: a carried cancellation fee raises what the rider pays; say it, as REST does.
+            from servers.ride.cancellation_penalty import dues_minor
+
+            return {'rider_payable': str(rider_promos.payable(trip))} if dues_minor(trip) else {}
         from servers.ride.models import PromoRedemption
         redemption = (PromoRedemption.objects.filter(trip=trip).select_related('promo')
                       .order_by('-id').first())

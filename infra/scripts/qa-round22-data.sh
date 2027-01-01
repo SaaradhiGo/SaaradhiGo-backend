@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Round 22 QA test data, for .github/workflows/qa-ops.yml. Runs one of three QA-only commands on the QA
+# Round 22 QA test data, for .github/workflows/qa-ops.yml. Runs one of four QA-only commands on the QA
 # server and prints only their own lines (ids, classes, dates, counts).
 #   usage: qa-round22-data.sh <region> tester_vehicle <IN|US> <class>
 #          qa-round22-data.sh <region> tester_doc_expiry <IN|US> <days | YYYY-MM-DD to restore>
+#          qa-round22-data.sh <region> email_rider_unverified - <qa.*@saaradhigo.test rider>
 #          qa-round22-data.sh <region> us_fleet_driver
 #            needs $QA_US_FLEET_PASSWORD (masked); written once to SSM as a SecureString, then QA is
 #            redeployed so the server has it. Never printed.
@@ -20,6 +21,9 @@ case "$WHAT" in
     elif [[ "$VALUE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then arg="--restore $VALUE"
     else echo "::error::days (1-60) or YYYY-MM-DD"; exit 1; fi
     name=qa_tester_doc_expiry; run="python manage.py qa_tester_doc_expiry --country $COUNTRY $arg" ;;
+  email_rider_unverified)
+    [[ "$VALUE" =~ ^qa\.[a-z0-9.-]+@saaradhigo\.test$ ]] || { echo "::error::a qa.*@saaradhigo.test rider"; exit 1; }
+    name=qa_email_rider_unverified; run="python manage.py qa_email_rider_unverified --email $VALUE" ;;
   us_fleet_driver)
     [ -n "${QA_US_FLEET_PASSWORD:-}" ] || { echo "::error::QA_US_FLEET_PASSWORD is not set"; exit 1; }
     if ! aws ssm get-parameter --region "$REGION" --name "$PREFIX/QA_US_FLEET_PASSWORD" >/dev/null 2>&1; then

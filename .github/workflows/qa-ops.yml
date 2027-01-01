@@ -28,6 +28,7 @@ name: QA ops
 #   qa_r2_check            read-only: the final Railway QA dump in S3 reads end to end, and nothing on QA points at the old R2 storage
 #   qa_tester_vehicle      round 22: the Play driver tester of <country> drives a <value> class car (auto, bike, mini, sedan, suv; US standard, xl); run again to switch back
 #   qa_tester_doc_expiry   round 22: the <country> driver tester's insurance expires in <value> days (then the daily reminder runs); value YYYY-MM-DD restores
+#   qa_email_rider_unverified round 22: the QA email rider <value> (qa.*@saaradhigo.test) has no verified mobile again, so booking asks for one
 #   qa_us_fleet_driver     round 22: the dedicated US fleet test driver, its fleet car, engagement and a shift planned now (password from the secret QA_US_FLEET_PASSWORD)
 #   provider_keys          copy the provider keys into QA's SSM and redeploy so the server loads them
 #   qa_signup_numbers      fresh phone:code pairs (secret QA_SIGNUP_NUMBERS) into TEST_PHONE_NUMBERS and redeploy; creates NO account,
@@ -42,7 +43,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, qa_take_offer, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test, qa_us_market, driver_home_cities, qa_staff_temp_password, move_photos_private, ssm_domain_scan, qa_recent_errors, ses_events, alerts_test, us_payout_recheck, qa_tester_vehicle, qa_tester_doc_expiry, qa_us_fleet_driver]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, qa_take_offer, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test, qa_us_market, driver_home_cities, qa_staff_temp_password, move_photos_private, ssm_domain_scan, qa_recent_errors, ses_events, alerts_test, us_payout_recheck, qa_tester_vehicle, qa_tester_doc_expiry, qa_email_rider_unverified, qa_us_fleet_driver]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -84,7 +85,7 @@ on:
         description: 'qa_us_market, driver_home_cities, ssm_domain_scan: report or apply; ses_events: check, send or report; alerts_test: check or send'
         default: report
       value:
-        description: 'qa_tester_vehicle: class; qa_tester_doc_expiry: days (1-60) or YYYY-MM-DD to restore'
+        description: 'qa_tester_vehicle: class; qa_tester_doc_expiry: days (1-60) or YYYY-MM-DD to restore; qa_email_rider_unverified: the qa.* rider email'
         default: ''
       period:
         description: 'gig_export_counts: 2026-W51, 2026-Q4 or 2026-11; empty = last completed week'
@@ -155,7 +156,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/qa-msg91-otp-test.sh "$AWS_REGION"
       - name: SES status
-        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'qa_take_offer' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts' && inputs.task != 'qa_us_market' && inputs.task != 'driver_home_cities' && inputs.task != 'qa_staff_temp_password' && inputs.task != 'move_photos_private' && inputs.task != 'ssm_domain_scan' && inputs.task != 'qa_recent_errors' && inputs.task != 'ses_events' && inputs.task != 'alerts_test' && inputs.task != 'us_payout_recheck' && inputs.task != 'qa_tester_vehicle' && inputs.task != 'qa_tester_doc_expiry' && inputs.task != 'qa_us_fleet_driver'
+        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'qa_take_offer' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts' && inputs.task != 'qa_us_market' && inputs.task != 'driver_home_cities' && inputs.task != 'qa_staff_temp_password' && inputs.task != 'move_photos_private' && inputs.task != 'ssm_domain_scan' && inputs.task != 'qa_recent_errors' && inputs.task != 'ses_events' && inputs.task != 'alerts_test' && inputs.task != 'us_payout_recheck' && inputs.task != 'qa_tester_vehicle' && inputs.task != 'qa_tester_doc_expiry' && inputs.task != 'qa_email_rider_unverified' && inputs.task != 'qa_us_fleet_driver'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -206,9 +207,9 @@ jobs:
         if: inputs.task == 'us_payout_recheck'
         run: infra/scripts/qa-us-payout-recheck.sh "$AWS_REGION"
       - name: Round 22 test data, a driver tester's class or document expiry (ids, classes, dates only)
-        if: inputs.task == 'qa_tester_vehicle' || inputs.task == 'qa_tester_doc_expiry'
+        if: inputs.task == 'qa_tester_vehicle' || inputs.task == 'qa_tester_doc_expiry' || inputs.task == 'qa_email_rider_unverified'
         env:
-          WHAT: ${{ inputs.task == 'qa_tester_vehicle' && 'tester_vehicle' || 'tester_doc_expiry' }}
+          WHAT: ${{ inputs.task == 'qa_tester_vehicle' && 'tester_vehicle' || inputs.task == 'qa_email_rider_unverified' && 'email_rider_unverified' || 'tester_doc_expiry' }}
           COUNTRY: ${{ inputs.country }}
           VALUE: ${{ inputs.value }}
         run: infra/scripts/qa-round22-data.sh "$AWS_REGION" "$WHAT" "$COUNTRY" "$VALUE"

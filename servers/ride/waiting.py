@@ -3,7 +3,9 @@
 The waiting terms are locked with the fare (`FarePricing.waiting_terms`, only when `trip_extras` was on
 at booking). At completion, whole minutes from the driver's arrival to the start past the free minutes
 are charged at the locked rate per minute. It is the driver's earnings for that time: it goes into
-`final_fare_minor`, so the driver fee or commission applies and it is taxed as the fare. Tolls, airport
+`final_fare_minor`, so the driver fee or commission applies. India (inclusive GST): it is inside the
+fare like the rest. US (additive tax): no tax is added to it, so the receipt and the settlement both
+leave it out of the taxed amount (round 21). Tolls, airport
 fees and permits never change after booking.
 """
 import logging

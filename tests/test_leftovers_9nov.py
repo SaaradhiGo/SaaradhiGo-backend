@@ -58,6 +58,14 @@ class TestFreeToCancel:
         body = r.json()['data']
         assert r.status_code == 200 and body['free'] is False and body['fee'] == '44.00'  # 10% of 437 = 43.70, whole rupees (23 Nov)
 
+    def test_the_driver_did_not_arrive_is_free_until_the_driver_reaches(self, hyd):
+        """Round 21 (India run): "The driver did not arrive" after the window was shown the fee."""
+        trip = self._trip(hyd, timedelta(minutes=6))
+        assert cp.preview(trip)['free_reasons'] == ['safety', 'no_show']
+        trip.reached_at = timezone.now()
+        trip.save(update_fields=['reached_at'])
+        assert cp.preview(trip)['free_reasons'] == ['safety']
+
     def test_app_config_says_free_before_accept(self, hyd):
         from servers.platform_ops.app_config import _cancel_policy
         assert _cancel_policy('IN')['free_before_accept'] is True

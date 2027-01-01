@@ -264,7 +264,12 @@ def preview(trip, now=None):
 
     now = now or timezone.now()
     currency = currency_for_trip(trip)
-    free = {'free': True, 'free_until': None, 'fee': None, 'fee_minor': 0, 'currency': currency}
+    # Round 21: the reasons that cost nothing right now, whatever the fee (the same rule as
+    # `exemption` for a rider: 'safety' always, 'no_show' while the driver has not reached).
+    # The app asks the reason first, so it must not show the fee for these.
+    free_reasons = ['safety'] + (['no_show'] if trip.reached_at is None else [])
+    free = {'free': True, 'free_until': None, 'fee': None, 'fee_minor': 0, 'currency': currency,
+            'free_reasons': free_reasons}
     if trip.driver_id_id is None or trip.accepted_at is None:
         return free
     country, state, city = _market(trip)
@@ -278,4 +283,4 @@ def preview(trip, now=None):
         return {**free, 'free_until': until.isoformat()}
     amount = amount_for(policy, trip.estimated_fare_minor or 0, currency)
     return {'free': amount <= 0, 'free_until': None, 'fee': str(from_minor(amount, currency)),
-            'fee_minor': amount, 'currency': currency}
+            'fee_minor': amount, 'currency': currency, 'free_reasons': free_reasons}

@@ -31,7 +31,8 @@ _COPY = {
     'driver_notified_push': ('Ride {c}', 'Rider {c} {ref}.'),
     'driver_canceled_rider': (
         'Driver {c} your trip',
-        'Your assigned driver {c} {ref}. We\'re finding another driver. Reason: {reason}.'),
+        # Round 21: the trip ends here (nobody is re-dispatched), so never "finding another driver".
+        'Your assigned driver {c} {ref}. Please book again if you still need a ride.'),
     'driver_canceled_frame': ('Driver {c}', 'Your driver {c} the trip.'),
     'new_request': ('New ride request', 'You have a new ride request.'),
 }

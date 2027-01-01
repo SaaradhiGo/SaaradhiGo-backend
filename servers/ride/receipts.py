@@ -231,9 +231,12 @@ def us_receipt(trip, invoice):
     except Exception:  # noqa: BLE001 - a receipt never fails for want of a tip
         logger.exception('tip lookup for receipt failed trip=%s', getattr(trip, 'pk', None))
     extras = others + ([{'code': 'per_trip_fee', 'label': 'Booking fee', 'amount': str(fee)}] if fee else [])
+    # Round 21: the waiting charge keeps its own line (it went into "Fare"); it is the driver's.
+    waiting = [dict(x) for x in invoice.get('lines', []) if x.get('code') == 'waiting']
+    fare -= sum((Decimal(x['amount']) for x in waiting), Decimal('0'))
     return {**invoice,
             'title': 'Receipt',
-            'lines': [{'code': 'fare', 'label': 'Fare', 'amount': str(fare)}],
+            'lines': [{'code': 'fare', 'label': 'Fare', 'amount': str(fare)}] + waiting,
             'taxable': None,
             'tax_shown': tax != 0,
             'extras': extras,
@@ -930,14 +933,22 @@ def _tax_basis(trip, total):
     zone = getattr(trip, 'zone', None)
     if (getattr(zone, 'tax_mode', '') or 'inclusive') != 'additive':
         return total
+    basis = total
     try:
         from servers.promotions import rider_promos
 
         if rider_promos.discount_minor(trip):
-            return rider_promos.payable(trip)
+            basis = rider_promos.payable(trip)
     except Exception:  # noqa: BLE001 - a receipt must still render
         logger.exception('promo tax basis failed for trip=%s', getattr(trip, 'pk', None))
-    return total
+    # Round 21: the waiting charge is added at completion with no tax on it (servers/ride/waiting.py),
+    # so it is no part of what the tax is worked out on; the settlement splits it the same way.
+    waiting = int(getattr(trip, 'waiting_minor', None) or 0)
+    if waiting:
+        from base.money import from_minor
+
+        basis = max(Decimal('0'), Decimal(str(basis)) - from_minor(waiting, currency_for_trip(trip)))
+    return basis
 
 
 def _receipt_tax(trip, total, rate):

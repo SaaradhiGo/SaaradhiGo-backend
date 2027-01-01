@@ -176,8 +176,6 @@ REST_FRAMEWORK = {
     # 30s burst we'll write a custom throttle class.
     'DEFAULT_THROTTLE_RATES': {
         'otp_request': '5/hour',
-        # Round 20 (owner): at most 20 sign-in codes per number per day, on top of 5 an hour.
-        'otp_request_daily': '20/day',
         'otp_request_burst': '2/min',
         'otp_verify': '10/hour',
         # Presigned uploads, per account (AUDIT 27.78, Low 5). Every presign is

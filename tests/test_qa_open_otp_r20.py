@@ -11,7 +11,7 @@ import pytest
 from django.conf import settings as dj_settings
 
 from base import sms_templates
-from base.throttles import OtpRequestDailyThrottle, OtpRequestThrottle
+from base.throttles import OtpRequestThrottle
 from servers.notifications.direct import sms as direct_sms
 
 STRANGER_IN = '+919888000502'
@@ -91,24 +91,69 @@ def test_tests_never_open_real_texts():
     assert dj_settings.SMS_OTP_OPEN_COUNTRIES == frozenset()
 
 
-def test_the_per_number_limits_are_5_an_hour_and_20_a_day():
-    rates = dj_settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']
-    assert rates['otp_request'] == '5/hour'
-    assert rates['otp_request_daily'] == '20/day'
-    assert OtpRequestDailyThrottle().parse_rate('20/day') == (20, 86400)
+def test_the_per_number_limits_are_5_an_hour_and_20_a_day(settings):
+    assert dj_settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['otp_request'] == '5/hour'
+    settings.IS_PRODUCTION = False
+    direct_sms.cache.clear()
+    for _ in range(19):
+        direct_sms.count_otp_sent('+91 98880 00521')
+    assert direct_sms.otp_daily_limit_reached('+919888000521') is False
+    direct_sms.count_otp_sent('+919888000521')
+    assert direct_sms.otp_daily_limit_reached('+91-9888-000521') is True
+    assert direct_sms.otp_daily_limit_reached('+919888000522') is False
+
+
+def test_the_daily_limit_never_applies_in_production(settings):
+    settings.IS_PRODUCTION = True
+    direct_sms.cache.clear()
+    for _ in range(25):
+        direct_sms.count_otp_sent('+919888000523')
+    assert direct_sms.otp_daily_limit_reached('+919888000523') is False
+
+
+def test_a_retried_message_counts_once_against_the_cost_cap(qa):
+    qa.SMS_OTP_OPEN_DAILY_CAP = 1
+    assert direct_sms.sms_recipient_allowed(STRANGER_IN, 'otp_in', 'ref-a')
+    assert direct_sms.sms_recipient_allowed(STRANGER_IN, 'otp_in', 'ref-a')      # a Celery retry
+    assert direct_sms.sms_recipient_allowed(STRANGER_IN, 'otp_in', 'ref-b') is False
 
 
 @pytest.mark.parametrize('typed', ['+919888000502', '+91 98880 00502', '+91-9888-000502'])
 def test_the_limits_count_one_number_however_it_is_typed(typed):
     req = mock.Mock()
     req.data = {'phone_number': typed}
-    for cls in (OtpRequestThrottle, OtpRequestDailyThrottle):
-        key = cls().get_cache_key(req, None)
-        assert key.endswith('919888000502')
+    assert OtpRequestThrottle().get_cache_key(req, None).endswith('919888000502')
 
 
 def test_a_fixed_test_number_is_never_texted_and_never_throttled(settings):
     settings.TEST_PHONE_NUMBERS = {STRANGER_IN: '123456'}
     req = mock.Mock()
     req.data = {'phone_number': STRANGER_IN}
-    assert OtpRequestDailyThrottle().get_cache_key(req, None) is None
+    assert OtpRequestThrottle().get_cache_key(req, None) is None
+
+
+@pytest.mark.django_db
+def test_the_21st_real_code_of_the_day_is_refused_and_a_refusal_never_counts(settings):
+    from rest_framework.test import APIClient
+
+    settings.TEST_PHONE_NUMBERS = {}
+    settings.IS_PRODUCTION = False
+    direct_sms.cache.clear()
+    phone = '+919888000531'
+    for _ in range(19):
+        direct_sms.count_otp_sent(phone)
+
+    def post():
+        with mock.patch('servers.notifications.direct.sms.send_sms_task.delay', return_value='task-1') as delay, \
+                mock.patch('base.throttles._PhoneNumberRateThrottle.allow_request', return_value=True):
+            r = APIClient().post('/api/v1/auth/otp/', {'phone_number': phone, 'role': 'rider'}, format='json')
+        return r, delay
+
+    r, delay = post()                              # the 20th code is sent and counted
+    assert r.status_code == 200, r.content
+    delay.assert_called_once()
+    for _ in range(3):                             # then refused; refusals are not counted
+        r, delay = post()
+        assert r.status_code == 429 and r.json()['error']['code'] == 'AUTH_OTP_DAILY_LIMIT'
+        delay.assert_not_called()
+    assert int(direct_sms.cache.get(direct_sms._otp_daily_key(phone))) == 20

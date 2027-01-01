@@ -43,11 +43,6 @@ class OtpRequestThrottle(_PhoneNumberRateThrottle):
     scope = 'otp_request'
 
 
-class OtpRequestDailyThrottle(_PhoneNumberRateThrottle):
-    """Daily cap on /auth/otp/ (round 20, owner): 20 sign-in codes per number per day."""
-    scope = 'otp_request_daily'
-
-
 class OtpRequestBurstThrottle(_PhoneNumberRateThrottle):
     """Anti-spam burst cap on /auth/otp/ — e.g. 1 per 30 seconds per phone."""
     scope = 'otp_request_burst'

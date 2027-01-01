@@ -9,7 +9,7 @@ from base.utils import (
 )
 from django.conf import settings
 from base.throttles import (
-    OtpRequestThrottle, OtpRequestBurstThrottle, OtpRequestDailyThrottle, OtpVerifyThrottle,
+    OtpRequestThrottle, OtpRequestBurstThrottle, OtpVerifyThrottle,
 )
 from django.core.cache import cache
 from django.contrib.auth import get_user_model
@@ -63,7 +63,7 @@ def _validate_phone_number(phone_number):
 
 
 @api_view(['POST'])
-@throttle_classes([OtpRequestBurstThrottle, OtpRequestThrottle, OtpRequestDailyThrottle])
+@throttle_classes([OtpRequestBurstThrottle, OtpRequestThrottle])
 def request_otp(request):
     """
     Request OTP for authentication.
@@ -166,6 +166,17 @@ def request_otp(request):
                 field='phone_number', issue='No SMS provider is configured for this market.',
                 status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
+        # Round 20 (owner): at most 20 real sign-in codes per number a day outside production. Counted
+        # only when a code is really queued (below), never for a refused or throttled request, so
+        # nobody can lock a real number out by spamming it.
+        if not test_otp and direct_sms.otp_daily_limit_reached(phone_number):
+            logger.warning('otp_refused reason=daily_limit')  # never the number
+            return error_response(
+                code='AUTH_OTP_DAILY_LIMIT',
+                message='Too many codes for this number today. Please try again tomorrow.',
+                field='phone_number', issue='Daily sign-in code limit reached',
+                status=status.HTTP_429_TOO_MANY_REQUESTS)
+
         if test_otp:
             otp = test_otp
             task_id = 'test-phone-no-sms'
@@ -204,6 +215,7 @@ def request_otp(request):
                     phone_number, sms_templates.render(otp_kind, otp=otp),
                     kind=otp_kind, values={'otp': otp}, ttl=OTP_EXPIRY,
                 )
+                direct_sms.count_otp_sent(phone_number)
                 logger.info(f"OTP sent to {phone_number[:5]}***, task_id: {task_id}")
             except Exception as e:
                 logger.error(f"Failed to queue OTP send task: {str(e)}")

@@ -249,7 +249,9 @@ jobs:
         run: bash infra/scripts/qa-ses-events.sh "$AWS_REGION" "${{ inputs.mode }}"
       - name: Alarm email (round 20; subscription state, or one test alarm; no address printed)
         if: inputs.task == 'alerts_test'
-        run: bash infra/scripts/qa-alerts-test.sh "$AWS_REGION" "${{ inputs.mode }}"
+        env:
+          MODE: ${{ inputs.mode }}
+        run: bash infra/scripts/qa-alerts-test.sh "$AWS_REGION" "$MODE"
       - name: Recent server errors (exception class and app frames only)
         if: inputs.task == 'qa_recent_errors'
         run: bash infra/scripts/qa-recent-errors.sh "$AWS_REGION" "${{ inputs.minutes }}"

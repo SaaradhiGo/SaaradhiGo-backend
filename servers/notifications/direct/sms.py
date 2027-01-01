@@ -80,12 +80,78 @@ def dlt_registration(phone, kind):
     return {'dlt_template_id': template_id}
 
 
-def sms_recipient_allowed(phone):
-    """Production texts anyone; QA and every other environment only its test numbers."""
+#: The sign-in code kinds (base/sms_templates.otp_kind). Only these may use SMS_OTP_OPEN_COUNTRIES.
+OTP_KINDS = frozenset({'otp', 'otp_in'})
+OPEN_OTP_COUNT_PREFIX = 'sms_otp_open_day:'
+OPEN_OTP_COUNTED_PREFIX = 'sms_otp_open_counted:'
+OTP_DAILY_PREFIX = 'otp_daily:'
+#: Round 20 (owner): real sign-in codes per number per day, outside production.
+OTP_DAILY_LIMIT = 20
+
+
+def _otp_daily_key(phone):
+    from django.utils import timezone
+    digits = ''.join(ch for ch in str(phone or '') if ch.isdigit())
+    return f'{OTP_DAILY_PREFIX}{timezone.now():%Y-%m-%d}:{digits}'
+
+
+def otp_daily_limit_reached(phone):
+    """True when this number already had OTP_DAILY_LIMIT real codes today (never in production)."""
+    if getattr(settings, 'IS_PRODUCTION', False):
+        return False
+    return int(cache.get(_otp_daily_key(phone)) or 0) >= OTP_DAILY_LIMIT
+
+
+def count_otp_sent(phone):
+    """One real code queued for `phone` today (outside production). Never raises."""
+    if getattr(settings, 'IS_PRODUCTION', False):
+        return
+    key = _otp_daily_key(phone)
+    try:
+        cache.add(key, 0, 2 * 86400)
+        cache.incr(key)
+    except Exception:  # noqa: BLE001 - counting never blocks a sign-in
+        logger.warning('otp_daily_count_failed')
+
+
+def sms_recipient_allowed(phone, kind='', ref=''):
+    """Production texts anyone; QA and every other environment only its test numbers, except
+    sign-in codes to a country in SMS_OTP_OPEN_COUNTRIES (round 20: QA India), within the daily cap."""
     if not getattr(settings, 'SMS_TEST_ALLOWLIST_ENFORCED', True):
         return True
     from servers.notifications.config import on_allowlist
-    return on_allowlist(phone)
+    if on_allowlist(phone):
+        return True
+    return open_otp_allowed(phone, kind, ref)
+
+
+def open_otp_allowed(phone, kind, ref=''):
+    """True when a sign-in code to a number off the allowlist may go out (and counts it).
+
+    Only the sign-in code kinds, only countries in SMS_OTP_OPEN_COUNTRIES, and at most
+    SMS_OTP_OPEN_DAILY_CAP such codes per UTC day across every number (a cost guard; the
+    per-number limits are the /auth/otp/ throttles)."""
+    if kind not in OTP_KINDS:
+        return False
+    if sms_templates.country_of_phone(phone) not in (getattr(settings, 'SMS_OTP_OPEN_COUNTRIES', None) or ()):
+        return False
+    from django.utils import timezone
+    key = f'{OPEN_OTP_COUNT_PREFIX}{timezone.now():%Y-%m-%d}'
+    cache.add(key, 0, 2 * 86400)
+    # One message counts once, however many times Celery retries it.
+    if ref and not cache.add(f'{OPEN_OTP_COUNTED_PREFIX}{ref}', 1, 86400):
+        sent = int(cache.get(key) or 0)
+    else:
+        try:
+            sent = cache.incr(key)
+        except ValueError:                               # evicted between add and incr
+            cache.set(key, 1, 2 * 86400)
+            sent = 1
+    if sent > int(getattr(settings, 'SMS_OTP_OPEN_DAILY_CAP', 200) or 0):
+        logger.warning('sms_blocked reason=open_otp_daily_cap')  # never the number
+        return False
+    logger.info('sms_allowed reason=open_otp country=%s today=%s', sms_templates.country_of_phone(phone), sent)
+    return True
 
 
 @shared_task(
@@ -115,7 +181,7 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
         from servers.auth_user.phone_identity import is_placeholder_phone
         if is_placeholder_phone(phone_number):
             return {"success": False, "error": "No phone number on file"}
-        if phone_number and not sms_recipient_allowed(phone_number):
+        if phone_number and not sms_recipient_allowed(phone_number, kind, message_ref):
             cache.delete(message_key)
             logger.warning('sms_blocked reason=not_on_test_allowlist')  # never the number
             return {"success": False, "error": "not on test allowlist", "terminal": True}

@@ -64,6 +64,12 @@ resource "aws_ssm_parameter" "backend" {
     # Real US texts start only when the owner approves, by setting {"US":"twilio"}.
     SMS_DIRECT_PROVIDERS = jsonencode({ IN = "msg91" })
 
+    # 1 Jan 2027 (round 20, owner): India sign-in codes go to ANY +91 number on QA through the DLT
+    # template otp_in; 5 an hour and 20 a day per number, 200 a day in all. Trip and marketing texts
+    # stay allowlist-only; US stays on fixed test numbers until Twilio is set up.
+    SMS_OTP_OPEN_COUNTRIES = "IN"
+    SMS_OTP_OPEN_DAILY_CAP = "200"
+
     # 22 Dec: ride offers as data-only pushes that the driver app (v7+) rings full-screen. On for QA
     # with the v7 test builds; production keeps the plain notification until v7 is the minimum build.
     RINGING_OFFER_PUSH = "true"

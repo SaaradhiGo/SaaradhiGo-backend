@@ -55,7 +55,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from base.countries import COUNTRIES, get_country
-from base.money import to_minor
+from base.money import format_minor, to_minor
 
 from .finance_common import day_bounds
 from .models import (
@@ -276,8 +276,8 @@ def _check_payments_and_webhooks(r, country, currency, gateway, start, end):
                 hit['currency'] != payment.currency or hit['amount_minor'] != payment.amount_minor):
             r.raise_item(K.AMOUNT_MISMATCH, f'p{payment.id}', payment=payment,
                          trip=payment.trip_id, reference=hit['order_id'] or '',
-                         expected=f'{payment.amount_minor} {payment.currency}',
-                         seen=f"{hit['amount_minor']} {hit['currency']}", anchor=anchor)
+                         expected=format_minor(payment.amount_minor, payment.currency),
+                         seen=format_minor(hit['amount_minor'], hit['currency']), anchor=anchor)
     r.checks['payment_no_webhook'] = 'ran'
     r.checks['amount_mismatch'] = 'ran'
 
@@ -365,8 +365,8 @@ def _check_settlements(r, country, currency, start, end):
            .select_related('trip__zone__geo_node')[:MAX_ITEMS_PER_CHECK])
     for s in off:
         r.raise_item(K.SETTLEMENT_GROSS_MISMATCH, f's{s.id}', trip=s.trip,
-                     expected=f'{s.trip.final_fare_minor} {currency}',
-                     seen=f'{s.gross_fare_minor} {currency}', anchor=_trip_city(s.trip))
+                     expected=format_minor(s.trip.final_fare_minor, currency),
+                     seen=format_minor(s.gross_fare_minor, currency), anchor=_trip_city(s.trip))
     r.checks['settlement_gross_mismatch'] = 'ran'
 
 

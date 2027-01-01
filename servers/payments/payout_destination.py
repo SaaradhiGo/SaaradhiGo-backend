@@ -11,6 +11,8 @@ their profile, which is what the payout step turns into a contact.
 
 MISSING_CODE = 'PAYOUT_DETAILS_MISSING'
 MISSING_MESSAGE = 'Add your UPI ID or bank account in Payout details before you withdraw.'
+#: Round 20: a US driver is paid through Stripe, never UPI or a typed bank account.
+MISSING_MESSAGE_US = 'Set up Stripe in Payout details before you withdraw.'
 #: What an operator sees on a payout that cannot be sent.
 MISSING_FOR_OPERATORS = 'No payout details on file'
 #: Bank or UPI changed (10 Nov): payouts wait this long, and the driver is told by SMS.
@@ -48,12 +50,20 @@ def held_message(until, driver=None):
             f'{day_month(local, country)}, {clock(local, country)}.')
 
 
-def has_payout_destination(driver):
+def has_payout_destination(driver, currency=''):
+    """Round 20: in dollars the destination is the Stripe account Stripe confirms, never a typed
+    UPI ID (the India rule refused every US driver: run 19's $25.30 showed "No payout details on
+    file" for a driver whose Stripe account was ready). `currency` empty = the driver's own."""
     from servers.payments.weekly_payout import has_payout_handle
 
+    if not currency:
+        from servers.driver.services import driver_currency
+        currency = driver_currency(driver)
+    if str(currency or '').upper() == 'USD':
+        return has_payout_handle(driver, 'USD')
     if (getattr(driver, 'upi_id', None) or '').strip():
         return True
-    return has_payout_handle(driver)
+    return has_payout_handle(driver, currency)
 
 
 #: Details are on file but money cannot be sent yet (8 Dec): the API refuses, the app hides.

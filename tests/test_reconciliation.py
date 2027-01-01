@@ -127,7 +127,7 @@ class TestEachKind:
         success_webhook('order_IN_MISM', '400.00', 'INR')
         run('IN')
         item = ReconciliationItem.objects.get(kind=K.AMOUNT_MISMATCH)
-        assert item.expected == '50000 INR' and item.seen == '40000 INR'
+        assert item.expected == '₹500' and item.seen == '₹400'
 
     def test_currency_mismatch_between_payment_and_webhook(self, world):
         trip = make_trip(world.hyd, world.in_rider, world.in_driver, fare='500.00')
@@ -136,7 +136,7 @@ class TestEachKind:
         success_webhook('order_IN_CURR', '500.00', 'USD')
         run('IN')
         item = ReconciliationItem.objects.get(kind=K.AMOUNT_MISMATCH)
-        assert item.seen == '50000 USD' and kinds('IN') == [K.AMOUNT_MISMATCH]
+        assert item.seen == '$500.00' and kinds('IN') == [K.AMOUNT_MISMATCH]
 
     def test_completed_trip_with_no_settlement(self, world):
         trip = make_trip(world.aus, world.us_rider, world.us_driver, fare='12.00')
@@ -150,7 +150,7 @@ class TestEachKind:
         run('IN')
         item = ReconciliationItem.objects.get(kind=K.SETTLEMENT_GROSS_MISMATCH)
         assert item.trip_id == world.in_trip.id
-        assert item.expected == '200000 INR' and item.seen == '199999 INR'
+        assert item.expected == '₹2,000' and item.seen == '₹1,999.99'
 
     def test_a_correction_that_fixes_the_gross_clears_the_finding(self, world):
         original = TripSettlement.objects.get(trip=world.in_trip)

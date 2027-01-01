@@ -56,15 +56,15 @@ def _trip_head(text):
     return rows[rows.index(['Trips']) + 1]
 
 
-def test_the_csv_summary_is_a_sum_in_whole_rupees():
+def test_the_csv_summary_is_a_sum_and_keeps_real_paise():
     text = eh.statement_csv(_st())
     rows = _rows(text)
-    assert rows['Opening balance'] == ['₹216'] and rows['You earned'] == ['+₹944']
+    assert rows['Opening balance'] == ['₹216.46'] and rows['You earned'] == ['+₹944']
     assert rows['Tolls paid back'] == ['+₹42'] and rows['Cash you collected'] == ['−₹986']
-    assert rows['Payouts and fees'] == ['−₹30'] and rows['Closing balance'] == ['₹186']
+    assert rows['Payouts and fees'] == ['−₹30'] and rows['Closing balance'] == ['₹186.46']
     assert 216 + 944 + 42 - 986 - 30 == 186
     assert text.startswith('﻿')
-    assert not re.search(r'\bINR\b|\bRs\b|\d\.\d\d', text), 'no INR, no Rs, no paise'
+    assert not re.search(r'\bINR\b|\bRs\b|\.00\b', text), 'no INR, no Rs, no .00'
 
 
 def test_trips_show_the_reference_and_dates_read_in_full():

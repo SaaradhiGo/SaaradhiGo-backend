@@ -548,3 +548,10 @@ def reissue_receipt_after_refund(trip_id, money_action_id):
         return 'no_trip'
     receipt = reissue_receipt(trip)
     return receipt.receipt_number if receipt else 'no_rider'
+
+
+@shared_task(name='ride.notify_waiting_charge_started', max_retries=0, acks_late=True)
+def notify_waiting_charge_started(trip_id, reached_iso):
+    """Round 20: tell the rider when the free waiting minutes end (servers/ride/waiting.py)."""
+    from servers.ride.waiting import send_started_notice
+    return send_started_notice(trip_id, reached_iso)

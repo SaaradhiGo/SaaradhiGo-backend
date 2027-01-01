@@ -17,6 +17,10 @@ for name in FIREBASE_CREDENTIALS_JSON MSG91_AUTH_KEY RAZORPAY_KEY_ID RAZORPAY_KE
     value=$(jq -ce 'select(.type == "service_account" and .private_key and .client_email)' <<<"$value") \
       || { echo "::error::$name is not a service-account JSON key"; exit 1; }
     echo "::add-mask::$value"  # the compacted copy differs from the stored secret
+    # Round 20 (owner): one Firebase project for rider, driver (Android and iOS) and the backend.
+    fb_project=$(jq -r '.project_id // empty' <<<"$value")
+    echo "$name: Firebase project ${fb_project:-unknown}"
+    [ "$fb_project" = saaradhigo-app ] || echo "::warning::$name is for Firebase project '${fb_project:-unknown}', not saaradhigo-app: pushes to the apps fail"
   fi
   # QA takes Razorpay TEST keys only (a live key there would move real money).
   if [ "$name" = RAZORPAY_KEY_ID ] && [ "$PREFIX" = /saaradhigo/qa ] && [[ "$value" != rzp_test_* ]]; then

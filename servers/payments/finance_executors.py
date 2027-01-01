@@ -17,7 +17,7 @@ an audit_context for them).
 
 from django.db import transaction
 
-from base.money import from_minor
+from base.money import format_minor, from_minor
 from servers.admin_audit.services import record_admin_action
 from servers.approvals import adjust
 from servers.approvals.actions import FINANCE_PAYOUT_CONFIG, FINANCE_WALLET_CREDIT
@@ -156,8 +156,7 @@ def execute_wallet_credit(request_row):
         # Neutral: nothing about approval, a checker or an internal step.
         post_system_message(
             ticket_id,
-            'A credit of %s %s has been added to your wallet.' % (
-                from_minor(amount, wallet.currency), wallet.currency),
+            'A credit of %s has been added to your wallet.' % format_minor(amount, wallet.currency),
             key=f'wallet-credit-done:{request_row.id}')
     return {'wallet_transaction_id': result.transaction_id, 'amount_minor': amount,
             'currency': wallet.currency, 'duplicate': result.reason == 'duplicate'}

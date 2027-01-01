@@ -95,8 +95,8 @@ class TestMarketRuleEditPreview:
         shown = r.json()['data']
         labels = [c['label'] for c in shown['changes']]
         assert 'Cancellation fee (% of the fare)' in labels
-        assert shown['impact']['rows'][0][2] == '₹18.00'      # 12% of Rs 150
-        assert shown['impact']['rows'][2][2] == '₹50.00'      # capped at Rs 50
+        assert shown['impact']['rows'][0][2] == '₹18'      # 12% of Rs 150
+        assert shown['impact']['rows'][2][2] == '₹50'      # capped at Rs 50
         r = client.put('/api/v1/pricing/admin/regulation/IN/', {
             'cancel_penalty_percent': '12', 'reason': 'MVAG review'}, format='json')
         assert r.status_code == 202

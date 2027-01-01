@@ -22,7 +22,7 @@ def withdrawal_refusal(driver, country, config):
     from servers.payments.payout_config import NOT_AVAILABLE_MESSAGE
     from servers.payments.payout_conflict import has_open_conflict
     from servers.payments.payout_destination import (
-        HELD_CODE, MISSING_CODE, MISSING_MESSAGE, NOT_ACTIVE_CODE, has_payout_destination,
+        HELD_CODE, MISSING_CODE, MISSING_MESSAGE, MISSING_MESSAGE_US, NOT_ACTIVE_CODE, has_payout_destination,
         held_message, not_active_message, payout_hold_until, payouts_active,
     )
 
@@ -35,7 +35,9 @@ def withdrawal_refusal(driver, country, config):
     # A payout waiting for a Finance decision (AUDIT 27.75) holds every other payout too.
     if fraud_money.active_payout_hold(driver) is not None or has_open_conflict(driver.id):
         return refuse(ON_HOLD_CODE, ON_HOLD_MESSAGE, 'withdrawal', 'Payouts on hold')
-    if not has_payout_destination(driver):
+    if not has_payout_destination(driver, config.currency):
+        if str(config.currency or '').upper() == 'USD':
+            return refuse(MISSING_CODE, MISSING_MESSAGE_US, 'payout_details', 'No Stripe account ready')
         return refuse(MISSING_CODE, MISSING_MESSAGE, 'payout_details',
                       'No UPI ID or bank account on file')
     held = payout_hold_until(driver)

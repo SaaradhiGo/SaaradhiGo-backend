@@ -8,6 +8,7 @@ as the detail view, so a phone number in a before/after never reaches the senten
 """
 
 import re
+from base.money import format_minor
 
 #: Verbs for actions whose name alone reads badly.
 ACTION_WORDS = {
@@ -69,11 +70,12 @@ def is_noise(action):
 
 def _money(minor, currency):
     try:
-        value = int(minor) / 100
+        value = int(minor)
     except (TypeError, ValueError):
         return str(minor)
-    text = f'{value:,.0f}' if value == int(value) else f'{value:,.2f}'
-    return f'{SYMBOL.get(currency, "")}{text}' if currency in SYMBOL else f'{text} {currency or ""}'.strip()
+    if currency in SYMBOL:
+        return format_minor(value, currency)
+    return f'{value / 100:,.2f} {currency or ""}'.strip()
 
 
 def _value(field, value, currency):

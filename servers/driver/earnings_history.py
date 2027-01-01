@@ -15,7 +15,7 @@ import csv
 import io
 import logging
 from datetime import date, datetime, time, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from django.db.models import BigIntegerField, Q, Sum, Value
 from django.db.models.functions import Coalesce
@@ -533,18 +533,14 @@ def balance_sum(driver, since, until, net, tips, extras, cash):
 
 
 def money_text(v, currency, sign=False):
-    """An amount as the driver reads it: "₹1,530" (India, whole rupees), "$12.50" elsewhere; a minus
-    for a debit, and a plus too when sign is set. Never "INR" or "Rs" (2 Dec review)."""
-    from base.money import format_money, normalize_currency
+    """An amount as the driver reads it: "₹1,530", "$12.50"; a minus for a debit, and a plus too
+    when sign is set. Never "INR" or "Rs" (2 Dec review)."""
+    from base.money import format_money
 
     if v in (None, ''):
         return ''
     v = Decimal(str(v))
-    if normalize_currency(currency) == 'INR':
-        v = v.quantize(Decimal('1'), ROUND_HALF_UP)
-        text = f'₹{abs(v):,}'
-    else:
-        text = format_money(abs(v), currency)
+    text = format_money(abs(v), currency)
     return ('−' if v < 0 else '+' if sign and v > 0 else '') + text
 
 

@@ -33,7 +33,9 @@ class _PhoneNumberRateThrottle(SimpleRateThrottle):
         # Test phones bypass throttling so QA can iterate freely.
         if phone in getattr(settings, 'TEST_PHONE_NUMBERS', {}):
             return None
-        return self.cache_format % {'scope': self.scope, 'ident': str(phone)}
+        # Round 20: one bucket per number however it is typed ("+91 98..." and "+9198..." alike).
+        ident = ''.join(ch for ch in str(phone) if ch.isdigit()) or str(phone)
+        return self.cache_format % {'scope': self.scope, 'ident': ident}
 
 
 class OtpRequestThrottle(_PhoneNumberRateThrottle):

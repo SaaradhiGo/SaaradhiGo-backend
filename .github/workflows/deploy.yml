@@ -411,7 +411,7 @@ jobs:
       cancel-in-progress: false
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
-      TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL || vars.ALERT_EMAIL }}   # a secret, so the address is masked in public logs
     steps:
       - name: Is AWS QA switched on?
         id: preflight

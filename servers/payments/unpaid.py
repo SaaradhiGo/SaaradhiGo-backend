@@ -500,7 +500,7 @@ def _settle_stale_charge(trip, row, gateway):
 def _alert(trip, kind, amount_minor, what):
     """One critical Finance alert per trip and kind (raise_alert keeps one open per source)."""
     from base import refs
-    from base.money import to_major_string
+    from base.money import format_minor
     from servers.command_centre import models as cc
     from servers.command_centre.services import raise_alert
     from servers.payments.unsettled import city_node_of
@@ -508,7 +508,7 @@ def _alert(trip, kind, amount_minor, what):
     city = city_node_of(trip)
     logger.error('%s trip=%s amount_minor=%s', what, trip.id, amount_minor)
     raise_alert(getattr(cc, kind), severity=cc.CRITICAL,
-                title=f'{refs.trip_ref(trip)}: {what}, {to_major_string(amount_minor, trip.currency)}'[:200],
+                title=f'{refs.trip_ref(trip)}: {what}, {format_minor(amount_minor, trip.currency)}'[:200],
                 payload={'trip_id': trip.id, 'amount_minor': amount_minor, 'currency': trip.currency,
                          'city': city.code if city is not None else None},
                 source_type='card_charge', source_id=trip.id, city=city)

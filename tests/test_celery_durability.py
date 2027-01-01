@@ -391,6 +391,11 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # so a doubled run converges and a lost run is repaired by the next one.
         'fleet.sweep',
         'fleet.daily',
+        # Round 20 (1 Jan): "waiting charge has started" push, queued at the driver's arrival with a
+        # countdown of the free minutes (on_commit). acks_late + max_retries 0: it re-reads the trip and
+        # sends only while the rider still keeps the driver waiting at that same arrival, so a
+        # redelivery at worst repeats one push; a lost run loses one push (the app shows it anyway).
+        'ride.notify_waiting_charge_started',
     }
     actual = set(tasks)
     added = actual - expected

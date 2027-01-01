@@ -12,6 +12,7 @@ import logging
 
 from django.db import transaction
 from django.utils import timezone
+from base.money import format_minor
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def owed_to_platform(user):
             'currency': wallet.currency, 'amount_minor': -wallet.balance_minor}
 
 
-OWED_MESSAGE = ('You owe SaaradhiGo {currency} {amount} (for example commission on cash trips). '
+OWED_MESSAGE = ('You owe SaaradhiGo {shown} (for example commission on cash trips). '
                 'Your account stays open, offline, until it is paid or our Finance team writes it '
                 'off; we keep the amount on record. Contact support to settle it.')
 
@@ -87,7 +88,7 @@ def preview(user):
     c = closure_of(user)
     owed = owed_to_platform(user)
     return {'deleted': DELETED, 'kept': KEPT, 'pending_payouts': pending_payouts(user),
-            'owed_to_saaradhigo': ({**owed, 'message': OWED_MESSAGE.format(**owed)} if owed else None),
+            'owed_to_saaradhigo': ({**owed, 'message': OWED_MESSAGE.format(shown=format_minor(owed['amount_minor'], owed['currency']))} if owed else None),
             'closure': ({'status': c.status, 'requested_at': c.requested_at.isoformat()} if c else None),
             'web_url': WEB_URL}
 
@@ -107,7 +108,7 @@ def request_closure(user, reason, request=None):
             from servers.driver.models import Driver
             Driver.objects.filter(user_id=user).update(status='offline', account_closing=True)
             logger.warning('account closure waiting for settlement user=%s', user.pk)
-            return SETTLEMENT, {**owed, 'message': OWED_MESSAGE.format(**owed)}
+            return SETTLEMENT, {**owed, 'message': OWED_MESSAGE.format(shown=format_minor(owed['amount_minor'], owed['currency']))}
         if pending is None:
             anonymise_user(user, reason=reason or 'self-service DPDP delete',
                            reference=f'self-service user {user.pk}', actor=user, request=request)

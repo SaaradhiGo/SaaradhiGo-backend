@@ -15,6 +15,9 @@ _COPY = {
     'driver_accepted_push': ('Ride accepted', 'Your driver has accepted your ride.'),
     'driver_arrived': ('Driver arrived', 'Your driver has arrived at the pickup location.'),
     'started': ('Ride started', 'Your ride is now in progress.'),
+    # Round 20 (owner): the free waiting minutes at pickup are over; the one rider-caused change.
+    'waiting_charge_started': ('Waiting charge has started',
+                               'Your driver has waited {free} min. Waiting now costs {rate}/min until your ride starts.'),
     'completed': ('Ride completed', 'Your ride has been completed. Final fare: {fare}'),
     'rider_canceled': ('Ride {c}', 'Your ride has been {c}.'),
     'auto_canceled': (

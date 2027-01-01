@@ -382,9 +382,13 @@ class TripDetailSerializer(TripListSerializer):
         return str(rider_promos.dec(minor, obj.currency)) if minor else None
 
     def get_rider_payable(self, obj):
+        # What the rider pays, which is the cash a driver collects: sent when it differs from the
+        # fare. A promo lowers it; round 21: a cancellation fee carried from an earlier trip raises
+        # it (HYD-270101-V6YQ: both apps asked ₹111 cash while ₹122 was recorded as paid).
         from servers.promotions import rider_promos
+        from servers.ride.cancellation_penalty import dues_minor
 
-        if not rider_promos.discount_minor(obj):
+        if not rider_promos.discount_minor(obj) and not dues_minor(obj):
             return None
         return str(rider_promos.payable(obj))
 

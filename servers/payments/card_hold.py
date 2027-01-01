@@ -176,7 +176,7 @@ def capture_for_trip(trip_id):
         if trip.payment_status == 'completed':
             return 'nothing to do'
         # Captured at Stripe, never recorded here (a lost reply): settle it as a capture.
-        return _record_capture(trip_id, hold, hold.captured_minor or amount, {}, gateway)
+        return _then_remainder(trip, _record_capture(trip_id, hold, hold.captured_minor or amount, {}, gateway))
     data = gateway.capture_hold(hold.intent_id, amount, reference=f'capture_trip_{trip.id}') if gateway else None
     if not data or data.get('status') != 'succeeded':
         seen = gateway.get_intent(hold.intent_id) if gateway else None
@@ -189,13 +189,27 @@ def capture_for_trip(trip_id):
             logger.info('card capture not settled yet trip=%s', trip.id)
             return 'in_progress'
     if data and data.get('status') == 'succeeded':
-        return _record_capture(trip_id, hold, amount, data, gateway)
+        return _then_remainder(trip, _record_capture(trip_id, hold, amount, data, gateway))
     from .unpaid import HARD_DECLINES
 
     result = _record_failure(trip_id, hold, amount, data, gateway)
     if result == 'failed' and (data or {}).get('decline_code') not in HARD_DECLINES:
         return _charge_saved_card(trip)
     return result
+
+
+#: `_record_capture`'s answer when the hold was captured but the trip still owes more (the
+#: waiting charge, added at the end, above the hold): the rest is charged on the saved card.
+CAPTURED_PART = 'captured_part'
+
+
+def _then_remainder(trip, result):
+    """Round 22 (owner): what the hold could not cover (waiting above the quote) is charged to
+    the saved card at once as a second charge; a decline puts the trip in the normal unpaid flow
+    for that remainder only (`unpaid.amount_due_minor`)."""
+    if result != CAPTURED_PART:
+        return result
+    return _charge_saved_card(trip)
 
 
 def _charge_saved_card(trip):
@@ -226,19 +240,21 @@ def clear_hold_before_charge(trip, gateway):
     hold = CardHold.objects.filter(trip=trip).first()
     if hold is None or not hold.intent_id:
         return None
+    if hold.status == CardHold.CAPTURED:
+        return None  # captured and recorded: only the remainder is left to charge
     seen = gateway.get_intent(hold.intent_id)
     if not seen:
         return 'in_progress'
     amount = min(_payable_minor(trip), hold.amount_minor)
     if seen.get('status') == 'succeeded':
-        _record_capture(trip.id, hold, seen.get('amount_received') or amount, seen, gateway)
-        return 'paid'
+        result = _record_capture(trip.id, hold, seen.get('amount_received') or amount, seen, gateway)
+        return None if result == CAPTURED_PART else 'paid'
     if seen.get('status') != 'requires_capture':
         return None
     data = gateway.capture_hold(hold.intent_id, amount, reference=f'capture_trip_{trip.id}')
     if data and data.get('status') == 'succeeded':
-        _record_capture(trip.id, hold, amount, data, gateway)
-        return 'paid'
+        result = _record_capture(trip.id, hold, amount, data, gateway)
+        return None if result == CAPTURED_PART else 'paid'
     if not data or unclear(data) or not gateway.release_hold(hold.intent_id):
         return 'in_progress'
     hold.status = CardHold.RELEASED
@@ -290,28 +306,39 @@ def _record_capture(trip_id, hold, amount, data, gateway):
 
     from .models import CardHold, TransactionHistory
 
+    from .unpaid import remainder_to_charge_minor
+
     with transaction.atomic():
         trip = Trip.objects.select_for_update(of=('self',)).select_related('driver_id', 'user_id').get(pk=trip_id)
         if trip.payment_status == 'completed':
             return 'captured'
         payment = _locked_payment(trip, hold, amount, gateway)
-        payment.gateway_payment_id = str(data.get('latest_charge') or hold.intent_id)
-        payment.status = 'completed'
-        payment.save(update_fields=['gateway_payment_id', 'status'])
-        hold.status = CardHold.CAPTURED
-        hold.captured_minor = amount
-        if data.get('payment_method'):
-            hold.payment_method_id = str(data['payment_method'])
-        hold.save(update_fields=['status', 'captured_minor', 'payment_method_id', 'updated_at'])
+        if payment.status != 'completed':  # recorded once: a later run only looks at what is left
+            payment.gateway_payment_id = str(data.get('latest_charge') or hold.intent_id)
+            payment.status = 'completed'
+            payment.save(update_fields=['gateway_payment_id', 'status'])
+            hold.status = CardHold.CAPTURED
+            hold.captured_minor = amount
+            if data.get('payment_method'):
+                hold.payment_method_id = str(data['payment_method'])
+            hold.save(update_fields=['status', 'captured_minor', 'payment_method_id', 'updated_at'])
+            if trip.driver_id:
+                TransactionHistory.objects.create(
+                    trip_id=trip, user_id=trip.user_id, driver_id=trip.driver_id, amount=payment.amount,
+                    method='online', payment_gateway=hold.provider,
+                    user_name=trip.user_id.full_name or trip.user_id.phone_number or '', status='completed')
+                # The driver is settled on the whole trip (waiting included) whatever the card paid.
+                from servers.driver.utils import settle_paid_by_platform
+                settle_paid_by_platform(trip, payment.amount_minor)
+        if remainder_to_charge_minor(trip) > 0:
+            # Round 22: the hold did not cover the fare (waiting above the quote). Open until the
+            # remainder is charged, so the usual unpaid flow (retry, "Pay now", booking block) has it.
+            if trip.payment_status != 'failed':
+                trip.payment_status = 'failed'
+                trip.save(update_fields=['payment_status'])
+            return CAPTURED_PART
         trip.payment_status = 'completed'
         trip.save(update_fields=['payment_status'])
-        if trip.driver_id:
-            TransactionHistory.objects.create(
-                trip_id=trip, user_id=trip.user_id, driver_id=trip.driver_id, amount=payment.amount,
-                method='online', payment_gateway=hold.provider,
-                user_name=trip.user_id.full_name or trip.user_id.phone_number or '', status='completed')
-            from servers.driver.utils import settle_paid_by_platform
-            settle_paid_by_platform(trip, payment.amount_minor)
     return 'captured'
 
 

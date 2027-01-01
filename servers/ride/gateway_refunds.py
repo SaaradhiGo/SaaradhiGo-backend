@@ -22,7 +22,7 @@ def _payment(trip):
 
     return (Payment.objects.filter(trip_id=trip, status__in=('completed', 'refunded', 'partially_refunded'))
             .exclude(gateway_payment_id__isnull=True).exclude(gateway_payment_id='')
-            .order_by('-id').first())
+            .order_by('purpose', '-id').first())  # the fare charge ('fare' < 'remainder'), round 22
 
 
 def send(action_id):

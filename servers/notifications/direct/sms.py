@@ -125,6 +125,19 @@ def sms_recipient_allowed(phone, kind='', ref=''):
     return open_otp_allowed(phone, kind, ref)
 
 
+def otp_can_reach(phone):
+    """Round 22 (owner): whether a sign-in code could reach this number in this environment, asked
+    before "code sent" is answered, so no screen (apps or website) waits for a text that never goes.
+    The same rule as the send: production texts anyone; elsewhere the allowlisted test numbers and
+    the open countries (QA: India, with its daily limits). Counts nothing."""
+    if not getattr(settings, 'SMS_TEST_ALLOWLIST_ENFORCED', True):
+        return True
+    from servers.notifications.config import on_allowlist
+    if on_allowlist(phone):
+        return True
+    return sms_templates.country_of_phone(phone) in (getattr(settings, 'SMS_OTP_OPEN_COUNTRIES', None) or ())
+
+
 def open_otp_allowed(phone, kind, ref=''):
     """True when a sign-in code to a number off the allowlist may go out (and counts it).
 

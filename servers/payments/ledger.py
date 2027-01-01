@@ -8,6 +8,9 @@ The driver's settlement balance (`Wallet`, scope driver) moves only through
   * `trip_earnings`  credit   an online or wallet trip: the platform owes the net fare
   * `trip_commission` debit   a cash trip: the driver owes the commission
   * `tip`  credit   the rider's tip, 100% to the driver (`card_hold._credit_driver`)
+  * `trip_extras_paid_back`  credit   an online trip: the gate toll or airport fee the driver paid,
+                      paid back (`driver.utils.credit_driver_wallet`); `trip_extras_remit`  debit
+                      a cash trip: a fee SaaradhiGo pays the authority itself, owed on by the driver
   * `toll_claim_paid_back`  credit   an approved toll claim (`toll_claims`)
   * `platform_funded_trip_end`  credit   an operator ended a started trip as a safety incident
                       or platform fault: the rider paid nothing and the platform pays the
@@ -115,6 +118,8 @@ ENTRY_KINDS = {
     'refund_reversed_withdrawal': 'withdrawal_reversed',
     'tip': 'tip',
     'toll_claim_paid_back': 'toll_claim_paid_back',
+    'trip_extras_paid_back': 'trip_extras_paid_back',
+    'trip_extras_remit': 'trip_extras_remit',
 }
 
 #: What a statement line is called, by wallet purpose. The console and the driver app show this text
@@ -179,6 +184,8 @@ ENTRY_LABELS = {
     'whole_rupee_correction': 'Rounded to whole rupees',
     'tip': 'Tip from the rider (100% to you)',
     'toll_claim_paid_back': 'Toll paid back',
+    'trip_extras_paid_back': 'Tolls and fees paid back (you paid them at the gate)',
+    'trip_extras_remit': 'Fee collected for SaaradhiGo to pay on (cash trip)',
     'withdrawal': 'Withdrawal requested',
     'refund_rejected_withdrawal': 'Withdrawal rejected (returned)',
     'refund_failed_withdrawal': 'Payout failed (returned)',

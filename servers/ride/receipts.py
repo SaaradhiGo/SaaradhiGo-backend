@@ -242,7 +242,29 @@ def us_receipt(trip, invoice):
             'extras': extras,
             'tip': str(tip) if tip else None,
             'total_charged': str(total + tip),
+            'charges': card_charges(trip),
             'market': 'US'}
+
+
+def card_charges(trip):
+    """Round 22 (owner): when the card hold did not cover the fare (waiting above the quote), the
+    rest is a second charge; the receipt lists each charge under the total. Empty for one charge."""
+    from base.money import from_minor
+    from servers.payments.models import Payment
+
+    try:
+        rows = list(Payment.objects.filter(trip_id=trip, status='completed', method='online')
+                    .order_by('created_at', 'id'))
+    except Exception:  # noqa: BLE001 - a receipt never fails for want of its charges
+        logger.exception('charges for receipt failed trip=%s', getattr(trip, 'pk', None))
+        return []
+    if len(rows) < 2:
+        return []
+    out = []
+    for p in rows:
+        label = 'Second charge: waiting' if p.purpose == Payment.REMAINDER else 'Charged at trip end'
+        out.append({'label': label, 'amount': str(from_minor(p.amount_minor, p.currency or trip.currency))})
+    return out
 
 
 def invoice_tax_label(invoice):
@@ -561,7 +583,8 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     us = invoice.get('market') == 'US'
     if us and invoice.get('tip'):
         fare_rows.append(row('Tip (100% to your driver)', invoice['tip']))
-    after_rows = _due_rows(trip, currency)
+    after_rows = [{'label': x['label'], 'amount': format_money(Decimal(x['amount']), currency)}
+                  for x in invoice.get('charges') or []] + _due_rows(trip, currency)
     for label, discount, charged in promo_lines(trip):
         after_rows += [{'label': label, 'amount': f'-{format_money(discount, currency)}'},
                        {'label': 'Amount charged', 'amount': format_money(charged, currency), 'bold': True}]
@@ -696,6 +719,7 @@ def _build_receipt_pdf(receipt, reader='rider') -> Optional[bytes]:
         *([[operator_end_note(trip), '']] if operator_end_note(trip) else []),
         (['Total charged', _m(invoice['total_charged'])] if invoice.get('market') == 'US'
          else ['Total fare', format_money(receipt.total_fare, _currency, with_symbol=False)]),
+        *[[f"  {x['label']}", _m(x['amount'])] for x in invoice.get('charges') or []],
         *_due_rows_pdf(trip, _currency),
         *[row for label, discount, charged in promo_lines(trip) for row in (
             [label, '-' + format_money(discount, _currency, with_symbol=False)],

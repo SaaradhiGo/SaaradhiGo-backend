@@ -31,11 +31,12 @@ def fare_card(trip):
     full = rider_promos.fare_minor(trip)
     promo = rider_promos.discount_minor(trip) or 0
     payable = rider_promos.payable_minor(trip)
-    payment = (Payment.objects.filter(trip_id=trip, status__in=('completed', 'refunded'))
-               .order_by('-created_at', '-id').first())
+    paid_rows = Payment.objects.filter(trip_id=trip, status__in=('completed', 'refunded'))
+    payment = paid_rows.order_by('purpose', '-created_at', '-id').first()  # the fare charge first
     method = (payment.method if payment is not None else trip.payment_method) or ''
     if payment is not None:
-        rider_paid = payment.amount_minor
+        # Round 22: a second charge (waiting above the card hold) is part of what the rider paid.
+        rider_paid = sum(int(a or 0) for a in paid_rows.values_list('amount_minor', flat=True))
     elif (trip.payment_status or '') in ('completed', 'paid'):
         rider_paid = payable
     else:

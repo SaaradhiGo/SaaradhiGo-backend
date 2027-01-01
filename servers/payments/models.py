@@ -44,6 +44,12 @@ class Payment(CurrencyStampedModel, models.Model):
     # against today's zone configuration.
     currency = models.CharField(max_length=3, db_index=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    # Round 22 (owner): a US trip whose waiting went above the card hold has a second charge for
+    # the rest. At most one completed payment per trip and purpose (the constraint below).
+    FARE = 'fare'
+    REMAINDER = 'remainder'
+    PURPOSE_CHOICES = [(FARE, 'Fare'), (REMAINDER, 'Remainder above the card hold')]
+    purpose = models.CharField(max_length=16, choices=PURPOSE_CHOICES, default=FARE)
 
     # Payment gateway
     payment_gateway = models.CharField(
@@ -99,9 +105,9 @@ class Payment(CurrencyStampedModel, models.Model):
             # invariant that catches anything the application-layer guard
             # misses (e.g. a race that slipped past select_for_update).
             models.UniqueConstraint(
-                fields=['trip_id'],
+                fields=['trip_id', 'purpose'],
                 condition=models.Q(status='completed'),
-                name='one_completed_payment_per_trip',
+                name='one_completed_payment_per_trip_purpose',
             ),
         ]
 

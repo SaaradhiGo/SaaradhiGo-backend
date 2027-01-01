@@ -25,7 +25,7 @@ case "$MODE" in
       --state-reason "QA round 20 test alarm (not a real problem; it returns to OK by itself)"
     echo "test alarm sent: $ALARM -> ALARM at $(date -u +%H:%M:%SZ)"
     aws cloudwatch describe-alarms --region "$REGION" --alarm-names "$ALARM" \
-      --query 'MetricAlarms[0].[StateValue,AlarmActions[0]!=`null`]' --output text | sed 's/^/alarm state, has action: /'
+      --query 'MetricAlarms[0].StateValue' --output text | sed 's/^/alarm state: /'
     ;;
   *) echo "::error::mode must be check or send"; exit 1 ;;
 esac

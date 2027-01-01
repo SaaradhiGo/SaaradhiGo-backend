@@ -99,9 +99,17 @@ class TripListSerializer(serializers.ModelSerializer):
     def get_distance_estimated(self, obj):
         return self._figures(obj)['distance_estimated']
 
+    # Round 21: the rider is told why the driver cancelled, by reason code only. The driver's own
+    # note (after "code: ") and 'other' stay private; 'safety' is never shown to the rider.
+    RIDER_VISIBLE_DRIVER_REASONS = ('no_show', 'vehicle_issue', 'personal')
+
     def get_cancellation_reason(self, obj):
         if obj.cancelled_by == 'system' and obj.cancellation_reason:
             return obj.cancellation_reason
+        if obj.cancelled_by == 'driver' and obj.cancellation_reason:
+            code = obj.cancellation_reason.split(':', 1)[0].strip()
+            if code in self.RIDER_VISIBLE_DRIVER_REASONS:
+                return code
         return None
 
     def get_cancellation_message(self, obj):

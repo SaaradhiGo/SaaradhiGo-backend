@@ -1425,8 +1425,7 @@ def driver_cancel_trip(request, trip_id):
         from servers.notifications.ride_copy import ride_copy
         try:
             dc_title, dc_message = ride_copy(
-                'driver_canceled_rider', trip.user_id,
-                ref=refs.trip_ref(trip), reason=reason.replace('_', ' '))
+                'driver_canceled_rider', trip.user_id, ref=refs.trip_ref(trip))
             Notification.objects.create(
                 user_id=trip.user_id,
                 title=dc_title,

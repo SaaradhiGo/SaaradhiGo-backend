@@ -57,3 +57,25 @@ def test_maps_search_typing_does_not_use_up_the_fare_estimate(monkeypatch):
     assert not rc.check_maps_rate_limit(7, limit=300, kind='search')
     assert rc.check_maps_rate_limit(7, limit=200, kind='directions')
     assert rc.check_maps_rate_limit(7, limit=200, kind='details')
+
+
+def test_the_rider_is_told_the_drivers_reason_code_only(world):  # noqa: F811
+    """Round 21: the rider app says why the driver cancelled; the driver's own note stays private."""
+    from servers.ride.serializers import TripListSerializer
+
+    trip = world['ghost']()
+    trip.cancelled_by = 'driver'
+    for stored, shown in (('vehicle_issue: flat tyre near the mall', 'vehicle_issue'), ('no_show', 'no_show'),
+                          ('safety: felt unsafe', None), ('other: anything', None), ('personal', 'personal')):
+        trip.cancellation_reason = stored
+        trip.save(update_fields=['cancelled_by', 'cancellation_reason'])
+        assert TripListSerializer(trip).data['cancellation_reason'] == shown
+
+
+def test_the_driver_cancel_push_never_promises_another_driver():
+    from unittest import mock
+
+    from servers.notifications.ride_copy import ride_copy
+
+    title, message = ride_copy('driver_canceled_rider', mock.Mock(phone_number='+15550100000'), ref='TV-1')
+    assert 'another driver' not in message and 'Reason' not in message

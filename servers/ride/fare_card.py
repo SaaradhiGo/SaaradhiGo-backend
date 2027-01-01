@@ -54,8 +54,15 @@ def fare_card(trip):
         fee = int(trip.cancellation_fee_minor or 0)
         lines = [_line('fare', 'Fare (not charged: trip cancelled)', full)]
         if fee and trip.cancelled_by == 'rider':
-            lines.append(_line('rider_owes', "Cancellation fee (carried to the rider's next trip)", fee,
-                               method=method))
+            # What happened to it, from the penalty record (due, collected on a later trip, waived).
+            from servers.ride.models import CancellationPenalty
+
+            state = (CancellationPenalty.objects.filter(trip=trip)
+                     .values_list('status', flat=True).first())
+            words = {CancellationPenalty.COLLECTED: 'collected on a later trip',
+                     CancellationPenalty.CHARGED: 'charged',
+                     CancellationPenalty.WAIVED: 'waived'}.get(state, "due on the rider's next trip")
+            lines.append(_line('rider_owes', f'Cancellation fee ({words})', fee, method=method))
         elif fee and trip.cancelled_by == 'driver':
             lines.append(_line('driver_penalty', 'Cancellation penalty (from the driver)', fee))
         if refunded:

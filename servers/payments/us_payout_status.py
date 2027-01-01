@@ -8,8 +8,10 @@ every day). What Stripe says decides:
 * the transfer was reversed after it was paid -> the existing reversal path
   (`reverse_paid_payout`): status `reversed`, the amount credited back as a new ledger line,
   a Finance alert and a message to the driver. Idempotent;
-* reversed before we had it as Paid, or Stripe has no such transfer -> nothing moves; it is
-  reported for a person to look at (the refund of an unpaid payout is the webhook's job).
+* reversed before we had it as Paid -> nothing moves; a Finance alert asks a person to look
+  (the refund of an unpaid payout is the webhook's job);
+* refunded here while the transfer stands -> frozen for Finance (`payout_conflict.freeze`);
+* no answer from Stripe -> nothing moves.
 
 Only USD withdrawals sent as Stripe Connect transfers are checked. Money moves only through
 `reverse_paid_payout`, which is append-only.
@@ -41,10 +43,32 @@ def checkable(withdrawal):
             and bool(withdrawal.payout_reference_id))
 
 
-def recheck(withdrawal_id, *, gateway=None):
+def _alert_needs_review(row, provider):
+    from base import refs
+    from base.money import format_money
+    from servers.command_centre.models import FINANCE_PAYOUT_REVERSED, WARNING
+    from servers.command_centre.services import raise_alert
+
+    city = getattr(row.driver, 'home_city', None)
+    raise_alert(
+        FINANCE_PAYOUT_REVERSED, severity=WARNING,
+        title=(f'{refs.payout_ref(row)} of {format_money(row.amount, row.currency)}: Stripe says '
+               f'{provider.lower() or "nothing"} while we have it {row.status}; please check')[:200],
+        payload={'withdrawal_id': row.id, 'driver_id': row.driver_id, 'status': row.status,
+                 'provider_status': provider, 'amount_minor': row.amount_minor,
+                 'currency': row.currency, 'payout_reference_id': row.payout_reference_id or ''},
+        source_type='withdrawal_recheck', source_id=str(row.id), city=city)
+
+
+def recheck(withdrawal_id, *, gateway=None, on_result=None):
     """Ask Stripe about one US payout and apply the answer. Returns a dict with `outcome`:
-    paid, still_paid, reversed, needs_review, unknown, not_checkable."""
+    paid, still_paid, reversed, conflict, needs_review, unknown, not_checkable.
+
+    Stripe is asked before the row is locked. `on_result(result)` runs inside the same
+    transaction as the change (the console writes its audit row there)."""
     from servers.driver.models import WithdrawalRequest
+    from servers.payments.payout_conflict import REFUNDED_STATUSES, freeze
+    from servers.payments.payout_paid import record_paid
     from servers.payments.payout_reversal import reverse_paid_payout
 
     w = WithdrawalRequest.objects.get(pk=withdrawal_id)
@@ -57,36 +81,53 @@ def recheck(withdrawal_id, *, gateway=None):
         logger.warning('us_payout_recheck_unknown', extra={'withdrawal_id': w.id})
         return {'outcome': 'unknown', 'status': w.status, 'checked_at': checked_at}
     provider = str(info.get('status') or '').upper()
+    stored = provider.lower()
     reversed_ = info.get('bucket') == 'reversed' or provider == 'REVERSED'
     with transaction.atomic():
         row = (WithdrawalRequest.objects.select_for_update(of=('self',))
                .select_related('driver__user_id', 'driver__home_city').get(pk=w.pk))
         if reversed_ and row.status == 'completed':
-            reverse_paid_payout(row, provider_status=provider)
+            reverse_paid_payout(row, provider_status=stored)
             outcome = 'reversed'
+        elif reversed_ and row.status == 'reversed':
+            outcome = 'reversed'
+        elif reversed_ and row.status in REFUNDED_STATUSES:
+            outcome = 'still_refunded'          # failed and refunded here, reversed there: agree
         elif reversed_:
-            outcome = 'reversed' if row.status == 'reversed' else 'needs_review'
+            _alert_needs_review(row, provider)  # reversed before we had it paid
+            outcome = 'needs_review'
         elif row.status == 'processed':
-            row.status, row.payout_status = 'completed', provider
-            row.save(update_fields=['status', 'payout_status'])
+            record_paid(row, provider_status=stored, provider='stripe_connect',
+                        payout_id=info.get('payout_id') or row.payout_reference_id,
+                        reference_id=row.payout_reference_id)
             outcome = 'paid'
         elif row.status == 'completed':
-            if row.payout_status != provider:
-                row.payout_status = provider
-                row.save(update_fields=['payout_status'])
-            outcome = 'still_paid'
+            outcome = 'still_paid'              # nothing changes
+        elif row.status in REFUNDED_STATUSES:
+            # Refunded here, yet the transfer stands: paid twice. Frozen for Finance, as the
+            # webhook does (AUDIT 27.72).
+            freeze(row, provider_status=stored, provider='stripe_connect',
+                   payout_id=info.get('payout_id') or '')
+            outcome = 'conflict'
+        elif row.status in ('conflict',):
+            outcome = 'conflict'
         else:
+            _alert_needs_review(row, provider)
             outcome = 'needs_review'
-    if outcome == 'needs_review':
-        logger.warning('us_payout_recheck_needs_review', extra={
-            'withdrawal_id': w.id, 'status': row.status, 'provider_status': provider})
-    return {'outcome': outcome, 'status': row.status, 'provider_status': provider,
-            'checked_at': checked_at}
+        result = {'outcome': outcome, 'status': row.status, 'provider_status': stored,
+                  'checked_at': checked_at}
+        if on_result is not None:
+            on_result(result)
+    if outcome in ('needs_review', 'conflict'):
+        logger.warning('us_payout_recheck_' + outcome, extra={
+            'withdrawal_id': w.id, 'status': row.status, 'provider_status': stored})
+    return result
 
 
 def recheck_recent(days=RECHECK_DAYS, limit=RECHECK_LIMIT, gateway=None):
-    """The scheduled sweep: US payouts sent in the last `days` that are in flight or Paid
-    (a reversal can come after Paid). Returns counts per outcome."""
+    """The scheduled sweep: US payouts sent in the last `days`, newest first: in flight, Paid
+    (a reversal can come after Paid) and failed/refunded (a transfer that still stands is a
+    payout paid twice). Returns counts per outcome."""
     from servers.driver.models import WithdrawalRequest
 
     gateway = gateway or _gateway()
@@ -95,9 +136,10 @@ def recheck_recent(days=RECHECK_DAYS, limit=RECHECK_LIMIT, gateway=None):
     since = timezone.now() - timedelta(days=days)
     ids = list(WithdrawalRequest.objects
                .filter(currency='USD', payout_mode=STRIPE_MODE,
-                       status__in=('processed', 'completed'), processed_at__gte=since)
+                       status__in=('processed', 'completed', 'failed', 'rejected'),
+                       processed_at__gte=since)
                .exclude(payout_reference_id__isnull=True).exclude(payout_reference_id='')
-               .order_by('processed_at').values_list('id', flat=True)[:limit])
+               .order_by('-processed_at').values_list('id', flat=True)[:limit])   # newest first
     counts = {}
     for wid in ids:
         try:

@@ -55,15 +55,28 @@ def test_a_paid_transfer_that_stands_moves_nothing(us_driver):
     result = ups.recheck(w.id, gateway=stripe)
     w.refresh_from_db()
     assert result['outcome'] == 'still_paid' and w.status == 'completed'
-    assert w.payout_status == 'PROCESSED' and stripe.asked == [w.payout_reference_id]
+    assert w.payout_status == 'processed' and stripe.asked == [w.payout_reference_id]
     assert not _credits(us_driver).exists()
 
 
-def test_an_in_flight_transfer_that_stands_becomes_paid(us_driver):
+def test_an_in_flight_transfer_that_stands_becomes_paid_with_the_webhook_trail(us_driver):
+    from servers.payments.models import TransactionHistory
     w = _payout(us_driver, status='processed')
     assert ups.recheck(w.id, gateway=FakeStripe())['outcome'] == 'paid'
     w.refresh_from_db()
-    assert w.status == 'completed'
+    us_driver.refresh_from_db()
+    assert (w.status, w.payout_status) == ('completed', 'processed')
+    assert us_driver.last_withdrawal_at is not None
+    assert TransactionHistory.objects.filter(withdrawal_request=w, status='completed').count() == 1
+
+
+def test_refunded_here_while_the_transfer_stands_is_frozen_for_finance(us_driver):
+    from servers.command_centre.models import OperatorAlert
+    w = _payout(us_driver, status='failed')
+    assert ups.recheck(w.id, gateway=FakeStripe())['outcome'] == 'conflict'
+    w.refresh_from_db()
+    assert w.status == 'conflict'
+    assert OperatorAlert.objects.filter(kind='finance.payout_conflict').count() == 1
 
 
 def test_a_transfer_reversed_after_paid_is_credited_back_once(us_driver):
@@ -80,11 +93,13 @@ def test_a_transfer_reversed_after_paid_is_credited_back_once(us_driver):
     assert after - before == w.amount_minor
 
 
-def test_reversed_before_paid_is_left_for_a_person(us_driver):
+def test_reversed_before_paid_is_left_for_a_person_with_an_alert(us_driver):
+    from servers.command_centre.models import OperatorAlert
     w = _payout(us_driver, status='processed')
     assert ups.recheck(w.id, gateway=FakeStripe('REVERSED', 'reversed'))['outcome'] == 'needs_review'
     w.refresh_from_db()
     assert w.status == 'processed' and not _credits(us_driver).exists()
+    assert OperatorAlert.objects.filter(source_type='withdrawal_recheck', source_id=str(w.id)).exists()
 
 
 def test_no_answer_from_stripe_changes_nothing(us_driver):
@@ -103,12 +118,16 @@ def test_india_payouts_are_not_checked(us_driver):
     assert stripe.asked == []
 
 
-def test_the_daily_sweep_counts_outcomes(us_driver):
-    _payout(us_driver)
+def test_the_daily_sweep_counts_outcomes_newest_first(us_driver):
+    old = _payout(us_driver)
     _payout(us_driver, status='processed')
+    _payout(us_driver, status='failed')
     _payout(us_driver, currency='INR', mode='UPI')
-    result = ups.recheck_recent(gateway=FakeStripe())
-    assert result == {'ok': True, 'checked': 2, 'still_paid': 1, 'paid': 1}
+    stripe = FakeStripe()
+    result = ups.recheck_recent(gateway=stripe)
+    assert result == {'ok': True, 'checked': 3, 'still_paid': 1, 'paid': 1, 'conflict': 1}
+    assert stripe.asked[-1] == old.payout_reference_id      # the oldest is asked last
+    assert len(ups.recheck_recent(gateway=stripe, limit=1) and stripe.asked) == 4
 
 
 def test_the_daily_task_is_scheduled():

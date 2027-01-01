@@ -783,12 +783,17 @@ def payout_recheck(request, payout_id):
             raise ActionError('NOT_CHECKABLE', 'Only US payouts sent through Stripe can be re-checked.',
                               field='payout', http=status.HTTP_409_CONFLICT)
         before = {'status': row.status, 'payout_status': row.payout_status}
-        result = us_payout_status.recheck(row.pk)
-        record_admin_action(
-            request, action='withdrawal_rechecked_with_stripe', target_type='withdrawal_request',
-            target_id=row.pk, before=before,
-            after={'status': result.get('status'), 'outcome': result.get('outcome'),
-                   'provider_status': result.get('provider_status')})
+
+        def audit(result):   # inside the re-check's transaction: no change without its record
+            record_admin_action(
+                request, action='withdrawal_rechecked_with_stripe',
+                target_type='withdrawal_request', target_id=row.pk, before=before,
+                after={'status': result.get('status'), 'outcome': result.get('outcome'),
+                       'provider_status': result.get('provider_status')})
+
+        result = us_payout_status.recheck(row.pk, on_result=audit)
+        if result['outcome'] in ('unknown', 'not_checkable'):
+            audit(result)
         row.refresh_from_db()
         return success_response({
             'withdrawal': _serialized(row),

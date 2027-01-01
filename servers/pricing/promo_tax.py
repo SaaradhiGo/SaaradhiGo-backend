@@ -102,6 +102,21 @@ def fee_label(zone):
 
 
 def settlement_split(trip, gross_minor, currency):
+    """See `_settlement_split`. Round 21: the waiting charge (`trip.waiting_minor`, added to the final
+    fare at completion, untaxed) is the driver's fare. It is taken out before the split and added back
+    to the pre-tax fare, so it is never read as sales tax (the booking's stored pre-tax fare does not
+    hold it, and `tax = gross - pretax - fee` would otherwise count it as tax)."""
+    gross_minor = int(gross_minor or 0)
+    waiting = int(getattr(trip, 'waiting_minor', None) or 0)
+    if waiting <= 0 or waiting > gross_minor:
+        return _settlement_split(trip, gross_minor, currency)
+    out = _settlement_split(trip, gross_minor - waiting, currency)
+    if out is None:
+        return None
+    return {**out, 'pretax': out['pretax'] + waiting}
+
+
+def _settlement_split(trip, gross_minor, currency):
     """How a US trip's charge splits for settlement: `{'pretax', 'tax', 'fee'}` in minor units, or
     None where nothing is passed through (an inclusive-tax market such as India, a trip with no
     zone, or an additive zone with no rate card to read the tax from).

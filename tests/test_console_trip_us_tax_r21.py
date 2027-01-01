@@ -5,6 +5,8 @@ the settlement one (servers.pricing.promo_tax.settlement_split); India keeps its
 TEST-ONLY NUMBERS: 8.25 percent tax, 0.50 fee (the worked example in test_rulings_2759.py).
 """
 
+from decimal import Decimal as D
+
 import pytest
 
 from servers.ride.admin_trips import _fare_minor
@@ -18,7 +20,11 @@ pytestmark = pytest.mark.django_db
 
 
 def test_us_trip_money_names_tax_and_fee(us825):  # noqa: F811
+    from servers.ride.models import Trip, TripStatus
+
     trip = us_trip(us825, fare=2215)
+    Trip.objects.filter(pk=trip.pk).update(status_id=TripStatus.objects.get_or_create(status_code='completed')[0])
+    trip.refresh_from_db()
     money = _fare_minor(trip)
     assert money['charged_minor'] == 2215
     assert (money['pretax_minor'], money['sales_tax_minor'], money['regulatory_fee_minor']) == (
@@ -79,3 +85,22 @@ def test_the_driver_cancel_push_never_promises_another_driver():
 
     title, message = ride_copy('driver_canceled_rider', mock.Mock(phone_number='+15550100000'), ref='TV-1')
     assert 'another driver' not in message and 'Reason' not in message
+
+
+@pytest.mark.parametrize('stored', [False, True])
+def test_us_waiting_is_the_drivers_never_sales_tax(us825, stored):  # noqa: F811
+    """Round 21 (Opus review): waiting is added to the final fare at completion, untaxed. The split
+    took it as tax (gross - stored pretax - fee), so the driver lost it on a taxed US trip."""
+    from servers.driver.utils import settlement_amounts
+    from servers.ride.models import FarePricing, Trip
+
+    trip = us_trip(us825, fare=2215)                         # 20.00 + 8.25% 1.65 + 0.50 fee
+    if stored:
+        FarePricing.objects.create(
+            trip_id=trip, base_fare=D('5.00'), distance_fare=D('10.00'), time_fare=D('5.00'),
+            surge_multiplier=D('1.00'), total_fare=D('22.15'),
+            pretax_fare_minor=2_000, tax_minor=165, per_trip_fee_minor=50)
+    Trip.objects.filter(pk=trip.pk).update(final_fare_minor=2215 + 160, waiting_minor=160, waiting_minutes=4)
+    trip = Trip.objects.get(pk=trip.pk)
+    money = settlement_amounts(trip)
+    assert (money['gross_minor'], money['tax_minor'], money['fee_minor']) == (2160, 165, 50)

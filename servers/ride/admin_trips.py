@@ -572,8 +572,15 @@ def _fare_minor(trip):
     # instead of the India GST line (which read "$0.00 (GST stub)" on a trip that paid $3.00 tax).
     from servers.pricing.promo_tax import settlement_split
 
+    from servers.driver.utils import _rider_platform_fee_minor, trip_extras_minor
+
     charged = charged_minor(trip)
-    us_split = settlement_split(trip, charged, trip.currency) if charged else None
+    # The settlement's own gross (servers/driver/utils.py settlement_amounts): the rider platform fee
+    # and pass-through trip extras come off first. Only a completed trip: a cancelled one never
+    # charged its fare (its fee is `cancellation_fee_minor`).
+    done = (trip.status_id.status_code if trip.status_id else '') == 'completed'
+    split_gross = (charged - _rider_platform_fee_minor(trip) - trip_extras_minor(trip)) if done else 0
+    us_split = settlement_split(trip, split_gross, trip.currency) if split_gross > 0 else None
     return {
         'currency': trip.currency,
         'estimated_minor': trip.estimated_fare_minor,

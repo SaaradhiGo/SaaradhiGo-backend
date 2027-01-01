@@ -1230,54 +1230,11 @@ def _handle_cashfree_payout_webhook(payload, gateway):
                     status=200,
                 )
 
-            withdrawal.status = "completed"
-            withdrawal.payout_status = (
-                status or "success"
-            )
+            # Round 21: shared with the US re-check (servers/payments/payout_paid.py).
+            from servers.payments.payout_paid import record_paid
 
-            withdrawal.failure_reason = None
-
-            withdrawal.save(
-                update_fields=[
-                    "status",
-                    "payout_status",
-                    "failure_reason",
-                ]
-            )
-
-            # Only confirmed successful transfers update the
-            # driver's withdrawal cooldown timestamp.
-            driver = withdrawal.driver
-            driver.last_withdrawal_at = timezone.now()
-            driver.save(
-                update_fields=["last_withdrawal_at"]
-            )
-
-            # Record successful payout.
-            TransactionHistory.objects.get_or_create(
-                withdrawal_request=withdrawal,
-                gateway_transaction_id=(
-                    str(reference_id)
-                    if reference_id
-                    else str(payout_id)
-                ),
-                defaults={
-                    "user_id": withdrawal.driver.user_id,
-                    "driver_id": withdrawal.driver,
-                    "amount": withdrawal.amount,
-                    "method": withdrawal.payout_method,
-                    "payment_gateway": provider,
-                    "gateway_payment_id": str(payout_id),
-                    "cashfree_payment_id": str(payout_id) if is_cf else None,
-                    "cashfree_transfer_id": str(payout_id) if is_cf else None,
-                    "user_name": (
-                        withdrawal.driver.user_id.full_name
-                        or withdrawal.driver.user_id.phone_number
-                    ),
-                    "status": "completed",
-                    "txn_type": "credit",
-                },
-            )
+            record_paid(withdrawal, provider_status=status or "success", provider=provider,
+                        payout_id=payout_id, reference_id=reference_id)
 
         logger.info(
             "Cashfree Payout Webhook: Withdrawal %s "

@@ -396,6 +396,10 @@ def test_the_task_inventory_is_what_the_runbook_says_it_is():
         # sends only while the rider still keeps the driver waiting at that same arrival, so a
         # redelivery at worst repeats one push; a lost run loses one push (the app shows it anyway).
         'ride.notify_waiting_charge_started',
+        # Round 21 (owner): the daily US payout re-check with Stripe. acks_late + max_retries 0:
+        # it reads Stripe and converges (a repeat reversal writes nothing: unique ledger key), and
+        # tomorrow's run repairs a lost one.
+        'payments.recheck_us_payouts',
     }
     actual = set(tasks)
     added = actual - expected

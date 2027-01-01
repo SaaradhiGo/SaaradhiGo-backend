@@ -765,3 +765,40 @@ def _propose_override(request, code, scope):
                  'values': _jsonable_values(values), 'before': _jsonable_values(before)},
         idempotency_key=f'payout_config:{scope}:{key}', reason=reason, http_request=request)
     return _approval_answer(outcome, {'country': code, 'scope': scope})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, ScopedPermission('finance.payout')])
+def payout_recheck(request, payout_id):
+    """POST /payments/admin/payouts/<id>/recheck/  (round 21)
+
+    Ask Stripe about one US payout and apply the answer (servers.payments.us_payout_status).
+    Audited. 409 NOT_CHECKABLE for anything but a USD Stripe Connect payout.
+    """
+    def core(request, payout_id):
+        from . import us_payout_status
+
+        row = payout_actions.in_scope_row(request.user, payout_id)
+        if not us_payout_status.checkable(row):
+            raise ActionError('NOT_CHECKABLE', 'Only US payouts sent through Stripe can be re-checked.',
+                              field='payout', http=status.HTTP_409_CONFLICT)
+        before = {'status': row.status, 'payout_status': row.payout_status}
+
+        def audit(result):   # inside the re-check's transaction: no change without its record
+            record_admin_action(
+                request, action='withdrawal_rechecked_with_stripe',
+                target_type='withdrawal_request', target_id=row.pk, before=before,
+                after={'status': result.get('status'), 'outcome': result.get('outcome'),
+                       'provider_status': result.get('provider_status')})
+
+        result = us_payout_status.recheck(row.pk, on_result=audit)
+        if result['outcome'] in ('unknown', 'not_checkable'):
+            audit(result)
+        row.refresh_from_db()
+        return success_response({
+            'withdrawal': _serialized(row),
+            'outcome': result['outcome'],
+            'provider_status': result.get('provider_status'),
+            'checked_at': result.get('checked_at'),
+        }, status.HTTP_200_OK)
+    return _guard(core)(request, payout_id)

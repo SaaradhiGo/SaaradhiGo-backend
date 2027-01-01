@@ -39,7 +39,7 @@ on:
     inputs:
       task:
         type: choice
-        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, qa_take_offer, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test, qa_us_market, driver_home_cities, qa_staff_temp_password, move_photos_private, ssm_domain_scan, qa_recent_errors, ses_events, alerts_test]
+        options: [ses_status, email_samples, ses_production_access, gig_export_counts, seed_admin_access, qa_receipt_inbox, qa_push_test, real_password_reset, real_emails, apply_email_copy, provider_keys, qa_tidy_data, qa_trip_payments, qa_drivers_nearby, qa_take_offer, grievance_mail_test, qa_r2_check, qa_tester_accounts, qa_signup_numbers, msg91_otp_test, qa_us_market, driver_home_cities, qa_staff_temp_password, move_photos_private, ssm_domain_scan, qa_recent_errors, ses_events, alerts_test, us_payout_recheck]
       prefix:
         description: 'email_samples: subject prefix, letters/digits (QA, QA2)'
         default: QA
@@ -149,7 +149,7 @@ jobs:
           MSG91_AUTH_KEY: ${{ secrets.MSG91_AUTH_KEY }}
         run: infra/scripts/qa-msg91-otp-test.sh "$AWS_REGION"
       - name: SES status
-        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'qa_take_offer' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts' && inputs.task != 'qa_us_market' && inputs.task != 'driver_home_cities' && inputs.task != 'qa_staff_temp_password' && inputs.task != 'move_photos_private' && inputs.task != 'ssm_domain_scan' && inputs.task != 'qa_recent_errors' && inputs.task != 'ses_events' && inputs.task != 'alerts_test'
+        if: inputs.task != 'msg91_otp_test' && inputs.task != 'gig_export_counts' && inputs.task != 'seed_admin_access' && inputs.task != 'qa_receipt_inbox' && inputs.task != 'qa_push_test' && inputs.task != 'real_password_reset' && inputs.task != 'real_emails' && inputs.task != 'apply_email_copy' && inputs.task != 'provider_keys' && inputs.task != 'qa_tidy_data' && inputs.task != 'qa_trip_payments' && inputs.task != 'qa_drivers_nearby' && inputs.task != 'qa_take_offer' && inputs.task != 'grievance_mail_test' && inputs.task != 'qa_r2_check' && inputs.task != 'qa_tester_accounts' && inputs.task != 'qa_us_market' && inputs.task != 'driver_home_cities' && inputs.task != 'qa_staff_temp_password' && inputs.task != 'move_photos_private' && inputs.task != 'ssm_domain_scan' && inputs.task != 'qa_recent_errors' && inputs.task != 'ses_events' && inputs.task != 'alerts_test' && inputs.task != 'us_payout_recheck'
         run: infra/scripts/qa-ses.sh status "$AWS_REGION"
       - name: File SES production access
         if: inputs.task == 'ses_production_access'
@@ -196,6 +196,9 @@ jobs:
         env:
           FLOWS: ${{ inputs.flows }}
         run: infra/scripts/qa-real-emails.sh "$AWS_REGION" "$FLOWS"
+      - name: Run the daily US payout re-check with Stripe now (counts only)
+        if: inputs.task == 'us_payout_recheck'
+        run: infra/scripts/qa-us-payout-recheck.sh "$AWS_REGION"
       - name: Tidy QA placeholder names (counts only)
         if: inputs.task == 'qa_tidy_data'
         run: infra/scripts/qa-tidy-data.sh "$AWS_REGION"

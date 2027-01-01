@@ -1,7 +1,7 @@
 """QA only: put existing QA test drivers with an Auto, Mini or Sedan vehicle online near a point, for a
 few minutes, so the rider fare options show drivers nearby (store screenshots).
 
-Writes Redis presence only (the geo index and a heartbeat that expires after --minutes). No database
+Writes Redis presence only (the geo index, the live-map position and a heartbeat that expire after --minutes). No database
 row is created or changed, no money or driver status is touched, and nothing is invented: only
 approved drivers on the QA test domain whose ACTIVE vehicle is an Auto, a Mini or a Sedan are used. Prints
 ids, classes and counts only; never a name, phone or email. Fails closed outside QA.
@@ -20,12 +20,16 @@ approved, Hyderabad home city, unusable password, a non-routable inv- placeholde
 phone number, so nothing can text or call them).
 With no --lat/--lng it only does this and stops.
 """
+import json
 import math
+import time
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+
+from servers.live_ops.config import LIVEPOS_PREFIX
 
 TEST_DOMAIN = '@saaradhigo.test'
 CLASSES = ('auto', 'mini', 'sedan')
@@ -125,6 +129,9 @@ class Command(BaseCommand):
             # The geo entry counts only while this heartbeat lives, so it is also the expiry.
             rc.redis_client.setex(f'{rc.HEARTBEAT_PREFIX}{driver.id}', ttl, '1')
             rc.redis_client.setex(f'{rc.VEHICLE_TYPE_PREFIX}{driver.id}', rc.VEHICLE_TYPE_TTL_SECONDS, db)
+            # Round 19: the console live map reads its own position key (live_ops), not the geo index.
+            rc.redis_client.setex(f'{LIVEPOS_PREFIX}{driver.id}', ttl,
+                                  json.dumps([d_lat, d_lng, None, round(time.time(), 1)], separators=(',', ':')))
             rc.redis_client.sadd(PLACED_KEY, driver.id)
             rc.redis_client.expire(PLACED_KEY, ttl)
             placed[vtype] += 1

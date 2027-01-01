@@ -51,9 +51,14 @@ def test_puts_auto_and_mini_drivers_nearby_then_they_expire(qa, capsys):
     assert pickup_eta(LAT, LNG, 'hatchback')[1] is True
     ttl = redis_client.ttl(f'{HEARTBEAT_PREFIX}{auto.id}')
     assert 0 < ttl <= 300
+    # Round 19: the console live map sees them too (its own position key, same expiry).
+    from servers.live_ops.positions import read_live_positions
+    assert {auto.id, mini.id} <= {p.driver_id for p in read_live_positions()}
+    assert 0 < redis_client.ttl(f'driver:livepos:{auto.id}') <= 300
     call_command('qa_drivers_nearby', clear=True)
     assert pickup_eta(LAT, LNG, 'auto') == (None, False)
     assert redis_client.exists(f'{HEARTBEAT_PREFIX}{mini.id}') == 0
+    assert redis_client.exists(f'driver:livepos:{mini.id}') == 0
 
 
 def test_minutes_are_capped_at_30(qa):

@@ -72,7 +72,9 @@ class Command(BaseCommand):
                 user = User.objects.create_user(phone_number=PHONE, username=PHONE, email=EMAIL, role='driver',
                                                 full_name='Jordan Fleet', city=city.name)
             user.set_password(password)
-            user.save(update_fields=['password'])
+            # A .test address has no mailbox: the test account counts as confirmed, or email sign-in refuses it.
+            user.email_verified_at = user.email_verified_at or timezone.now()
+            user.save(update_fields=['password', 'email_verified_at'])
             driver = Driver.objects.filter(user_id=user).first()
             if driver is None:
                 driver = Driver.objects.create(user_id=user, approved=True, doc_status='approved', status='off',

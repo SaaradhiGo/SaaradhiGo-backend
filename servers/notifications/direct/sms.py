@@ -201,7 +201,7 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
             return {"success": False, "error": "No phone number on file"}
         if phone_number and not sms_recipient_allowed(phone_number, kind, message_ref):
             cache.delete(message_key)
-            logger.warning('sms_blocked reason=not_on_test_allowlist')  # never the number
+            logger.warning('sms_blocked reason=not_on_test_allowlist kind=%s', kind or '-')  # never the number
             return {"success": False, "error": "not on test allowlist", "terminal": True}
         if not phone_number or not message:
             # Missing, expired (the TTL outlived every retry) or already sent.
@@ -231,6 +231,7 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
                              self.request.retries, self.max_retries)
                 raise self.retry(exc=exc)
             cache.delete(message_key)
+            logger.info('sms_sent provider=%s kind=%s', direct_sms.provider_for(phone_number), kind or '-')
             return {'success': True, 'message_id': message_id}
 
         client = get_sns_client()
@@ -246,7 +247,7 @@ def send_sms_task(self, phone_number: str, message_ref: str) -> Dict[str, Any]:
         message_id = publish_otp(client, phone_number, message)
         cache.delete(message_key)
 
-        logger.info("OTP sent successfully")  # never the number: logs are not private
+        logger.info("OTP sent successfully kind=%s", kind or '-')  # never the number: logs are not private
         return {
             "success": True,
             "message_id": message_id

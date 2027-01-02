@@ -124,3 +124,45 @@ def test_accepting_a_trip_booked_for_someone_else_texts_them_once(db, django_cap
     assert 'error' not in result
     notify.assert_called_once()
     assert notify.call_args.args[0].pk == trip.pk and notify.call_args.args[2].pk == car.pk
+
+
+def test_a_driver_with_no_name_reads_a_driver_never_your(india, sent):  # noqa: F811
+    trip = _trip(india)
+    user = india.driver.user_id
+    user.full_name = ''
+    user.save(update_fields=['full_name'])
+    notify_passenger_assigned(trip, india.driver, CAR)
+    assert sent[0]['values']['driver'] == 'a driver'
+    assert 'Your driver a driver' in sent[0]['text'] and 'Your is' not in sent[0]['text']
+
+
+def test_vehicle_words_cut_at_a_word():
+    words = passenger_mod.vehicle_words(SimpleNamespace(
+        color='Metallic Midnight Blue Pearl', model='Scorpio N', vehicle_number='TS09AB1234'))
+    assert len(words) <= 30 and words.endswith(' TS09AB1234')
+    assert words.split(' TS09AB1234')[0] in ('Metallic Midnight', 'Metallic Midnight Blue')
+
+
+def test_a_refused_accept_texts_nobody(db, django_capture_on_commit_callbacks):
+    """Already on a trip: the accept is refused inside its transaction and nobody is texted."""
+    from unittest import mock
+
+    import test_driver_active_trip_invariant as inv
+    from django.contrib.auth import get_user_model
+
+    from servers.driver.models import Driver, Vehicle, VehicleType
+    User = get_user_model()
+    vt, _ = VehicleType.objects.get_or_create(type='sedan')
+    rider = User.objects.create_user(phone_number='+919300000232', role='rider')
+    user = User.objects.create_user(phone_number='+919400000232', role='driver', full_name='Suresh')
+    driver = Driver.objects.create(user_id=user, approved=True, status='online')
+    driver.active_vehicle = Vehicle.objects.create(driver_id=driver, vehicle_type_id=vt, vehicle_number='TS09AB4322')
+    driver.save(update_fields=['active_vehicle'])
+    inv._make_trip(rider, vt, status='in_progress', driver=driver)
+    second = inv._make_trip(rider, vt)
+    Trip.objects.filter(pk=second.pk).update(passenger_name='Amma K', passenger_phone='+919000000232')
+    with mock.patch('servers.ride.passenger.notify_passenger_assigned') as notify, \
+            django_capture_on_commit_callbacks(execute=True):
+        result = inv.accept(second, user)
+    assert 'error' in result
+    notify.assert_not_called()

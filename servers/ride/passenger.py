@@ -43,7 +43,9 @@ def vehicle_words(vehicle):
     plate = clean('vehicle_number')[:VAR_MAX]
     looks = ' '.join(x for x in (clean('color'), clean('model') or clean('brand')) if x)
     room = VAR_MAX - len(plate) - (1 if plate else 0)
-    looks = looks[:max(room, 0)].strip()
+    if len(looks) > room:  # cut at a word, never mid-word
+        looks = looks[:max(room, 0) + 1].rsplit(' ', 1)[0] if ' ' in looks[:max(room, 0) + 1] else ''
+    looks = looks.strip()
     return ' '.join(x for x in (looks, plate) if x) or 'a car'
 
 
@@ -61,7 +63,9 @@ def notify_passenger_assigned(trip, driver, vehicle):
         if not phone or not trip.passenger_name:
             return None
         kind = 'passenger_ride_in' if sms_templates.country_of_phone(phone) == 'IN' else 'passenger_ride'
-        values = {'driver': _short(driver.public_name.split()[0] if driver.public_name else '', 'Your driver'),
+        # The first name on file; public_name's own 'Your driver' fallback would read "Your is coming".
+        first = (getattr(getattr(driver, 'user_id', None), 'full_name', '') or '').split()
+        values = {'driver': _short(first[0] if first else '', 'a driver'),
                   'vehicle': vehicle_words(vehicle)}
         from servers.notifications.direct.sms import send_sms
         result = send_sms(phone, sms_templates.render(kind, **values), kind=kind, values=values, ttl=3600)

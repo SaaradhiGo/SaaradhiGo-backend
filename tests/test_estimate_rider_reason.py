@@ -83,3 +83,20 @@ def test_the_airport_fee_name_and_note_follow_the_driver_language():
     assert out['label'] == 'Tarifa de aeropuerto (BOI)'
     assert out['words'].startswith('Se cobra al pasajero')
     assert dispatch._in_language({'trip_extras': [line]}, 'en')['trip_extras'][0]['label'] == 'Airport fee (BOI)'
+
+
+@pytest.mark.django_db
+def test_offer_languages_match_the_geo_index_string_ids():
+    """Round 22 final check: candidates are "237" (strings from the geo index); the language map was
+    keyed by int, so every Spanish driver got the English toll and fee words."""
+    from django.contrib.auth import get_user_model
+
+    from servers.auth_user.models import UserPreference
+    from servers.driver.models import Driver
+    from servers.ride import dispatch
+
+    user = get_user_model().objects.create_user(phone_number='+12085550142', role='driver')
+    UserPreference.objects.create(user=user, preferred_language='es')
+    driver = Driver.objects.create(user_id=user)
+    languages = dispatch._driver_languages([str(driver.id)])
+    assert languages.get(str(driver.id)) == 'es'

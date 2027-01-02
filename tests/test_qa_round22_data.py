@@ -73,6 +73,7 @@ def test_the_us_fleet_driver_is_engaged_with_a_shift_and_reruns_cleanly(settings
     _run('qa_us_fleet_driver')  # idempotent
     driver = Driver.objects.get(user_id__email='qa.usfleet1@saaradhigo.test')
     assert driver.user_id.check_password('qa-fleet-pass-r22')
+    assert driver.user_id.email_verified_at is not None  # email sign-in needs a confirmed address
     assert FleetOwner.objects.filter(kind='saaradhigo', country='US').count() == 1
     assert DriverEngagement.objects.filter(driver=driver).count() == 1
     assert Shift.objects.filter(driver=driver).count() >= 1

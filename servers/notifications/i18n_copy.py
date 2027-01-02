@@ -92,6 +92,14 @@ COPY = {
     'ride.new_request.body': _t(
         'You have a new ride request.', 'आपके लिए नई राइड रिक्वेस्ट है।', 'మీకు కొత్త రైడ్ అభ్యర్థన వచ్చింది.',
         'Tienes una nueva solicitud de viaje.'),
+    'value.demand_near': _t(
+        'Higher demand near {area}', '{area} के पास अधिक मांग', '{area} దగ్గర ఎక్కువ డిమాండ్',
+        'Mayor demanda cerca de {area}'),
+    'value.demand_now': _t(
+        'Higher demand right now', 'अभी अधिक मांग', 'ప్రస్తుతం ఎక్కువ డిమాండ్', 'Mayor demanda en este momento'),
+    'value.demand_high': _t('Higher demand', 'अधिक मांग', 'ఎక్కువ డిమాండ్', 'Mayor demanda'),
+    'value.demand_low': _t('Lower demand', 'कम मांग', 'తక్కువ డిమాండ్', 'Menor demanda'),
+
     'value.ride_ended': _t(
         'Your ride was ended by SaaradhiGo support.', 'SaaradhiGo सपोर्ट ने आपकी राइड समाप्त कर दी।',
         'SaaradhiGo సపోర్ట్ మీ రైడ్‌ను ముగించింది.', 'El soporte de SaaradhiGo finalizó tu viaje.'),

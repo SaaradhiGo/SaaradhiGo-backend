@@ -59,3 +59,15 @@ def test_the_quote_carries_the_field(client):
     assert 'rider_reason' in payload
     multiplier = float(payload['fare_breakdown']['surge_multiplier'])
     assert (payload['rider_reason'] is None) == (multiplier <= 1)
+
+
+def test_the_demand_words_follow_the_account_language():
+    """Round 22: "Higher demand near Hyderabad" stayed English with the rider app in Telugu."""
+    from servers.notifications.i18n_copy import localize
+
+    assert localize('Higher demand near Hyderabad', 'te') == 'Hyderabad దగ్గర ఎక్కువ డిమాండ్'
+    assert localize('Higher demand near Hyderabad', 'hi') == 'Hyderabad के पास अधिक मांग'
+    assert localize('Higher demand right now', 'es') == 'Mayor demanda en este momento'
+    assert localize('Higher demand', 'te') == 'ఎక్కువ డిమాండ్'
+    assert localize('Lower demand', 'hi') == 'कम मांग'
+    assert localize('Higher demand near Hyderabad', 'en') == 'Higher demand near Hyderabad'

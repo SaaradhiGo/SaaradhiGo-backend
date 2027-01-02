@@ -296,7 +296,9 @@ def estimate_fare(request):
 
     from .pickup_eta import pickup_eta
     eta_min, drivers_nearby = pickup_eta(pickup_lat, pickup_long, fare['vehicle_type'])
-    rider_reason = _rider_reason(fare)
+    from servers.notifications.i18n_copy import language_of, localize
+    lang = language_of(request.user)
+    rider_reason = localize(_rider_reason(fare), lang)
 
     # The fare shown is a quote the rider can book at, exactly (owner ruling, 2026-11-06).
     from .quotes import issue as issue_quote
@@ -346,7 +348,7 @@ def estimate_fare(request):
             'surge_multiplier': str(fare['surge_multiplier']),
             # Additive (MVAG 2025 disclosure): "Higher demand" / "Lower demand" or None, and
             # the band the multiplier was held inside.
-            'demand_label': fare.get('demand_label'),
+            'demand_label': localize(fare.get('demand_label'), lang),
             'fare_limits': fare.get('fare_limits'),
             'min_fare_applied': fare['min_fare_applied'],
             # `tax_mode` tells the client what `tax_amount` means: `inclusive`
@@ -369,7 +371,7 @@ def estimate_fare(request):
         # against the live QA quote, where base+distance+time came to 135.21 next
         # to a charged 169.02 and `fare_adjustments` was absent entirely.
         'fare_adjustments': [
-            {'code': a['code'], 'label': a['label'], 'amount': str(a['amount'])}
+            {'code': a['code'], 'label': localize(a['label'], lang), 'amount': str(a['amount'])}
             for a in fare.get('fare_adjustments', [])
         ],
         # 12 Nov: "How this fare is worked out" -- the lines before tax, the taxable value, the

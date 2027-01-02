@@ -113,35 +113,42 @@ class Command(BaseCommand):
                                            planned_start=now - timedelta(minutes=5),
                                            planned_end=now + timedelta(hours=8))
         self.stdout.write(f'qa_us_fleet_driver: engagement {engagement.id}, shift {open_shift.id} ({open_shift.status})')
-        _complete_setup(self, driver, car, TESTER_PREFIX)
+        _complete_setup(self, driver, car)
 
 
-DRIVER_FILES_FROM_TESTER = ('license_doc', 'license_doc_back')
-CAR_FILES_FROM_TESTER = ('vehicle_pic', 'photo_back', 'photo_left', 'photo_right', 'photo_interior',
-                         'rc_doc', 'insurance_doc', 'inspection_doc')
+DRIVER_FILES = ('license_doc', 'license_doc_back')
+CAR_FILES = ('vehicle_pic', 'photo_back', 'photo_left', 'photo_right', 'photo_interior',
+             'rc_doc', 'insurance_doc', 'inspection_doc')
+#: A 1x1 grey PNG: every file this test driver needs is a placeholder, never another person's
+#: licence or face (review of #478).
+PLACEHOLDER_PNG = bytes.fromhex(
+    '89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+    '1f15c4890000000d49444154789c63f8cfc0f01f0005000201e0e3b3ea0000000049454e44ae426082')
 
 
-def _complete_setup(cmd, driver, car, tester_prefix):
+def _placeholder(obj, field, name):
+    from django.core.files.base import ContentFile
+
+    if not getattr(obj, field):
+        getattr(obj, field).save(f'qa-{name}-{field}.png', ContentFile(PLACEHOLDER_PNG), save=False)
+
+
+def _complete_setup(cmd, driver, car):
     """Round 22 re-run: the driver had 2 of 11 setup items, so the location socket refused it and no
-    offer could reach it. Every item is filled: files copied from the US Play driver tester (same QA
-    storage keys), QA placeholders for the rest (a public Boise place, a 555 number). Only what is
-    empty is filled; prints the labels still open, never values."""
+    offer could reach it. Every item is filled with QA placeholders (a placeholder image, a public
+    Boise place, a 555 number). Only what is empty is filled; prints the labels still open, never
+    values."""
     from datetime import date
 
-    from servers.driver.models import Driver, DriverAddress, DriverEmergencyContact
+    from servers.driver.models import DriverAddress, DriverEmergencyContact
     from servers.driver.requirements import blocking_unmet
 
-    tester = (Driver.objects.select_related('user_id', 'active_vehicle')
-              .filter(user_id__email__istartswith=tester_prefix, user_id__phone_number__startswith='+1')
-              .order_by('id').first())
     user, now = driver.user_id, timezone.now()
-    if tester is not None and not user.avatar and tester.user_id.avatar:
-        user.avatar = tester.user_id.avatar.name
+    _placeholder(user, 'avatar', 'usfleet1')
     user.dob = user.dob or date(1990, 1, 1)
     user.save(update_fields=['avatar', 'dob'])
-    for field in DRIVER_FILES_FROM_TESTER:
-        if tester is not None and not getattr(driver, field) and getattr(tester, field):
-            setattr(driver, field, getattr(tester, field).name)
+    for field in DRIVER_FILES:
+        _placeholder(driver, field, 'usfleet1')
     driver.license_number = driver.license_number or 'QA-FLEET-0001'
     driver.license_expiry = driver.license_expiry or timezone.localdate() + timedelta(days=730)
     driver.background_check_status = 'clear'
@@ -155,10 +162,8 @@ def _complete_setup(cmd, driver, car, tester_prefix):
             'postal_code': '83705', 'country': 'US'})
     DriverEmergencyContact.objects.get_or_create(driver=driver, position=1, defaults={
         'name': 'QA Contact', 'relationship': 'friend', 'phone_number': '+12085550100'})
-    template_car = getattr(tester, 'active_vehicle', None) if tester is not None else None
-    for field in CAR_FILES_FROM_TESTER:
-        if template_car is not None and not getattr(car, field) and getattr(template_car, field):
-            setattr(car, field, getattr(template_car, field).name)
+    for field in CAR_FILES:
+        _placeholder(car, field, 'r22f0001')
     car.doors = car.doors or 4
     car.save()
     left = blocking_unmet(driver, online=True)

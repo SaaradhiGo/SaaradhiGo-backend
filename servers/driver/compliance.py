@@ -164,7 +164,13 @@ def _switched_off_by_market(driver):
     except Exception:  # noqa: BLE001 - never loosen the check on an error: keep every document
         logger.exception('market requirements unreadable driver=%s', getattr(driver, 'pk', None))
         return set()
-    return {key for key, item in items.items() if item.get('source') and item.get('need') == OFF}
+    return {key for key, item in items.items()
+            if key in MARKET_WAIVABLE and item.get('source') and item.get('need') == OFF}
+
+
+#: The only country documents a market row may switch off (review of #478): a state safety inspection
+#: is a state's choice; registration, insurance and India's permit, fitness and PUC are a legal floor.
+MARKET_WAIVABLE = frozenset({'inspection'})
 
 
 def required_driver_documents(driver):

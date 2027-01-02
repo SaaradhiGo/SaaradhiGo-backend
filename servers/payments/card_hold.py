@@ -175,8 +175,12 @@ def capture_for_trip(trip_id):
     if hold.status == CardHold.CAPTURED:
         if trip.payment_status == 'completed':
             return 'nothing to do'
-        # Captured at Stripe, never recorded here (a lost reply): settle it as a capture.
-        return _then_remainder(trip, _record_capture(trip_id, hold, hold.captured_minor or amount, {}, gateway))
+        # Captured at Stripe, never recorded here (a lost reply): settle it as a capture, at what
+        # Stripe actually took (review of #478: the recorded amount now decides the remainder).
+        captured = hold.captured_minor
+        if not captured and gateway:
+            captured = _received(gateway.get_intent(hold.intent_id), amount)
+        return _then_remainder(trip, _record_capture(trip_id, hold, captured or amount, {}, gateway))
     data = gateway.capture_hold(hold.intent_id, amount, reference=f'capture_trip_{trip.id}') if gateway else None
     if not data or data.get('status') != 'succeeded':
         seen = gateway.get_intent(hold.intent_id) if gateway else None
@@ -189,13 +193,21 @@ def capture_for_trip(trip_id):
             logger.info('card capture not settled yet trip=%s', trip.id)
             return 'in_progress'
     if data and data.get('status') == 'succeeded':
-        return _then_remainder(trip, _record_capture(trip_id, hold, amount, data, gateway))
+        return _then_remainder(trip, _record_capture(trip_id, hold, _received(data, amount), data, gateway))
     from .unpaid import HARD_DECLINES
 
     result = _record_failure(trip_id, hold, amount, data, gateway)
     if result == 'failed' and (data or {}).get('decline_code') not in HARD_DECLINES:
         return _charge_saved_card(trip)
     return result
+
+
+def _received(data, fallback):
+    """What Stripe says it captured (`amount_received`), else the amount we asked for."""
+    try:
+        return int((data or {}).get('amount_received') or 0) or fallback
+    except (TypeError, ValueError):
+        return fallback
 
 
 #: `_record_capture`'s answer when the hold was captured but the trip still owes more (the
@@ -333,9 +345,11 @@ def _record_capture(trip_id, hold, amount, data, gateway):
                     trip_id=trip, user_id=trip.user_id, driver_id=trip.driver_id, amount=payment.amount,
                     method='online', payment_gateway=hold.provider,
                     user_name=trip.user_id.full_name or trip.user_id.phone_number or '', status='completed')
-                # The driver is settled on the whole trip (waiting included) whatever the card paid.
+                # The driver is settled on the whole trip (waiting included) whatever the card paid:
+                # on a trip first settled as cash, the platform now owes the driver the whole payable
+                # (the remainder is the platform's to collect; review of #478).
                 from servers.driver.utils import settle_paid_by_platform
-                settle_paid_by_platform(trip, payment.amount_minor)
+                settle_paid_by_platform(trip, max(payment.amount_minor, _payable_minor(trip)))
         if remainder_to_charge_minor(trip) > 0:
             # Round 22: the hold did not cover the fare (waiting above the quote). Open until the
             # remainder is charged, so the usual unpaid flow (retry, "Pay now", booking block) has it.

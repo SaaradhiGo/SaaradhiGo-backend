@@ -71,6 +71,10 @@ class TestMarkets:
         assert 'inspection' not in required_vehicle_documents(driver)
         assert 'registration' in required_vehicle_documents(driver)
         assert 'inspection' not in missing_documents(driver.active_vehicle, driver)
+        # Registration and insurance are a legal floor: a market row cannot switch them off.
+        MarketRegulation.objects.filter(country='US', state_code='TX').update(driver_requirements={
+            'inspection': {'need': 'off'}, 'insurance': {'need': 'off'}, 'registration': {'need': 'off'}})
+        assert {'registration', 'insurance'} <= set(required_vehicle_documents(driver))
 
     def test_the_driver_sees_their_markets_items_states_and_languages(self, world):  # noqa: F811
         india = get(client_for(new_driver(world).user_id), 'requirements/')

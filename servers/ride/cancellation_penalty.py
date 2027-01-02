@@ -229,8 +229,9 @@ def due_lines(trip):
 
     from .models import CancellationPenalty
 
-    return [(f'Cancellation fee (trip {r.trip_id})', from_minor(r.amount_minor, r.currency))
-            for r in CancellationPenalty.objects.filter(
+    # Round 22 re-run: the trip's reference the rider knows (TV-270101-X776), never the row id.
+    return [(f'Cancellation fee (trip {r.trip.public_ref or f"#{r.trip_id}"})', from_minor(r.amount_minor, r.currency))
+            for r in CancellationPenalty.objects.select_related('trip').filter(
                 collected_on_trip=trip,
                 status__in=(CancellationPenalty.DUE, CancellationPenalty.COLLECTED))]
 

@@ -70,7 +70,12 @@ def test_the_us_fleet_driver_is_engaged_with_a_shift_and_reruns_cleanly(settings
     settings.ENVIRONMENT, settings.IS_PRODUCTION = 'qa', False
     monkeypatch.setenv('QA_US_FLEET_PASSWORD', 'qa-fleet-pass-r22')
     _run('qa_us_fleet_driver')
-    _run('qa_us_fleet_driver')  # idempotent
+    out = _run('qa_us_fleet_driver')  # idempotent
+    print('\nFLEET', out)
+    left = out.split('setup items still open: ')[1].splitlines()[0]
+    # No US tester in this database, so only its files (photo, licence, car papers) can be left open.
+    for done in ('Date of birth', 'Emergency contact', 'Background check', 'Current address'):
+        assert done not in left
     driver = Driver.objects.get(user_id__email='qa.usfleet1@saaradhigo.test')
     assert driver.user_id.check_password('qa-fleet-pass-r22')
     assert driver.user_id.email_verified_at is not None  # email sign-in needs a confirmed address

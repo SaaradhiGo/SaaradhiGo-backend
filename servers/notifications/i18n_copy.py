@@ -323,6 +323,10 @@ COPY = {
     'plan.name.platform': _t('Platform fee', 'प्लेटफ़ॉर्म शुल्क', 'ప్లాట్‌ఫారమ్ రుసుము', 'Cuota de plataforma'),
 
     # --- tolls and fees: the offer card (driver) and the receipt notes -----------------------------
+    # Round 22 re-run: the fee's name as the console names it ("Airport fee (BOI)").
+    'extra.label_airport': _t('Airport fee ({where})', 'एयरपोर्ट शुल्क ({where})', 'ఎయిర్‌పోర్ట్ రుసుము ({where})',
+                              'Tarifa de aeropuerto ({where})'),
+    'extra.label_airport_plain': _t('Airport fee', 'एयरपोर्ट शुल्क', 'ఎయిర్‌పోర్ట్ రుసుము', 'Tarifa de aeropuerto'),
     'extra.remit': _t(
         'Collected from the rider and paid by SaaradhiGo to {who}. You pay nothing.',
         'राइडर से लिया जाता है और SaaradhiGo {who} को भुगतान करता है। आपको कुछ नहीं देना।',

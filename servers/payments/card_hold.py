@@ -319,7 +319,10 @@ def _record_capture(trip_id, hold, amount, data, gateway):
         if payment.status != 'completed':  # recorded once: a later run only looks at what is left
             payment.gateway_payment_id = str(data.get('latest_charge') or hold.intent_id)
             payment.status = 'completed'
-            payment.save(update_fields=['gateway_payment_id', 'status'])
+            # Round 22 re-run: trip end already wrote this row at the FINAL fare (ride/utils.py).
+            # It records what the card actually gave, so waiting above the hold stays owed.
+            payment.amount_minor = amount
+            payment.save(update_fields=['gateway_payment_id', 'status', 'amount_minor'])
             hold.status = CardHold.CAPTURED
             hold.captured_minor = amount
             if data.get('payment_method'):

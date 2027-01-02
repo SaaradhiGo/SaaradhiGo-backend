@@ -148,8 +148,23 @@ def driver_country_code(driver):
 
 
 def required_vehicle_documents(driver):
-    """Document keys this driver's vehicle must have, for their country."""
-    return tuple(get_country(driver_country_code(driver)).vehicle_documents)
+    """Document keys this driver's vehicle must have, for their country, less those their market's
+    requirement row explicitly switches off (round 22: Idaho asks no state safety inspection, so the
+    setup never offered the upload while approval still demanded it, and no Boise driver could be
+    approved). A document no row names stays required."""
+    off = _switched_off_by_market(driver)
+    return tuple(k for k in get_country(driver_country_code(driver)).vehicle_documents if k not in off)
+
+
+def _switched_off_by_market(driver):
+    try:
+        from .requirements import OFF, for_driver
+
+        items = for_driver(driver)['items']
+    except Exception:  # noqa: BLE001 - never loosen the check on an error: keep every document
+        logger.exception('market requirements unreadable driver=%s', getattr(driver, 'pk', None))
+        return set()
+    return {key for key, item in items.items() if item.get('source') and item.get('need') == OFF}
 
 
 def required_driver_documents(driver):

@@ -225,3 +225,8 @@ def test_a_cancellation_fee_carried_to_a_card_trip_is_charged_as_the_second_char
     assert _completed(trip) == [1840, 475]
     assert unpaid.amount_due_minor(trip) == 0
     assert card_charges(trip)[1] == {'label': 'Second charge: cancellation fee', 'amount': '4.75'}
+    from servers.ride.receipts import receipt_invoice
+    inv = receipt_invoice(trip, total=Decimal('18.40'), gst_amount=Decimal('0'), currency='USD')
+    assert inv.get('market') == 'US'
+    assert [x['amount'] for x in inv['extras'] if x['code'] == 'cancellation_fee'] == ['4.75']
+    assert Decimal(inv['total_charged']) == Decimal('23.15')  # the charges listed under it add up to it

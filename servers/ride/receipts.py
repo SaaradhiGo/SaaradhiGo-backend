@@ -234,6 +234,10 @@ def us_receipt(trip, invoice):
     # Round 21: the waiting charge keeps its own line (it went into "Fare"); it is the driver's.
     waiting = [dict(x) for x in invoice.get('lines', []) if x.get('code') == 'waiting']
     fare -= sum((Decimal(x['amount']) for x in waiting), Decimal('0'))
+    # Round 22 (review): a cancellation fee carried from an earlier trip is charged with this one, so it
+    # is a line above "Total charged" and counts in it (it was listed below the total and left out).
+    dues = _us_due_extras(trip)
+    extras += dues
     return {**invoice,
             'title': 'Receipt',
             'lines': [{'code': 'fare', 'label': 'Fare', 'amount': str(fare)}] + waiting,
@@ -241,9 +245,19 @@ def us_receipt(trip, invoice):
             'tax_shown': tax != 0,
             'extras': extras,
             'tip': str(tip) if tip else None,
-            'total_charged': str(total + tip),
+            'total_charged': str(total + tip + sum((Decimal(x['amount']) for x in dues), Decimal('0'))),
             'charges': card_charges(trip),
             'market': 'US'}
+
+
+def _us_due_extras(trip):
+    try:
+        from servers.ride.cancellation_penalty import due_lines
+
+        return [{'code': 'cancellation_fee', 'label': label, 'amount': str(amount)} for label, amount in due_lines(trip)]
+    except Exception:  # noqa: BLE001 - a receipt must still render
+        logger.exception('cancellation fee lines for US receipt failed trip=%s', getattr(trip, 'pk', None))
+        return []
 
 
 def card_charges(trip):
@@ -265,11 +279,18 @@ def card_charges(trip):
         dues = dues_minor(trip)
     except Exception:  # noqa: BLE001
         dues = 0
-    why = ' and '.join(w for w, v in (('waiting', trip.waiting_minor), ('cancellation fee', dues)) if v)
-    second = f'Second charge: {why}' if why else 'Second charge'
     out = []
     for p in rows:
-        label = second if p.purpose == Payment.REMAINDER else 'Charged at trip end'
+        if p.purpose == Payment.REMAINDER:
+            # What the second charge covers: the carried fee is charged last, so a second charge no larger
+            # than the fee is the fee alone (review nit: do not name waiting the hold already covered).
+            if dues and p.amount_minor <= dues:
+                why = 'cancellation fee'
+            else:
+                why = ' and '.join(w for w, v in (('waiting', trip.waiting_minor), ('cancellation fee', dues)) if v)
+            label = f'Second charge: {why}' if why else 'Second charge'
+        else:
+            label = 'Charged at trip end'
         out.append({'label': label, 'amount': str(from_minor(p.amount_minor, p.currency or trip.currency))})
     return out
 
@@ -591,7 +612,7 @@ def _render_receipt_html(trip, rider, receipt_number, gst_rate, gst_amount,
     if us and invoice.get('tip'):
         fare_rows.append(row('Tip (100% to your driver)', invoice['tip']))
     after_rows = [{'label': x['label'], 'amount': format_money(Decimal(x['amount']), currency)}
-                  for x in invoice.get('charges') or []] + _due_rows(trip, currency)
+                  for x in invoice.get('charges') or []] + ([] if us else _due_rows(trip, currency))
     for label, discount, charged in promo_lines(trip):
         after_rows += [{'label': label, 'amount': f'-{format_money(discount, currency)}'},
                        {'label': 'Amount charged', 'amount': format_money(charged, currency), 'bold': True}]
@@ -727,7 +748,7 @@ def _build_receipt_pdf(receipt, reader='rider') -> Optional[bytes]:
         (['Total charged', _m(invoice['total_charged'])] if invoice.get('market') == 'US'
          else ['Total fare', format_money(receipt.total_fare, _currency, with_symbol=False)]),
         *[[f"  {x['label']}", _m(x['amount'])] for x in invoice.get('charges') or []],
-        *_due_rows_pdf(trip, _currency),
+        *([] if invoice.get('market') == 'US' else _due_rows_pdf(trip, _currency)),  # US: a line above the total
         *[row for label, discount, charged in promo_lines(trip) for row in (
             [label, '-' + format_money(discount, _currency, with_symbol=False)],
             ['Amount charged', format_money(charged, _currency, with_symbol=False)])],

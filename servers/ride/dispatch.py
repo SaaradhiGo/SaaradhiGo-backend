@@ -418,13 +418,15 @@ def _offer_money(trip):
 
 
 def _driver_languages(driver_ids):
-    """{driver_id: language} for the offer's server-written words, in one query."""
+    """{driver_id as str: language} for the offer's server-written words, in one query. Keyed by the
+    string id because the candidates come from the geo index as strings ("237"): keyed by int, every
+    lookup missed and every offer's toll and fee words went out in English (round 22 final check)."""
     from servers.driver.models import Driver
     from servers.notifications.i18n_copy import language_for
 
     rows = Driver.objects.filter(id__in=driver_ids).values_list(
         'id', 'user_id__phone_number', 'user_id__preference__preferred_language')
-    return {pk: language_for(phone, preferred) for pk, phone, preferred in rows}
+    return {str(pk): language_for(phone, preferred) for pk, phone, preferred in rows}
 
 
 def _in_language(payload, lang):
@@ -680,7 +682,7 @@ def execute_wave(trip_id, wave_index, epoch, radii):
             languages = _driver_languages(candidates) if payload.get('trip_extras') else {}
             for driver_id in candidates:
                 try:
-                    group_send(f'driver_{driver_id}', {**_in_language(payload, languages.get(driver_id, 'en')),
+                    group_send(f'driver_{driver_id}', {**_in_language(payload, languages.get(str(driver_id), 'en')),
                                                        **_pickup_fields(distances.get(driver_id)),
                                                        **_fee_fields(trip, driver_id)})
                     delivered += 1

@@ -201,3 +201,32 @@ def test_a_refund_above_the_fare_charge_is_split_across_both_charges(world):  # 
             mock.patch.object(gateway_refunds, '_reissue_on_commit'):
         assert gateway_refunds.send(later.id) == 'sent'
     assert [c.kwargs['amount_minor'] for c in gw.create_refund.call_args_list] == [100]
+
+
+@FAKE
+def test_a_cancellation_fee_carried_to_a_card_trip_is_charged_as_the_second_charge(world):  # noqa: F811
+    """Round 22 phone find (TV-270101-MU3A): a $4.75 fee from an earlier cancel rode on the next card trip;
+    the card paid only the hold and the trip was marked paid. The fee is now the second charge."""
+    from servers.ride.models import CancellationPenalty
+    from test_unpaid_blocks_booking_1217 import _trip
+
+    earlier = _trip(world)
+    trip = _us_trip(world)
+    Trip.objects.filter(pk=trip.pk).update(final_fare_minor=1840)
+    CancellationPenalty.objects.create(trip=earlier, party=CancellationPenalty.RIDER, rider=world['rider'],
+                                       driver=earlier.driver_id, currency='USD', amount_minor=475,
+                                       percent=Decimal('100'), cap_minor=475, fare_minor=1840,
+                                       status=CancellationPenalty.DUE, collected_on_trip=trip)
+    trip.refresh_from_db()
+    assert unpaid.amount_due_minor(trip) == 1840 + 475
+    assert capture_for_trip(trip.id) == 'charged'
+    trip.refresh_from_db()
+    assert trip.payment_status == 'completed'
+    assert _completed(trip) == [1840, 475]
+    assert unpaid.amount_due_minor(trip) == 0
+    assert card_charges(trip)[1] == {'label': 'Second charge: cancellation fee', 'amount': '4.75'}
+    from servers.ride.receipts import receipt_invoice
+    inv = receipt_invoice(trip, total=Decimal('18.40'), gst_amount=Decimal('0'), currency='USD')
+    assert inv.get('market') == 'US'
+    assert [x['amount'] for x in inv['extras'] if x['code'] == 'cancellation_fee'] == ['4.75']
+    assert Decimal(inv['total_charged']) == Decimal('23.15')  # the charges listed under it add up to it

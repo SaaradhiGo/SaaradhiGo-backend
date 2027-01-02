@@ -188,6 +188,9 @@ class TripDetailSerializer(TripListSerializer):
     # say what the rider is charged: the cash a driver collects on a cash trip is `rider_payable`.
     promo_discount = serializers.SerializerMethodField()
     rider_payable = serializers.SerializerMethodField()
+    # Round 22 re-run: a cancellation fee from an earlier trip that this trip carries, so the rider's
+    # receipt can name the difference from the quote instead of "the reason is not available yet".
+    carried_cancellation_fee = serializers.SerializerMethodField()
     # The driver card on the rider's "driver arriving" screen (2026-11-06). Only the trip's own
     # rider (or its driver) gets them; anyone else sees None.
     driver_photo_url = serializers.SerializerMethodField()
@@ -278,7 +281,7 @@ class TripDetailSerializer(TripListSerializer):
     class Meta(TripListSerializer.Meta):
         fields = TripListSerializer.Meta.fields + [
             'accepted_at', 'started_at',
-            'fare_breakdown', 'ratings', 'otp', 'promo_discount', 'rider_payable',
+            'fare_breakdown', 'ratings', 'otp', 'promo_discount', 'rider_payable', 'carried_cancellation_fee',
             # The apps draw this instead of buying a route per location ping (Maps M1).
             'planned_route_polyline',
             'driver_photo_url', 'driver_total_trips', 'driver_earning',
@@ -385,6 +388,13 @@ class TripDetailSerializer(TripListSerializer):
 
         minor = rider_promos.discount_minor(obj)
         return str(rider_promos.dec(minor, obj.currency)) if minor else None
+
+    def get_carried_cancellation_fee(self, obj):
+        from base.money import from_minor
+        from servers.ride.cancellation_penalty import dues_minor
+
+        minor = dues_minor(obj)
+        return str(from_minor(minor, obj.currency)) if minor else None
 
     def get_rider_payable(self, obj):
         # What the rider pays, which is the cash a driver collects: sent when it differs from the

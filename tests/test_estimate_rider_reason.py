@@ -71,3 +71,15 @@ def test_the_demand_words_follow_the_account_language():
     assert localize('Higher demand', 'te') == 'ఎక్కువ డిమాండ్'
     assert localize('Lower demand', 'hi') == 'कम मांग'
     assert localize('Higher demand near Hyderabad', 'en') == 'Higher demand near Hyderabad'
+
+
+def test_the_airport_fee_name_and_note_follow_the_driver_language():
+    """Round 22 re-run (TV-270101-TC7E): "Airport fee (BOI)" stayed English on a Spanish offer."""
+    from servers.ride import dispatch
+
+    line = {'label': 'Airport fee (BOI)', 'amount': '3.00', 'you_pay': False,
+            'words': 'Collected from the rider and paid by SaaradhiGo to Boise Airport. You pay nothing.'}
+    out = dispatch._in_language({'trip_extras': [line]}, 'es')['trip_extras'][0]
+    assert out['label'] == 'Tarifa de aeropuerto (BOI)'
+    assert out['words'].startswith('Se cobra al pasajero')
+    assert dispatch._in_language({'trip_extras': [line]}, 'en')['trip_extras'][0]['label'] == 'Airport fee (BOI)'

@@ -174,7 +174,9 @@ class TestTheNextBooking:
         nxt = make_trip(market.hyd, market.rider, market.driver, fare='200')
         cp.attach_to_trip(nxt)
         rows = _due_rows_pdf(nxt, 'INR')
-        assert rows[0][0] == f'Cancellation fee (trip {old.id})' and rows[0][1] == '+₹44'
+        old.refresh_from_db()
+        assert rows[0][0] == f'Cancellation fee (trip {old.public_ref or f"#{old.id}"})' and rows[0][1] == '+₹44'
+        assert f'(trip {old.id})' not in rows[0][0] or not old.public_ref  # the reference, never the row id
         assert rows[-1] == ['Amount charged', '₹244']
 
 

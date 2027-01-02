@@ -69,8 +69,16 @@ def test_the_us_fleet_driver_is_engaged_with_a_shift_and_reruns_cleanly(settings
     from servers.fleet.models import DriverEngagement, FleetOwner, Shift
     settings.ENVIRONMENT, settings.IS_PRODUCTION = 'qa', False
     monkeypatch.setenv('QA_US_FLEET_PASSWORD', 'qa-fleet-pass-r22')
+    # No object storage in tests: the placeholder upload just names the file.
+    from servers.fleet.management.commands import qa_us_fleet_driver as cmd
+    monkeypatch.setattr(cmd, '_placeholder', lambda obj, field, name: getattr(obj, field) or setattr(
+        obj, field, f'qa/{name}-{field}.png'))
     _run('qa_us_fleet_driver')
-    _run('qa_us_fleet_driver')  # idempotent
+    out = _run('qa_us_fleet_driver')  # idempotent
+    print('\nFLEET', out)
+    left = out.split('setup items still open: ')[1].splitlines()[0]
+    # Placeholders fill every item; the assigned car clears when the driver starts the shift.
+    assert left == 'Assigned car', left
     driver = Driver.objects.get(user_id__email='qa.usfleet1@saaradhigo.test')
     assert driver.user_id.check_password('qa-fleet-pass-r22')
     assert driver.user_id.email_verified_at is not None  # email sign-in needs a confirmed address

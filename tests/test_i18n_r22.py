@@ -174,7 +174,7 @@ def test_offer_words_and_receipt_notes():
     words = 'Collected from the rider and paid by SaaradhiGo to the airport. You pay nothing.'
     line = {'label': 'Airport fee', 'amount': '250.00', 'you_pay': False, 'words': words}
     out = dispatch._in_language({'trip_extras': [line]}, 'hi')['trip_extras'][0]
-    assert 'एयरपोर्ट' in out['words'] and out['label'] == 'Airport fee' and out['amount'] == '250.00'
+    assert 'एयरपोर्ट' in out['words'] and out['label'] == 'एयरपोर्ट शुल्क' and out['amount'] == '250.00'
     assert dispatch._in_language({'trip_extras': [line]}, 'en')['trip_extras'][0]['words'] == words
     invoice = {'on_behalf_title': 'Collected on behalf of others',
                'extras': [{'note': 'Collected on behalf of GMR. SaaradhiGo pays it.', 'amount': '1'}]}

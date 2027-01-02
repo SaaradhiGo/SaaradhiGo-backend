@@ -19,7 +19,7 @@ def test_a_spanish_rider_reads_the_receipt_labels_in_spanish_and_the_amounts_are
     out = in_language(_invoice(), 'es')
     assert out['title'] == 'Recibo'
     assert [x['label'] for x in out['lines']] == ['Tarifa', 'Espera (4 min después de 2 min gratis)']
-    assert [x['label'] for x in out['extras']] == ['Tarifa de reserva', 'Airport fee (BOI)', 'Cargo por cancelación (viaje 1590)']
+    assert [x['label'] for x in out['extras']] == ['Tarifa de reserva', 'Tarifa de aeropuerto (BOI)', 'Cargo por cancelación (viaje 1590)']
     assert [x['label'] for x in out['charges']] == ['Cobrado al final del viaje', 'Segundo cargo: cargo por cancelación']
     assert [x['amount'] for x in out['lines'] + out['extras']] == ['18.40', '1.60', '2.00', '3.00', '4.75']
     assert [x['code'] for x in out['extras']] == ['per_trip_fee', 'trip_extra', 'cancellation_fee']

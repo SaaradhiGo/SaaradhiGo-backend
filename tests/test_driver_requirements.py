@@ -59,6 +59,23 @@ class TestMarkets:
         assert req.resolve('US', 'TX')['items']['registration']['need'] == 'required'
         assert req.resolve('US', 'CA')['items']['inspection']['need'] == 'required'
 
+    def test_approval_does_not_demand_what_the_market_switched_off(self, world):  # noqa: F811
+        """Round 22 re-run (driver 247, Boise): Idaho's row has no safety inspection, so setup never
+        offered the upload, yet approval answered "Missing: Safety inspection" for ever."""
+        from servers.driver.compliance import missing_documents, required_vehicle_documents
+
+        driver = new_driver(world, calling='1', node='US-TX-AUS')
+        assert 'inspection' in required_vehicle_documents(driver)  # no state row: the country's list
+        MarketRegulation.objects.create(country='US', state_code='TX', driver_requirements={
+            'inspection': {'need': 'off', 'blocks_online': False}})
+        assert 'inspection' not in required_vehicle_documents(driver)
+        assert 'registration' in required_vehicle_documents(driver)
+        assert 'inspection' not in missing_documents(driver.active_vehicle, driver)
+        # Registration and insurance are a legal floor: a market row cannot switch them off.
+        MarketRegulation.objects.filter(country='US', state_code='TX').update(driver_requirements={
+            'inspection': {'need': 'off'}, 'insurance': {'need': 'off'}, 'registration': {'need': 'off'}})
+        assert {'registration', 'insurance'} <= set(required_vehicle_documents(driver))
+
     def test_the_driver_sees_their_markets_items_states_and_languages(self, world):  # noqa: F811
         india = get(client_for(new_driver(world).user_id), 'requirements/')
         assert india['config']['languages'] == ['en', 'te', 'hi']

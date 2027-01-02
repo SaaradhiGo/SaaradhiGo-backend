@@ -113,3 +113,58 @@ class Command(BaseCommand):
                                            planned_start=now - timedelta(minutes=5),
                                            planned_end=now + timedelta(hours=8))
         self.stdout.write(f'qa_us_fleet_driver: engagement {engagement.id}, shift {open_shift.id} ({open_shift.status})')
+        _complete_setup(self, driver, car)
+
+
+DRIVER_FILES = ('license_doc', 'license_doc_back')
+CAR_FILES = ('vehicle_pic', 'photo_back', 'photo_left', 'photo_right', 'photo_interior',
+             'rc_doc', 'insurance_doc', 'inspection_doc')
+#: A 1x1 grey PNG: every file this test driver needs is a placeholder, never another person's
+#: licence or face (review of #478).
+PLACEHOLDER_PNG = bytes.fromhex(
+    '89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+    '1f15c4890000000d49444154789c63f8cfc0f01f0005000201e0e3b3ea0000000049454e44ae426082')
+
+
+def _placeholder(obj, field, name):
+    from django.core.files.base import ContentFile
+
+    if not getattr(obj, field):
+        getattr(obj, field).save(f'qa-{name}-{field}.png', ContentFile(PLACEHOLDER_PNG), save=False)
+
+
+def _complete_setup(cmd, driver, car):
+    """Round 22 re-run: the driver had 2 of 11 setup items, so the location socket refused it and no
+    offer could reach it. Every item is filled with QA placeholders (a placeholder image, a public
+    Boise place, a 555 number). Only what is empty is filled; prints the labels still open, never
+    values."""
+    from datetime import date
+
+    from servers.driver.models import DriverAddress, DriverEmergencyContact
+    from servers.driver.requirements import blocking_unmet
+
+    user, now = driver.user_id, timezone.now()
+    _placeholder(user, 'avatar', 'usfleet1')
+    user.dob = user.dob or date(1990, 1, 1)
+    user.save(update_fields=['avatar', 'dob'])
+    for field in DRIVER_FILES:
+        _placeholder(driver, field, 'usfleet1')
+    driver.license_number = driver.license_number or 'QA-FLEET-0001'
+    driver.license_expiry = driver.license_expiry or timezone.localdate() + timedelta(days=730)
+    driver.background_check_status = 'clear'
+    driver.background_disclosure_at = driver.background_disclosure_at or now
+    driver.background_consent_at = driver.background_consent_at or now
+    driver.accessibility_ack_at = driver.accessibility_ack_at or now
+    driver.save()
+    for kind in ('current', 'permanent'):
+        DriverAddress.objects.get_or_create(driver=driver, kind=kind, defaults={
+            'line1': '3201 W Airport Way (QA placeholder)', 'city': 'Boise', 'state_code': 'ID',
+            'postal_code': '83705', 'country': 'US'})
+    DriverEmergencyContact.objects.get_or_create(driver=driver, position=1, defaults={
+        'name': 'QA Contact', 'relationship': 'friend', 'phone_number': '+12085550100'})
+    for field in CAR_FILES:
+        _placeholder(car, field, 'r22f0001')
+    car.doors = car.doors or 4
+    car.save()
+    left = blocking_unmet(driver, online=True)
+    cmd.stdout.write(f'qa_us_fleet_driver: setup items still open: {", ".join(left) if left else "none"}')

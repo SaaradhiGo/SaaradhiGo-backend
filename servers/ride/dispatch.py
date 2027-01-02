@@ -433,7 +433,8 @@ def _in_language(payload, lang):
         return payload
     from servers.notifications.i18n_copy import localize
 
-    return {**payload, 'trip_extras': [{**x, 'words': localize(x['words'], lang)} for x in payload['trip_extras']]}
+    return {**payload, 'trip_extras': [{**x, **({'label': localize(x['label'], lang)} if 'label' in x else {}), 'words': localize(x['words'], lang)}
+                                       for x in payload['trip_extras']]}
 
 
 def offer_extras(trip):

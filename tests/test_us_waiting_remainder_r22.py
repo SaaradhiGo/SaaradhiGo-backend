@@ -230,3 +230,42 @@ def test_a_cancellation_fee_carried_to_a_card_trip_is_charged_as_the_second_char
     assert inv.get('market') == 'US'
     assert [x['amount'] for x in inv['extras'] if x['code'] == 'cancellation_fee'] == ['4.75']
     assert Decimal(inv['total_charged']) == Decimal('23.15')  # the charges listed under it add up to it
+
+
+@FAKE
+def test_the_trip_end_pending_row_is_recorded_at_the_captured_amount(world):  # noqa: F811
+    """Round 22 re-run (TV-270101-TN4N): trip end writes a pending row for the FINAL fare under the
+    hold's intent id (ride/utils.py). The capture reused that row and kept its amount, so $29.04
+    captured was recorded as $30.24 and the waiting was never charged."""
+    trip = _with_waiting(_us_trip(world))
+    hold = CardHold.objects.get(trip=trip)
+    Payment.objects.create(trip_id=trip, user_id=trip.user_id, amount_minor=2000, method='online',
+                           status='pending', payment_gateway='fake', gateway_order_id=hold.intent_id)
+    assert capture_for_trip(trip.id) == 'charged'
+    trip.refresh_from_db()
+    assert trip.payment_status == 'completed'
+    assert _completed(trip) == [1840, 160]
+    assert unpaid.amount_due_minor(trip) == 0
+    assert card_charges(trip) == [{'label': 'Charged at trip end', 'amount': '18.40'},
+                                  {'label': 'Second charge: waiting', 'amount': '1.60'}]
+
+
+@FAKE
+def test_the_carried_fee_is_named_by_trip_reference_and_sent_to_the_rider_app(world):  # noqa: F811
+    """Round 22 re-run: the receipt said "Cancellation fee (trip 1592)" (the row id) and the app said
+    "the reason is not available yet" for the $4.75 difference."""
+    from servers.ride.cancellation_penalty import due_lines
+    from servers.ride.models import CancellationPenalty
+    from servers.ride.serializers import TripDetailSerializer
+    from test_unpaid_blocks_booking_1217 import _trip
+
+    earlier = _trip(world)
+    Trip.objects.filter(pk=earlier.pk).update(public_ref='TV-270101-X776')
+    trip = _us_trip(world)
+    CancellationPenalty.objects.create(trip=earlier, party=CancellationPenalty.RIDER, rider=world['rider'],
+                                       driver=earlier.driver_id, currency='USD', amount_minor=475,
+                                       percent=Decimal('100'), cap_minor=475, fare_minor=1840,
+                                       status=CancellationPenalty.DUE, collected_on_trip=trip)
+    assert [label for label, _ in due_lines(trip)] == ['Cancellation fee (trip TV-270101-X776)']
+    assert TripDetailSerializer(trip).data['carried_cancellation_fee'] == '4.75'
+    assert TripDetailSerializer(earlier).data['carried_cancellation_fee'] is None

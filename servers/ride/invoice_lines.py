@@ -207,13 +207,25 @@ def from_receipt(trip, receipt, fare_pricing, tax_percent, tax_label):
 
 
 def in_language(invoice, lang):
-    """The invoice with its on-behalf-of notes in `lang`; amounts, codes and labels untouched."""
+    """The invoice in `lang`: its title, line, extra and charge labels and on-behalf-of notes (round 22:
+    labels too). Amounts and codes untouched; a label the catalogue does not know (a trip charge named
+    in the console, e.g. "Airport fee (BOI)") stays as written."""
     from servers.notifications.i18n_copy import localize
 
-    if not invoice or lang == 'en' or 'on_behalf_title' not in invoice:
+    if not invoice or lang == 'en':
         return invoice
-    return {**invoice, 'on_behalf_title': localize(invoice['on_behalf_title'], lang),
-            'extras': [{**x, 'note': localize(x['note'], lang)} if x.get('note') else x for x in invoice['extras']]}
+
+    def labelled(rows):
+        return [{**x, 'label': localize(x.get('label'), lang),
+                 **({'note': localize(x['note'], lang)} if x.get('note') else {})} for x in rows or []]
+
+    out = {**invoice, 'title': localize(invoice.get('title'), lang),
+           'lines': labelled(invoice.get('lines')), 'extras': labelled(invoice.get('extras'))}
+    if invoice.get('charges'):
+        out['charges'] = labelled(invoice['charges'])
+    if 'on_behalf_title' in invoice:
+        out['on_behalf_title'] = localize(invoice['on_behalf_title'], lang)
+    return out
 
 
 def _note(line):

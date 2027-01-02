@@ -11,9 +11,10 @@ ADD, FINISH, FIX, VERIFYING, ACTIVATION, HELD, READY = (
 ACTIONS = {ADD: 'Set up payouts', FINISH: 'Finish payout setup', FIX: 'Fix payout details'}
 
 
-def _line(step, method, held_until):
+def _line(step, method, held_until, country='IN'):
     return {
-        ADD: 'Add a bank account or UPI ID to get paid.',
+        # Round 22: US payouts go to a bank account through Stripe; UPI is India only.
+        ADD: 'Add a bank account to get paid.' if country == 'US' else 'Add a bank account or UPI ID to get paid.',
         FINISH: 'Finish your Stripe setup to get paid.',
         FIX: f'{method}: we could not verify it. Check the details.',
         # Round 19: plain sentences; the app's home banner, payout screen and notices all show these.
@@ -65,5 +66,5 @@ def setup(driver, country, lang='en'):
             step = VERIFYING if bank is not None or contact is not None or upi else ADD
     if step == READY and hold:
         step = HELD
-    return {'step': step, 'method': method, 'line': localize(_line(step, method, hold), lang),
+    return {'step': step, 'method': method, 'line': localize(_line(step, method, hold, country), lang),
             'action': localize(ACTIONS.get(step), lang), 'held_until': hold.isoformat() if hold else None}

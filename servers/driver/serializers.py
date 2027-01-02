@@ -171,6 +171,9 @@ class VehicleCreateSerializer(serializers.Serializer):
     permit_expiry = serializers.DateField(required=False,allow_null=True)
     fitness_expiry = serializers.DateField(required=False,allow_null=True)
     puc_expiry = serializers.DateField(required=False,allow_null=True)
+    # Round 22 (US driver app): kept at creation; they were dropped and the app had to PATCH them after.
+    registration_expiry = serializers.DateField(required=False, allow_null=True)
+    doors = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=9)
     vehicle_pic = S3UploadKeyField(kind="vehicle_pic",required=False,allow_null=True)
 
     def validate_vehicle_type(self, value):

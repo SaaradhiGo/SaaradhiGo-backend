@@ -371,10 +371,35 @@ COPY = {
         'Collected on behalf of others', 'दूसरों की ओर से लिया गया', 'ఇతరుల తరఫున వసూలు చేసినవి',
         'Cobrado en nombre de terceros'),
 
+    # --- receipt labels the rider app shows (round 22: a Spanish rider saw them in English) -----------
+    'invoice.receipt': _t('Receipt', 'रसीद', 'రసీదు', 'Recibo'),
+    'invoice.tax_invoice': _t('Tax invoice', 'कर चालान', 'పన్ను ఇన్వాయిస్', 'Factura fiscal'),
+    'invoice.fare': _t('Fare', 'किराया', 'ఛార్జీ', 'Tarifa'),
+    'invoice.booking_fee': _t('Booking fee', 'बुकिंग शुल्क', 'బుకింగ్ ఫీజు', 'Tarifa de reserva'),
+    'invoice.base_fare': _t('Base fare', 'मूल किराया', 'మూల ఛార్జీ', 'Tarifa base'),
+    'invoice.distance_time': _t('Distance and time', 'दूरी और समय', 'దూరం మరియు సమయం', 'Distancia y tiempo'),
+    'invoice.waiting_free': _t('Waiting ({minutes} min after {free} free)', 'प्रतीक्षा ({free} मुफ़्त के बाद {minutes} मिनट)',
+                               'వేచి ఉండటం ({free} ఉచితం తర్వాత {minutes} నిమి)', 'Espera ({minutes} min después de {free} gratis)'),
+    'invoice.waiting': _t('Waiting ({minutes} min)', 'प्रतीक्षा ({minutes} मिनट)', 'వేచి ఉండటం ({minutes} నిమి)',
+                          'Espera ({minutes} min)'),
+    'invoice.charged_at_end': _t('Charged at trip end', 'यात्रा के अंत में लिया गया', 'ప్రయాణం చివర వసూలు చేశాం',
+                                 'Cobrado al final del viaje'),
+    'invoice.second_waiting': _t('Second charge: waiting', 'दूसरा शुल्क: प्रतीक्षा', 'రెండో ఛార్జ్: వేచి ఉండటం',
+                                 'Segundo cargo: espera'),
+    'invoice.second_fee': _t('Second charge: cancellation fee', 'दूसरा शुल्क: रद्द करने का शुल्क',
+                             'రెండో ఛార్జ్: రద్దు ఫీజు', 'Segundo cargo: cargo por cancelación'),
+    'invoice.second_both': _t('Second charge: waiting and cancellation fee', 'दूसरा शुल्क: प्रतीक्षा और रद्द करने का शुल्क',
+                              'రెండో ఛార్జ్: వేచి ఉండటం మరియు రద్దు ఫీజు', 'Segundo cargo: espera y cargo por cancelación'),
+    'invoice.cancel_fee': _t('Cancellation fee (trip {trip})', 'रद्द करने का शुल्क (यात्रा {trip})',
+                             'రద్దు ఫీజు (ప్రయాణం {trip})', 'Cargo por cancelación (viaje {trip})'),
+
     # --- payout setup line and buttons, toll claim status ------------------------------------------
     'payout.add': _t(
         'Add a bank account or UPI ID to get paid.', 'भुगतान पाने के लिए बैंक खाता या UPI ID जोड़ें।',
         'చెల్లింపు పొందడానికి బ్యాంక్ ఖాతా లేదా UPI ID చేర్చండి.', 'Añade una cuenta bancaria o UPI ID para cobrar.'),
+    'payout.add_us': _t(
+        'Add a bank account to get paid.', 'भुगतान पाने के लिए बैंक खाता जोड़ें।',
+        'చెల్లింపు పొందడానికి బ్యాంక్ ఖాతా చేర్చండి.', 'Añade una cuenta bancaria para cobrar.'),
     'payout.finish': _t(
         'Finish your Stripe setup to get paid.', 'भुगतान पाने के लिए अपना Stripe सेटअप पूरा करें।',
         'చెల్లింపు పొందడానికి మీ Stripe సెటప్ పూర్తి చేయండి.', 'Termina tu configuración de Stripe para cobrar.'),
@@ -585,7 +610,7 @@ for (_key, _channel), _words in _TEMPLATE_WORDS.items():
         COPY[f'tpl.{_key}.{_channel}.{_field}'] = _t(seed_data.COPY[(_key, _channel)][_field], _hi, _te, _es)
 
 #: Families whose stored or already-built English `localize` may recognise and translate.
-_MATCHABLE = ('value.', 'fee.', 'note.', 'extra.', 'payout.', 'claim.', 'reason.')
+_MATCHABLE = ('value.', 'fee.', 'note.', 'extra.', 'payout.', 'claim.', 'reason.', 'invoice.')
 _FIELD = re.compile(r'\{(\w+)\}')
 
 

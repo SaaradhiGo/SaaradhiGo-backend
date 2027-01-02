@@ -248,7 +248,10 @@ class TripDetailSerializer(TripListSerializer):
             'breakdown': in_language(receipt_invoice(obj, total=receipt.total_fare, gst_amount=receipt.gst_amount,
                                                      currency=receipt.currency), language_of(user)),
         }
-        out['title'] = out['breakdown']['title']        # 'Receipt' while GST is off (13 Nov)
+        out['title'] = out['breakdown']['title']        # 'Receipt' while GST is off (13 Nov); in the rider's language
+        # Round 22: the title is now translated, so clients branch on this code, never on the words.
+        b = out['breakdown']
+        out['kind'] = 'receipt' if b.get('market') == 'US' or not b.get('tax_shown', True) else 'tax_invoice'
         return out
 
     def get_search_expires_at(self, obj):

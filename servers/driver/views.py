@@ -1076,6 +1076,8 @@ def create_vehicle(request):
             permit_expiry=data.get('permit_expiry'),
             fitness_expiry=data.get('fitness_expiry'),
             puc_expiry=data.get('puc_expiry'),
+            registration_expiry=data.get('registration_expiry'),
+            doors=data.get('doors'),
             vehicle_pic=data.get('vehicle_pic'),
         )
         from .vehicle_rules import VehicleProblem, apply_identity

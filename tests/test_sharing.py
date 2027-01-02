@@ -352,7 +352,7 @@ def test_every_dlt_template_keeps_to_two_short_variables():
 def test_off_the_india_stack_every_contact_gets_the_full_link(rider, auth_client_driver, settings):
     """QA or the US stack: the fixed .in link would point at another database, so send our own URL."""
     settings.PLATFORM_BRAND_NAME = 'SaaradhiGo'
-    settings.TRIP_SHARE_BASE_URL = 'https://qa.saaradhigo.com'
+    settings.TRIP_SHARE_BASE_URL = 'https://www.qa.saaradhigo.com'
     client, user = rider
     _add(client, 'Ravi', '9876543210')
     TrustedContact.objects.create(rider=user, name='Sam', phone='+12085550123')   # not via the API: market rule
@@ -361,7 +361,7 @@ def test_off_the_india_stack_every_contact_gets_the_full_link(rider, auth_client
         assert services.on_sos(trip, user) == 2
     token = TripShare.objects.get(trip=trip).token
     templates = [c.kwargs['template'] for c in send.call_args_list]
-    assert templates == [('sos_contact', {'name': 'Asha', 'url': f'https://qa.saaradhigo.com/t/{token}'})] * 2
+    assert templates == [('sos_contact', {'name': 'Asha', 'url': f'https://www.qa.saaradhigo.com/t/{token}'})] * 2
 
 
 def test_india_stack_sends_each_contact_its_own_variant(rider, auth_client_driver, settings):

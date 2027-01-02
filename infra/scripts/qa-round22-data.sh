@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Round 22 QA test data, for .github/workflows/qa-ops.yml. Runs one of four QA-only commands on the QA
 # server and prints only their own lines (ids, classes, dates, counts).
-#   usage: qa-round22-data.sh <region> tester_vehicle <IN|US> <class>
+#   usage: qa-round22-data.sh <region> tester_vehicle <IN|US> <class>[@<driver id>]
 #          qa-round22-data.sh <region> tester_doc_expiry <IN|US> <days | YYYY-MM-DD to restore>
 #          qa-round22-data.sh <region> email_rider_unverified - <qa.*@saaradhigo.test rider>
 #          qa-round22-data.sh <region> us_fleet_driver
@@ -10,17 +10,22 @@
 set -euo pipefail
 REGION="$1"; WHAT="$2"; COUNTRY="${3:-}"; VALUE="${4:-}"
 PREFIX=/saaradhigo/qa/backend
+# value@<driver id> picks one tester when more than one matches (e.g. bike@236).
+DRIVER_ARG=""
+if [[ "$VALUE" =~ ^([A-Za-z0-9-]+)@([0-9]{1,9})$ && "$WHAT" != email_rider_unverified ]]; then
+  VALUE="${BASH_REMATCH[1]}"; DRIVER_ARG="--driver-id ${BASH_REMATCH[2]}"
+fi
 case "$WHAT" in
   tester_vehicle)
     [[ "$COUNTRY" =~ ^(IN|US)$ && "$VALUE" =~ ^(auto|bike|mini|sedan|suv|standard|xl)$ ]] \
       || { echo "::error::country IN|US and class auto|bike|mini|sedan|suv|standard|xl"; exit 1; }
-    name=qa_tester_vehicle; run="python manage.py qa_tester_vehicle --country $COUNTRY --vehicle-class $VALUE" ;;
+    name=qa_tester_vehicle; run="python manage.py qa_tester_vehicle --country $COUNTRY --vehicle-class $VALUE $DRIVER_ARG" ;;
   tester_doc_expiry)
     [[ "$COUNTRY" =~ ^(IN|US)$ ]] || { echo "::error::country IN|US"; exit 1; }
     if [[ "$VALUE" =~ ^[0-9]{1,2}$ ]]; then arg="--days $VALUE"
     elif [[ "$VALUE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then arg="--restore $VALUE"
     else echo "::error::days (1-60) or YYYY-MM-DD"; exit 1; fi
-    name=qa_tester_doc_expiry; run="python manage.py qa_tester_doc_expiry --country $COUNTRY $arg" ;;
+    name=qa_tester_doc_expiry; run="python manage.py qa_tester_doc_expiry --country $COUNTRY $arg $DRIVER_ARG" ;;
   email_rider_unverified)
     [[ "$VALUE" =~ ^qa\.[a-z0-9.-]+@saaradhigo\.test$ ]] || { echo "::error::a qa.*@saaradhigo.test rider"; exit 1; }
     name=qa_email_rider_unverified; run="python manage.py qa_email_rider_unverified --email $VALUE" ;;

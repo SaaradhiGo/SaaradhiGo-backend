@@ -53,6 +53,15 @@ TEMPLATES = {t.kind: t for t in (
     SmsTemplate('sos_emergency', 'SaaradhiGo SOS: {name} has raised an SOS. Please call them. SOS#{sos_id}.',
                 'service', 'SOS alert to the emergency contact on the account',
                 {'name': 'Asha', 'sos_id': '1042'}),
+    # Round 23 (owner): a rider booking for someone else; the passenger learns who is coming.
+    SmsTemplate('passenger_ride', 'A SaaradhiGo ride was booked for you. {driver} is coming in {vehicle}.',
+                'service', 'Telling the person riding (booked by someone else) who is coming',
+                {'driver': 'Suresh', 'vehicle': 'White Camry 7ABC123'}),
+    # India (DLT): at most two variables of 30 characters; the plate is inside {vehicle}.
+    SmsTemplate('passenger_ride_in', 'A SaaradhiGo ride was booked for you. Your driver {driver} is coming in '
+                '{vehicle}.',
+                'service', 'Telling the person riding in India (booked by someone else) who is coming',
+                {'driver': 'Suresh', 'vehicle': 'White Dzire TS09AB1234'}),
     SmsTemplate('oncall_page', 'SaaradhiGo SOS {ref} has not been acknowledged. Open the console now.',
                 'service', 'SOS escalation to on-call staff when a call cannot be placed',
                 {'ref': 'SOS-1042'}),

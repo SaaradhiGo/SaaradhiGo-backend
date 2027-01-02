@@ -2465,6 +2465,11 @@ class TripStatusConsumer(LocationBroadcastMixin, AsyncWebsocketConsumer):
                 *ride_copy('driver_accepted_push', trip.user_id),
                 {"trip_id": str(trip.id), "type": "ride_accepted"}
             )
+            # Round 23: booked for someone else -- that person is texted who is coming.
+            if trip.passenger_phone:
+                from django.db import transaction as _tx
+                from servers.ride.passenger import notify_passenger_assigned
+                _tx.on_commit(lambda t=trip, d=driver, v=vehicle: notify_passenger_assigned(t, d, v))
 
             # Prepare driver and vehicle info for response
             driver_info = {
